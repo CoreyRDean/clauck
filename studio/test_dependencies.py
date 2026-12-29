@@ -64,6 +64,47 @@ class Work(unittest.TestCase):
             return {'pass':True,'feedback':'Read two inputs','evidence':self.quote},dict(simulated=True)
         return self.value,dict(simulated=True)
 
+    def test_reading_map_on_active_gate_and_replay(self):
+        import archive_reader
+        import examples
+        g = examples.reading()
+        rid = self.service.create(g, {'title':'Evening'}, [])
+        run = self.service.advance(rid)
+        token = run['states']['gate']['token']
+        view = inspection.decision(run, 'gate', token)
+        entry, = view['roadmaps']
+        self.assertEqual(entry['node'], 'measured')
+        self.assertEqual(entry['tasks'], run['states']['proposal']['output']['tasks'])
+        self.assertEqual(entry['projection']['criticalPath'], ['Choose','Time','Review'])
+        self.assertEqual(entry['projection']['simulation']['independent'], ['Room','Sound'])
+        self.assertEqual(inspection.roadmaps(run, engine._Plan(g), {'title'}), [])
+        for field, value in [('output',{}), ('versions',{}), ('version','wrong')]:
+            damaged = copy.deepcopy(run)
+            damaged['states']['measured'][field] = value
+            with self.assertRaisesRegex(ValueError,'projection has changed'):
+                inspection.roadmaps(damaged, engine._Plan(g))
+            with self.assertRaisesRegex(ValueError,'projection has changed|Bundle was changed'):
+                inspection.decision(damaged, 'gate', token)
+        self.service.action(rid, 'approve', 'gate', token)
+        proof = packet.evidence(self.service.advance(rid))
+        self.assertEqual(archive_reader._read(proof)['roadmaps'], [entry])
+        self.assertFalse(self.calls)
+
+    def test_map_filters_unrelated_active_plans(self):
+        g = cycle('Separate', [
+            node('left','Left','input',0,out='object'),
+            node('right','Right','input',0,out='object'),
+            node('p','Map A','script',1,out='object',op='dependencies',arg='tasks'),
+            node('q','Map B','script',1,out='object',op='dependencies',arg='tasks'),
+            node('read','Read','human',2,out='object',prompt='Look at A')
+        ], [('left','p'),('right','q'),('p','read')])
+        rid = self.service.create(g, dict(left=sample(),right=dict(tasks=[task('Hidden')])), [])
+        run = self.service.advance(rid)
+        self.assertEqual(run['states']['q']['status'],'completed')
+        view = inspection.decision(run, 'read', run['states']['read']['token'])
+        self.assertEqual([p['node'] for p in view['roadmaps']], ['p'])
+        self.assertNotIn('Hidden', json.dumps(view))
+
     def test_projections(self):
         info=dependencies.analyze(sample(),'tasks')
         self.assertEqual(7,info['lowerBound'])
@@ -118,6 +159,7 @@ class Work(unittest.TestCase):
         gate=waiting['states']['gate']
         decision=inspection.decision(waiting,'gate',gate['token'])
         self.assertEqual(decision['candidate'],sample())
+        self.assertEqual(decision['roadmaps'][0]['tasks'], sample()['tasks'])
         self.assertEqual(decision['support'][0]['value']['analysis']['criticalPath'],['A','C','D'])
         pins={r['supportingVersion'] for r in decision['checks']}
         self.assertEqual(pins,{waiting['states']['support']['version']})

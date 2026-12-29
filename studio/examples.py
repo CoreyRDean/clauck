@@ -63,7 +63,7 @@ def library():
         ('guide','reply'), ('reply','draft'), ('draft','critic'), ('critic','accept')])
     card['version'] = '1.0.1'
     mixed['version'] = '1.1.0'
-    return [card, route, mixed, clean, compare()]
+    return [card, route, mixed, clean, compare(), reading()]
 
 
 def compare():
@@ -90,3 +90,38 @@ def compare():
         node('record', 'Decision record', 'script', 2, out='object', op='collect', arg='')
     ], [('left','choose'), ('right','choose'), ('right','settings'),
         ('choose','record'), ('settings','record')])
+
+
+def reading():
+    """Exercise the review surface with a local, editable sample."""
+    def task(key, owner, points, output, done, risk, rollback, *needs):
+        return dict(id=key, owner=owner, needs=list(needs), points=points,
+                    requirements=['R1' if key in ('Choose','Time') else 'R2'], tests=['Test-'+key],
+                    output=output, done=done, risk=risk, rollback=rollback)
+
+    tasks = [
+        task('Choose', 'Reader', 2, 'Select a short passage', 'Mark the first and last line.',
+             'The passage runs too long.', 'Use the shorter selection.'),
+        task('Room', 'Host', 1, 'Sketch a seating plan', 'Keep the entrance clear.',
+             'The chairs block the door.', 'Return to the original layout.'),
+        task('Time', 'Reader', 3, 'Time a practice reading', 'Finish in under five minutes.',
+             'The reader has to rush.', 'Cut a paragraph and try again.', 'Choose'),
+        task('Sound', 'Host', 2, 'Test the back row', 'A listener can hear a quiet voice.',
+             'Background noise obscures speech.', 'Try the smaller room.', 'Room'),
+        task('Review', 'Host', 1, 'Check the rehearsal notes', 'Record timing and audibility.',
+             'A detail is missing.', 'Return the notes for correction.', 'Time', 'Sound')
+    ]
+    program = dict(version=1, steps=[
+        dict(let='tasks', op='literal', args=[tasks], type='array'),
+        dict(let='plan', op='record', args=['title','tasks'], type='object')], result='plan')
+    docs = dict(version=1, documents={'Reading.txt':'/proposal/title', 'Tasks.json':'/proposal/tasks',
+                                     'Projection.json':'/measured'})
+    return cycle('Reading rehearsal', [
+        node('title', 'Reading title', 'input', 0),
+        node('proposal', 'Rehearsal tasks', 'script', 1, out='object', op='program', arg=encode(program).decode()),
+        node('measured', 'Rehearsal schedule', 'script', 2, 28, 'object', op='dependencies', arg='tasks'),
+        node('archive', 'Prepare notes', 'script', 3, out='object', op='documents', arg=encode(docs).decode()),
+        node('gate', 'Review rehearsal', 'human', 4, out='object',
+             prompt='Open Roadmap to inspect the proposed tasks. Approve only the rehearsal notes.')
+    ], [('title','proposal'), ('proposal','measured'), ('proposal','archive'),
+        ('measured','archive'), ('archive','gate')])

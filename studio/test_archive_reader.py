@@ -67,10 +67,36 @@ class Reader(unittest.TestCase):
             self.assertEqual(len(report['nodes']), 5)
             self.assertEqual(graph.loads(report['journal']), self.run)
             saved = self.run['states']['receipt']['output']
-            self.assertEqual(report['bundles'], [dict(node='receipt', gate='decision',
-                             bytes=saved['bytes'], sha256=saved['sha256'])])
+            bundle, = report['bundles']
+            docs = bundle.pop('documents')
+            self.assertEqual(bundle, dict(node='receipt', gates=['decision'],
+                             bytes=saved['bytes'], sha256=saved['sha256']))
+            self.assertEqual(docs['review.json'], graph.encode(dict(title='North')).decode())
+            self.assertIn('START-HERE.md', docs)
         self.assertEqual(before, files())
         model.assert_not_called()
+
+    def test_exact_document_text_and_all_qualifying_gates(self):
+        n = examples.node
+        config = graph.encode(dict(version=1, documents={'quote.json':'/input', 'plain.txt':'/input'}))
+        g = examples.cycle('Two decisions', [
+            n('input','Text','input',0),
+            n('zip','Archive','script',1,out='object',op='documents',arg=config.decode()),
+            n('a','First','human',2,out='object',prompt='Check'),
+            n('b','Second','human',2,out='object',prompt='Confirm')
+        ], [('input','zip'), ('zip','a'), ('zip','b')])
+        service = engine.Engine(self.root/'parallel', None)
+        body = {'input':'"Exact"\\data\r\nAnother line'}
+        key = service.create(g, body, [])
+        for node in ('b','a'):
+            wait = service.advance(key)
+            service.action(key, 'approve', node, wait['states'][node]['token'])
+        completed = service.advance(key)
+        view = archive_reader.inspect(request(packet.evidence(completed)))
+        bundle, = view['bundles']
+        self.assertEqual(bundle['gates'], ['b','a'])
+        self.assertEqual(bundle['documents']['quote.json'], graph.encode(body['input']).decode())
+        self.assertEqual(bundle['documents']['plain.txt'], body['input'])
 
     def test_check_optional_pin_and_envelope_before_reading(self):
         for expected in (False, None, 1, 'a'*63, 'a'*64, 'not a hash', ' '):

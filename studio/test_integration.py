@@ -31,7 +31,8 @@ class Integration(unittest.TestCase):
     def test_example_runs(self):
         studio = app.Studio(self.home, self.fake)
         self.addCleanup(studio.pool.shutdown)
-        card, route, mixed, _, _ = studio.bootstrap()['graphs']
+        graphs = {g['name']: g for g in studio.bootstrap()['graphs']}
+        card, route, mixed = (graphs[n] for n in ('Title workshop','Review router','Field notes'))
         service = studio.engine
         key = service.create(card, {'title':' Herb garden '}, [])
         paused = service.advance(key, True)

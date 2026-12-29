@@ -17,6 +17,7 @@ FILES = [
     'studio/USABILITY.md', 'studio/test_nested_limits.py',
     'studio/test_launch.py', 'studio/call_limit.py', 'studio/test_call_limit.py',
     'studio/archive_reader.py', 'studio/test_archive_reader.py', 'studio/web/archive.js',
+    'studio/web/roadmap.js', 'studio/web/roadmap.css',
     'studio/audit.py', 'studio/app.py', 'studio/examples.py', 'studio/builder.py',
     'studio/retention.py', 'studio/test_retention.py',
     'studio/delivery.py', 'studio/inspection.py', 'studio/engine.py', 'studio/graph.py', 'studio/program.py',
@@ -31,6 +32,7 @@ FILES = [
     'studio/web/index.html', 'studio/web/studio.css', 'studio/web/studio.js',
     'studio/test_runtime_portability.py', 'studio/test_composition.py',
     'studio/test_registry_lifecycle.py', 'studio/test_mixed_parity.py',
+    'studio/test_mixed_limits.py', 'studio/test_provider_pair.py',
     'studio/test_audit.py', 'studio/test_codex_adapter.py', 'studio/test_engine.py', 'studio/test_graph.py',
     'studio/test_delivery.py', 'studio/test_inspection.py', 'studio/test_integration.py', 'studio/test_repeat.py', 'studio/test_registry.py', 'studio/test_safety.py',
 ]

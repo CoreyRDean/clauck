@@ -87,7 +87,7 @@ const Inbox = (() => {
   function evidence(view){
     return `<div class="row wrap viewTabs">${button('showArtifact',view.isForm?'All inputs':'Artifact','active')}
       ${button('showOriginals','Sources · '+view.originals.reduce((n,s)=>n+(s.collection?s.value.units.length:1),0),'')+button('showChecks','Checks · '+view.checks.length,'')+
-        (view.previous?button('showChanges','Changes',''):'')+button('showSource','Exact data','')}</div>
+        (view.previous?button('showChanges','Changes',''):'')+(view.roadmaps.length?button('showRoadmap','Roadmap',''):'')+button('showSource','Exact data','')}</div>
       <div class="reading" tabindex="0" id="reading"></div>
       <details><summary>Candidate · ${esc(view.digest.slice(0,12))}</summary>
       ${showData({sha256:view.digest,graph:view.graphDigest,inputs:view.versions})}</details>
@@ -97,6 +97,7 @@ const Inbox = (() => {
   function bindEvidence(view,ticket){
     const tabs=['showArtifact','showOriginals','showChecks','showSource'];
     if(view.previous) tabs.push('showChanges');
+    if(view.roadmaps.length) tabs.push('showRoadmap');
     const panes=new Map(),positions={};
     let last;
     function changeTab(selected){
@@ -108,7 +109,9 @@ const Inbox = (() => {
       }
       if(!panes.has(selected)){
         const pane=document.createElement('div');
-        pane.innerHTML=selected==='showArtifact'?documentView(view.isForm?view.candidate.inputs:view.candidate):
+        if(selected==='showRoadmap') Roadmap.mount(pane,view.roadmaps,{run:ticket.id,graph:view.graphDigest,
+          gate:ticket.node,occurrence:view.occurrence,candidate:view.digest},$('note'));
+        else pane.innerHTML=selected==='showArtifact'?documentView(view.isForm?view.candidate.inputs:view.candidate):
           selected==='showChecks'?Evidence.support(view.support)+assessments(view.checks):
           selected==='showOriginals'?Evidence.originals(view.originals):
           selected==='showChanges'?Evidence.changes(view):showData(view.candidate);

@@ -149,6 +149,16 @@ Select **Script**, set the operation to **program**, and choose **object** as th
 
 Each step binds a new name. Operands refer to existing names, except for `literal`, which takes a single JSON value. Other operations are `field`, `upper`, `lower`, `concat`, `add`, `equals` and `array`. Values must match their declared types. The program permits at most 32 steps and 2 MB of intermediate results. No imports, file operations or network calls are available.
 
+## Explore a plan before deciding
+
+Choose **Graphs → Reading rehearsal**, select **Run** and enter a title. This example needs no model. At the decision open **Roadmap**. Select a task or follow a **Needs** or **Unlocks** link. **List** gives the same tasks in scheduled order. The estimate uses relative points and one slot per owner. It does not predict a delivery date.
+
+Select **Hold Choose**. Three tasks depend on that choice, including the choice itself. The room setup can still start. This simulation does not change the run. To keep feedback, select a task and choose **Reference task in note**. Write your comment after the reference. **Save for later** keeps the draft. **Export feedback** saves the entire private note with the run, graph, candidate, analysis versions and task IDs. It sends nothing and makes no decision. Only **Request changes** on a revisable decision passes the note to the author.
+
+After approval, download the private evidence ZIP and open it through **All runs → Open evidence ZIP**. Its **Roadmap** tab lets you revisit the projection. Feedback in the reader lasts only while the view is open. Export before closing. The feedback file identifies the evidence ZIP by digest.
+
+A map appears for each contributing `dependencies` operation whose result Studio can reproduce. The reader shows the final projections from the completed run. A pasted task list alone cannot create a map. If additional display data would exceed 2 MB, inspect the full journal for that projection.
+
 ## Bring a source collection to a gate
 
 Check the file list and the independently stored inventory digest first. Put the exact task description and authorized scope in a separate UTF-8 file named `request.md`. Replace `DIGEST` with the SHA-256 you retained when you created the inventory.

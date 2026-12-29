@@ -16,6 +16,27 @@ MAX_BYTES = 3_000_000
 MEMBERS = {'graph.json', 'journal.json', 'manifest.json'}
 
 
+def _approved(run, plan):
+    # Materialize the exact text, including quotes and escapes in JSON. Never
+    # let a decoded value or a re-serialization in JavaScript stand for bytes.
+    grouped = {}
+    for receipt in inspection.bundles(run, each_gate=True):
+        key = receipt['node']
+        if key not in grouped:
+            config = plan.nodes[key]['config']
+            values = plan.inputs(run['states'], key)[0]
+            if config['op'] == 'documents':
+                _, data = packet.documents(values, config['arg'])
+            else:
+                _, data = packet.bundle(values)
+            files = packet.verify(data, receipt['sha256'])
+            documents = {name: text.decode('utf-8') for name, text in files.items()}
+            grouped[key] = dict(node=key, gates=[], bytes=receipt['bytes'],
+                                sha256=receipt['sha256'], documents=documents)
+        grouped[key]['gates'].append(receipt['gate'])
+    return list(grouped.values())
+
+
 def _read(raw):
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         entries = archive.infolist()
@@ -24,11 +45,12 @@ def _read(raw):
                               and not i.flag_bits for i in entries)
                       and sum(i.file_size for i in entries) <= len(raw), 'Unexpected evidence members')
     files = packet.verify(raw, packet.sha(raw))
-    journal = graph.loads(files['journal.json'])
+    journal = inspection.safe_numbers(graph.loads(files['journal.json']))
     graph.require(packet.evidence(journal) == raw, 'Mismatched journal')
     plan = engine._Plan(journal['graph'])
     nodes = [dict(key=key, kind=node['kind'], label=node['label']) for key, node in plan.nodes.items()]
-    return dict(nodes=nodes, bundles=inspection.bundles(journal),
+    return dict(nodes=nodes, bundles=_approved(journal, plan),
+                roadmaps=inspection.roadmaps(journal, plan),
                 journal=files['journal.json'].decode('utf-8'))
 
 

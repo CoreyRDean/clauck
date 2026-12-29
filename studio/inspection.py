@@ -73,6 +73,38 @@ def originals(run, plan, contributors):
     return result
 
 
+def roadmaps(run, plan, contributors=None):
+    """Build interactive views only from current, reproducible projections."""
+    result = []
+    remaining = graph.LIMIT
+    states = run['states']
+    for key, definition in plan.nodes.items():
+        if contributors is not None and key not in contributors:
+            continue
+        state = states[key]
+        if (definition['kind'] != 'script' or definition['config']['op'] != 'dependencies'
+                or state['status'] != 'completed'):
+            continue
+        values, versions = plan.inputs(states, key)
+        projection = graph.compute(definition, values)
+        version = graph.digest([run['id'], key, state['attempts'], versions, projection])
+        graph.require(versions == state['versions'] and version == state['version']
+                      and graph.digest(projection) == graph.digest(state['output']),
+                      'The task projection has changed')
+        source = next(iter(values.values()))
+        tasks = source[definition['config']['arg']]
+        entry = dict(node=key, label=definition['label'], version=version)
+        # Cap extra data from fan-out, leaving full evidence available in the journal.
+        size = len(graph.encode(tasks)) + len(graph.encode(projection))
+        if size <= remaining:
+            entry.update(tasks=tasks, projection=projection)
+            remaining -= size
+        else:
+            entry.update(omitted=True)
+        result.append(entry)
+    return result
+
+
 def previous_candidate(run, node):
     # Compare the most recent candidate a person could have reviewed.
     # Preserve the exact previous data, including expired and unanswered drafts.
@@ -147,6 +179,7 @@ def decision(run, node, token, download=None):
     graph.require(download is None, 'No such bundle in this decision')
     definition = plan.nodes[node]
     return dict(digest=graph.digest(candidate), graphDigest=run['digest'], checks=checks, support=support,
+                roadmaps=roadmaps(run, plan, contributors),
                 originals=originals(run, plan, contributors), previous=previous_candidate(run, node),
                 occurrence=next(e['seq'] for e in reversed(run['events'])
                                 if e['event']=='waiting' and e['node']==node),
@@ -163,7 +196,7 @@ def decision(run, node, token, download=None):
                 target=plan.targets.get(node), candidate=candidate, versions=versions)
 
 
-def bundles(run, selected=None):
+def bundles(run, selected=None, *, each_gate=False):
     """Offer a private final copy only if a human approved the entire archive."""
     graph.require(run['status']=='completed', 'Finish the run before saving the final archive')
     plan = engine._Plan(run['graph'])
@@ -194,7 +227,8 @@ def bundles(run, selected=None):
             if not contains(state['output'],info):
                 continue
             entry = dict(node=key,gate=gate,sha256=info['sha256'],bytes=info['bytes'])
-            found.add(key)
+            if not each_gate:
+                found.add(key)
             if selected is None:
                 available.append(entry)
             elif entry==selected:

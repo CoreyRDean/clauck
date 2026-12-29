@@ -4,7 +4,7 @@
 const ArchiveReader=(()=>{
   function open(){
     if($('modal').open&&!$('inspectGraphArchive')) return;
-    modal('Open evidence ZIP',`<p>Check a completed run on this Mac. This will not import work, repeat calls or grant permission.</p>
+    modal('Open evidence ZIP',`<p>Check a completed run on this Mac. The file includes earlier responses and private notes. Opening it will not import work, repeat calls or grant permission.</p>
       <label>Private evidence ZIP · up to 3 MB<input type="file" accept=".zip,application/zip" id="archiveFile"></label>
       <label>Expected SHA-256 · optional<input id="archiveDigest" autocomplete="off" spellcheck="false" placeholder="Paste the digest you saved separately"></label>
       <p>Without a separate digest, the file can only be checked for internal consistency. Use the command-line verifier for larger archives.</p>
@@ -58,10 +58,12 @@ const ArchiveReader=(()=>{
     const identified=calls.filter(e=>e.provenance.callDigest).length;
     const failed=r.events.filter(e=>e.event==='error').length;
     const versions=r.events.filter(e=>e.event==='revise').length;
-    const archives=proof.bundles.map((a,i)=>`<article class="archive"><strong>Recorded approval · ${esc(a.gate)}</strong>
+    const archives=proof.bundles.map((a,i)=>`<article class="archive"><strong>Recorded approval · ${esc(a.gates.join(", "))}</strong>
       <p>${esc(a.bytes.toLocaleString())} bytes · ${esc(a.node)}</p><div class="mono">${esc(a.sha256)}</div>
       <details><summary>Read approved documents</summary><div id="approvedDocs${i}"></div></details></article>`).join('');
     const sections=['Overview','Checks','Decisions','Steps','Journal'];
+    let roadmap;
+    if(proof.roadmaps.length) sections.push('Roadmap');
     modal('Run evidence',`<div class="replayHead"><div class="caps">Read only · ${proof.matched?'Matches supplied SHA-256':'Internal checks only'}</div>
       <h3>${esc(r.graph.name)}</h3><p>${esc(r.id)} · Protocol ${esc(r.protocol??1)} · ${proof.bytes.toLocaleString()} bytes</p>
       <div class="mono">${esc(proof.sha256)}</div></div>
@@ -83,18 +85,18 @@ const ArchiveReader=(()=>{
       if(index===0){
         view.innerHTML=`<div class="proofStats">${stat(active.length,'Current checks')}${stat(old.length,'Superseded checks')}
           ${stat(versions,'Revisions')}${stat(calls.length,'Model responses')}</div>
-          <p>Manifest, graph, decisions and run history agree. Deterministic outputs reproduced. Model calls were not repeated.</p>
+          <p>Manifest, graph, decisions and run history agree. Final active deterministic outputs reproduced. Model calls were not repeated.</p>
           <p>${identified} responses carry call identifiers. ${simulated} are marked simulated. ${failed} error events remain in the journal.</p>
           ${archives}<details><summary>Graph version and grants</summary>
           <p class="mono">${esc(r.digest)}</p>${showData(r.grants)}</details><details><summary>Original inputs</summary>${showData(r.inputs)}</details>`;
         proof.bundles.forEach((a,i)=>{
-          const docs=r.states[a.node].output.documents;
+          const docs=a.documents;
           const box=$('approvedDocs'+i);
           box.innerHTML=Object.keys(docs).map(name=>'<details><summary>'+esc(name)+'</summary></details>').join('');
           [...box.children].forEach((item,j)=>item.ontoggle=()=>{
             if(!item.open||item.children.length!==1) return;
             const text=document.createElement('pre'), value=docs[Object.keys(docs)[j]];
-            text.textContent=typeof value==='string'?value:json(value);
+            text.textContent=value;
             item.append(text);
           });
         });
@@ -133,6 +135,12 @@ const ArchiveReader=(()=>{
             item.append(pre);
           }
         });
+      }else if(index===5){
+        if(!roadmap){
+          roadmap=document.createElement('div');
+          Roadmap.mount(roadmap,proof.roadmaps,{run:r.id,graph:r.digest,evidence:proof.sha256});
+        }
+        view.append(roadmap);
       }else{
         const text=document.createElement('pre');
         text.textContent=proof.journal;
