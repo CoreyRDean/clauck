@@ -1,4 +1,6 @@
 """Pure analysis of proposed tasks. This module cannot start or approve work."""
+import re
+
 from graph import digest, require, slug, string
 
 
@@ -21,7 +23,9 @@ def validate(tasks):
             values = task[name]
             minimum = 0 if name=='needs' else 1
             require(type(values) is list and minimum<=len(values)<=128
-                    and all(slug(v) for v in values) and len(values)==len(set(values)),
+                    and all(slug(v) if name=='needs' else type(v) is str and
+                            re.fullmatch(r'[A-Za-z][A-Za-z0-9_.+-]{0,63}',v) for v in values)
+                    and len(values)==len(set(values)),
                     key + ' needs distinct ' + name + ' references')
         by_id[key] = task
     for key, t in by_id.items():

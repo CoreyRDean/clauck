@@ -91,6 +91,7 @@ def documents(values, raw):
     raw = packet(files)
     pin = sha(raw)
     graph.require(verify(raw,pin)==files,'Offline reopening failed')
+    records['START-HERE.md'] = files['START-HERE.md'].decode()
     return dict(sha256=pin, bytes=len(raw), documents=records),raw
 
 

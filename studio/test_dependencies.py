@@ -67,6 +67,9 @@ class Work(unittest.TestCase):
     def test_projections(self):
         info=dependencies.analyze(sample(),'tasks')
         self.assertEqual(7,info['lowerBound'])
+        refs=sample()
+        refs['tasks'][0]['tests']=['AC01+','AC01-','AC01b']
+        self.assertEqual(7,dependencies.analyze(refs,'tasks')['lowerBound'])
         self.assertEqual(7,info['scheduledSpan'])
         self.assertEqual(['A','C','D'],info['criticalPath'])
         self.assertEqual(['B'],info['simulation']['independent'])
