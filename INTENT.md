@@ -1,12 +1,20 @@
 # INTENT
 
-**Version:** v3
-**Status:** Adopted
+**Version:** v4 proposal · v3 remains adopted for the existing scheduler
+**Status:** Proposed amendment. Requires reviewer sign-off before merge.
 **Scope:** Binds the `CoreyRDean/clauck` upstream repository. Revised only by PR amending this file.
 
 This document is the intent contract for clauck. It is the first thing to consult when proposing a change, reviewing a PR, or deciding whether something belongs in clauck at all. When this contract conflicts with other documentation, this contract wins until it is amended.
 
 ---
+
+## Studio amendment
+
+The following sections retain the v3 scheduler contract. This amendment proposes a separate, optional Studio product in this repository. It supersedes the GUI exclusion, unconditional execution privileges and single-runner policy only for Studio. Approval of this proposal does not change existing jobs, install software or authorize a release.
+
+Studio accepts intent in a graph editor or a conversational proposal. Its portable source is a typed JSON graph with content-pinned children. It runs locally and records decisions, results and interruptions in private files. A browser provides the editor. An explicit grant permits a restricted Codex adapter to process the supplied data through the user's personal ChatGPT session. All other steps use local, bounded operations. The default route holds on billing ambiguity. Studio never treats an imported definition as permission.
+
+Keep the scheduler and Studio state, access and installers separate. Preserve public interfaces, inspectable artifacts, local control and cost visibility. A future adapter must meet the same execution and evidence contract. Changes to existing scheduler privileges, migration or publication need separate decisions.
 
 ## 1. Identity
 
