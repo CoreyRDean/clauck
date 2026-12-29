@@ -93,8 +93,9 @@ def compatible(raw, version):
     return definition
 
 
-def materialize(args, raw, item, record, source, head):
+def materialize(args, raw, item, record, source, head, revision):
     """Export a previously reviewed standalone definition with its provenance."""
+    require(type(revision) is int and revision > 0, "Unknown consumer revision")
     screen([args.namespace, args.consumer, source, record, head, item])
     definition = compatible(raw, item["version"])
     require(args.commit == item["commit"] and args.sha256 == item["sha256"],
@@ -107,7 +108,7 @@ def materialize(args, raw, item, record, source, head):
         os.fsync(stream.fileno())
     require(read_file(destination) == raw, "Graph copy failed readback")
     copy = dict(format="copy-v1", namespace=args.namespace, consumer=args.consumer,
-                repo_id=source["repo_id"], repository=source["repo"], pin=record,
+                repo_id=source["repo_id"], repository=source["repo"], pin=record, revision=revision,
                 checked_catalog=head, definition=model.digest(definition),
                 effects=model.effects(definition), untrusted=True)
     save(args.output / "source.json", copy)
@@ -347,9 +348,9 @@ def online(args, state, path):
     compatible(raw, item["version"])
     confirm_read(source, head)
     if args.command == "copy":
-        return materialize(args, raw, item, history[-1], source, head)
+        return materialize(args, raw, item, history[-1], source, head, len(history))
     if args.command == "inspect":
-        return dict(untrusted=True, source=source, pin=history[-1],
+        return dict(untrusted=True, source=source, pin=history[-1], revision=len(history),
                     checked_catalog=head, text=raw.decode("utf-8"))
     save(path, state)
     return dict(consumer=consumer, revision=len(history), pin=record, untrusted=True, repo_id=source["repo_id"])

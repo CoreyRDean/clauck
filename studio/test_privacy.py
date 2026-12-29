@@ -65,7 +65,7 @@ class Material(unittest.TestCase):
             args.commit='0'*40
             args.consumer=args.namespace='sample'
             with self.assertRaises(registry.RegistryError):
-                registry.materialize(args, raw, dict(version=g['version'],license=notice), {}, {}, '1'*40)
+                registry.materialize(args, raw, dict(version=g['version'],license=notice), {}, {}, '1'*40, 1)
             self.assertFalse(args.output.exists())
 
     def test_nested_definition_and_outbound_schema(self):

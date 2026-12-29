@@ -97,6 +97,7 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertEqual(out.getvalue(), "")
             self.assertNotIn("secret", err.getvalue())
+            self.assertNotIn("fixtureOnly", err.getvalue())
             return
         self.assertEqual(code, 0, err.getvalue())
         return json.loads(out.getvalue())
@@ -275,14 +276,41 @@ class RegistryTests(unittest.TestCase):
         self.assertFalse(path.exists())
         meta = self.cli(*args, digest(FIRST))
         self.assertTrue(meta['untrusted'])
+        self.assertEqual(meta['revision'], 1)
         self.assertEqual(meta['effects'], [])
         self.assertEqual((path/'graph.json').read_bytes(), FIRST)
         self.assertEqual(json.loads((path/'source.json').read_bytes()), meta)
         self.cli(*args, digest(FIRST), failure=True)
         self.assertEqual(self.lock.read_bytes(), saved)
+        self.pin(2)
+        self.cli('rollback','one','first','1',*LOGIN)
+        other = self.root/'restored'
+        again = self.cli('copy','one','first',str(other),*args[4:],digest(FIRST))
+        self.assertEqual(again, dict(meta, revision=3))
+        self.assertEqual(json.loads((other/'source.json').read_bytes()), again)
         self.items[0]['revoked'] = True
         self.cli('copy','one','first',str(self.root/'later'),*args[4:],digest(FIRST),failure=True)
         self.assertFalse((self.root/'later').exists())
+
+    def test_reject_sensitive_pin_before_advancing_history(self):
+        from test_privacy import decoy, nested
+        import graph
+        self.subscribe()
+        self.pin()
+        before = self.lock.read_bytes()
+        definition = dict(nested(), version='2.0.0')
+        raw = graph.encode(graph.validate(definition))
+        self.items[1] = package(2, raw)
+        self.files['2'*40] = blob("packages/demo/2.0.0.json", raw)
+        self.pin(2, failure=True)
+        self.assertEqual(self.lock.read_bytes(), before)
+        self.items[1] = dict(package(2, SECOND), license=decoy())
+        self.files['2'*40] = blob("packages/demo/2.0.0.json", SECOND)
+        self.cli("discover", "one", *LOGIN, failure=True)
+        self.pin(2, failure=True)
+        self.assertEqual(self.lock.read_bytes(), before)
+        self.items[1] = package(2, SECOND)
+        self.assertEqual(self.pin(2)['revision'], 2)
 
     def test_incompatible_pin_or_stage(self):
         self.subscribe()

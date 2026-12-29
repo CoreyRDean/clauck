@@ -110,6 +110,7 @@ class TeamLifecycle(unittest.TestCase):
         destination = self.root / 'reviewed'
         copy_args = [*fixtures.LOGIN, '--commit', commit, '--sha256', amber['sha256']]
         receipt = self.cli('copy', 'amber', 'draft', str(destination), *copy_args)
+        self.assertEqual(receipt['revision'], 3)
         self.assertEqual(receipt['pin'], restored['pin'])
         self.assertEqual(receipt['repo_id'], self.teams['amber'])
         self.assertTrue(receipt['untrusted'])

@@ -88,8 +88,10 @@ marking it revoked or removing it through a separate authorized process.
 
 Only status, local revocation, removal and staging work offline. The client
 stores metadata in `<namespace>.lock.json` (format `lock-v1`) and keeps no graph
-cache. Writers serialize under a directory lock and replace each file
-atomically. Treat local files as sensitive. The lock has no signature or
+cache. Writers serialize under a directory lock and replace each namespace
+lock file atomically. A failed export or staged handoff can leave incomplete
+files. Discard the incomplete output and retry in a new directory. Treat local
+files as sensitive. The lock has no signature or
 protection against someone who can rewrite your files.
 
 ## Prepare an authorized private handoff
