@@ -287,7 +287,10 @@ def _contract(n, incoming, ancestors, nodes, children):
         elif op == 'documents':
             from packet import document_map
             check(out=='object')
-            document_map(arg,incoming)
+            try:
+                document_map(arg,incoming)
+            except ValueError as exc:
+                raise ValueError(i + ' · ' + str(exc)) from None
         elif op in ('collect', 'bundle'):
             check(out == 'object')
             if op=='bundle':
@@ -368,8 +371,34 @@ def _shapes(index, layouts, arguments):
                     schema = dict(type='object', properties=outputs) if all(outputs.values()) else None
         else:
             schema = _declaration(n, values, declarations)
+        if n['kind'] == 'script' and n['config']['op'] == 'documents':
+            _document_types(n, incoming[key], values)
         declarations[key, None] = schema
     return {name: declarations[name, None] for name in exits}
+
+
+def _document_types(node, incoming, values):
+    # Open objects and arrays are checked at runtime. Only reject impossible
+    # paths or text assignments when the declared wire or schema proves it.
+    import gates
+    for name, path in loads(node['config']['arg'])['documents'].items():
+        port, *keys = gates.components(path)
+        schema = values[port]
+        kind = incoming[port]['type']
+        reason = node['id'] + ' · ' + name + ' needs a field that exists on ' + port + '.'
+        for key in keys:
+            if kind == 'array':
+                require(re.fullmatch('0|[1-9][0-9]{0,8}', key), reason)
+                schema = schema['items'] if schema else None
+            elif kind == 'object':
+                if schema is not None:
+                    require(key in schema['properties'], reason)
+                    schema = schema['properties'][key]
+            else:
+                require(kind is None, reason)
+            kind = schema.get('type') if schema else None
+        require(name.endswith('.json') or kind in (None, 'text', 'string'),
+                node['id'] + ' · ' + name + ' needs text. Select a text field or use a .json file.')
 
 
 def _declaration(node, values, declarations):

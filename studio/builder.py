@@ -64,6 +64,32 @@ the host restores used pins. Do not invent a pin. Use empty string for unused ar
 """
 
 
+# Only these fixed reminders can be added to a subsequent request. Never put
+# arbitrary error text, hidden node settings or a rejected reply into a prompt.
+REPAIR = {
+    'files': 'The last ZIP definition was invalid. Respect attachedFiles first. For a new list use simple '
+             'flat names like Notes.md or Tasks.json. Never supply the two reserved names or duplicates. '
+             'Verify pointer roots against connected ports and select text for .md and .txt.',
+    'connections': 'Rebuild the connections. Check all endpoints, signal types, exact port names, '
+                   'always conditions, review targets and at least one input per step except input nodes.',
+    'definition': 'The last proposal could not be validated. Check the exact field names and data types. '
+                  'Preserve every retainedConfig and use only the supplied package IDs. Check the graph '
+                  'and JSON format before submitting again.',
+}
+
+
+class InvalidProposal(ValueError):
+    def __init__(self, problem):
+        super().__init__(problem)
+        text = str(problem).lower()
+        if any(k in text for k in ('document','filename','zip','file list','.md','.json','.txt')):
+            self.repair = 'files'
+        elif any(k in text for k in ('wire','field','type','port','input','review','endpoint')):
+            self.repair = 'connections'
+        else:
+            self.repair = 'definition'
+
+
 def _packages(g, update):
     packages = dict(g['packages'])
     if update is not None:
@@ -73,7 +99,74 @@ def _packages(g, update):
     return packages
 
 
-def _preview_input(g, intent, share=False, update=None):
+
+def _literals(intent):
+    """Bind unambiguous instructions locally, without asking a model to copy opaque JSON."""
+    import gates
+    import packet
+    import re
+    result = {}
+    # An explicit target for a new graph. Do not reinterpret a source version
+    # in prose, an example, or multiple competing instructions.
+    versions = re.findall(r'\b(?:into|as|named)\s+[“"]([^”"\n]+)[”"]\s+version\s+'
+                          r'(\d+\.\d+\.\d+)(?![\d-]|\.\d)', intent, re.I)
+    if len(versions) == 1:
+        result['name'], result['version'] = versions[0]
+    # A trailing literal is data only when the author asks to use it exactly.
+    # Other JSON in the conversation stays in the normal editing instructions.
+    literal = re.search(r'(?im)^[ \t]*(?:```(?:json)?\s*)?(\{[ \t\r\n]*"(?:documents|version)"\s*:'
+                        r'[\s\S]*\})\s*(?:```)?\s*\Z', intent)
+    if not literal:
+        return result
+    prefix = intent[:literal.start()].rstrip()
+    if not re.search(r'\bexact(?:ly)?\b', prefix[-360:], re.I) or not re.search(
+            r'\b(?:documents|document map)\b', prefix[-600:], re.I):
+        return result
+    target = re.findall(r'\bnew script\s+([A-Za-z][A-Za-z0-9_-]{0,47})\s+(?:takes|receives|with)\b',
+                        prefix[-600:], re.I)
+    if len(target) == 1:
+        result['target'] = target[0]
+    raw = literal.group(1)
+    if '"documents"' not in raw:
+        return result
+    config = loads(raw)
+    require(type(config) is dict and type(config.get('documents')) is dict,
+            'Check the list of files to include in the ZIP.')
+    ports = set()
+    for source in config['documents'].values():
+        parts = gates.components(source)
+        require(parts, 'Each document needs an input like /notes or /notes/title.')
+        ports.add(parts[0])
+    docs = packet.document_map(raw, ports)
+    result.update(raw=raw, prefix=prefix, files=len(docs), ports=sorted(ports))
+    return result
+
+
+def _attach(draft, g, retained, fixed):
+    """Only proposed, editable nodes can receive a literal. Always validate afterwards."""
+    details = []
+    if 'version' in fixed and draft.get('name') == fixed['name']:
+        if draft.get('version') != fixed['version']:
+            draft['version'] = fixed['version']
+            details.append('Used the requested version ' + fixed['version'] + '.')
+    if 'raw' in fixed:
+        existing = {n['id'] for n in g['nodes']}
+        candidates = [n for n in draft['nodes'] if n['id'] not in existing and n['id'] not in retained
+                      and n.get('kind') == 'script' and n['config'].get('op') == 'documents']
+        require(len(candidates) == 1, 'I could not match the file list to one new ZIP step. '
+                'Ask for a single new ZIP step with the named inputs.')
+        require('target' not in fixed or candidates[0]['id'] == fixed['target'],
+                'The proposed ZIP step does not match the name in your request.')
+        config = candidates[0]['config']
+        if config.get('arg') and config['arg'] != fixed['raw']:
+            details.append('Replaced the suggested file list with your original.')
+        config['arg'] = fixed['raw']
+        details.append('Studio attached all ' + str(fixed['files']) + ' filenames and field references '
+                       'exactly as written.')
+    return details
+
+
+def _preview_input(g, intent, share=False, update=None, *, attachments=True, repair=None):
     require(type(share) is bool, 'Choose how much of this definition to send')
     require(type(intent) is str and intent.strip() and len(intent) <= 6000, 'Enter a request up to 6000 characters')
     require(type(g) is dict and type(g.get('packages')) is dict, 'Expected an editable graph')
@@ -101,14 +194,27 @@ def _preview_input(g, intent, share=False, update=None):
         else:
             nodes.append(n)
     current = dict(g, packages={}, nodes=nodes)
-    body = dict(current=current, catalog=catalog, request=intent)
+    fixed = _literals(intent) if attachments else {}
+    body = dict(current=current, catalog=catalog, request=fixed.get('prefix', intent))
+    if 'raw' in fixed:
+        require(not fixed.get('target') or all(n['id'] != fixed['target'] for n in g['nodes']),
+                'The new ZIP step needs its own name.')
+        body['attachedFiles'] = dict(count=fixed['files'], ports=fixed['ports'], id=fixed.get('target'),
+                                     instruction='Create exactly one NEW script op documents with a new ID, '
+                                     'out object and arg empty string. Connect these exact ports. '
+                                     'Studio inserts the original file list locally.')
+    if 'version' in fixed:
+        body['requestedGraph'] = dict(name=fixed['name'], version=fixed['version'])
     if update is not None:
         body['requiredUpdate'] = dict(id=update['id'], pin=digest(update['child']))
+    if repair is not None:
+        require(type(repair) is str and repair in REPAIR, 'Unknown repair request')
+        body['correction'] = REPAIR[repair]
     prompt = RULES + encode(body).decode()
     return prompt, retained, catalog
 
 
-def proposal(g, reply, provenance, retained, catalog, update=None):
+def proposal(g, reply, provenance, retained, catalog, update=None, fixed=None):
     require(type(reply) is dict and reply.keys() == SCHEMA['properties'].keys()
             and all(type(v) is str for v in reply.values()), 'Invalid proposal envelope')
     if provenance.get('adapter') == 'codex':
@@ -134,34 +240,47 @@ def proposal(g, reply, provenance, retained, catalog, update=None):
     if update is not None and not (reply['question'] and draft == g):
         require(any(n.get('id') == update['id'] and n['config'].get('pin') == digest(update['child'])
                     for n in draft['nodes']), 'The proposal did not apply the requested pin')
+    if fixed and reply['question']:
+        require(draft == g, 'A clarification cannot also replace your attached files.')
+    changes = _attach(draft, g, retained, fixed) if fixed and not reply['question'] else []
     privacy.screen(draft)
     validate(draft)
-    return dict(graph=draft, summary=reply['summary'], question=reply['question'],
+    summary = '\n'.join(filter(None, [reply['summary'], *changes]))
+    return dict(graph=draft, summary=summary, question=reply['question'],
                 effects=effects(draft), base=digest(g), provenance=provenance)
 
 
-def preview(g, intent, share, keep, update=None):
+def preview(g, intent, share, keep, update=None, repair=None):
     require(type(keep) is bool, 'Choose whether to save a private receipt')
     privacy.screen([g, intent])
-    prompt, retained, catalog = _preview_input(g, intent, share, update)
+    prompt, retained, catalog = _preview_input(g, intent, share, update, repair=repair)
     privacy.screen([prompt, SCHEMA])
     size = len(prompt.encode())
     require(size <= 65536, 'Request exceeds 64 KiB. Shorten it or hide node settings.')
-    pin = digest(['studio-builder-v1', digest(g), prompt, SCHEMA, share, keep])
+    pin = digest(['studio-builder-v2', digest(g), digest(intent), prompt, SCHEMA, share, keep])
     return dict(material=pin, prompt=prompt, schema=SCHEMA, bytes=size,
                 retained=list(retained), packages=len(catalog))
 
 
-def propose(g, intent, invoke, keep=None, *, share=False, update=None):
-    prompt, retained, catalog = _preview_input(g, intent, share, update)
+def propose(g, intent, invoke, keep=None, *, share=False, update=None, repair=None):
+    prompt, retained, catalog = _preview_input(g, intent, share, update, repair=repair)
     privacy.screen([g, intent, prompt, SCHEMA])
     reply, provenance = invoke(prompt, SCHEMA)
     privacy.screen(reply)
-    result = proposal(g, reply, provenance, retained, catalog, update)
+    fixed = _literals(intent)
+    try:
+        result = proposal(g, reply, provenance, retained, catalog, update, fixed)
+    except privacy.Sensitive:
+        raise
+    except (TypeError, IndexError, KeyError, RecursionError):
+        raise InvalidProposal('The response has an incomplete graph.') from None
+    except ValueError as exc:
+        raise InvalidProposal(str(exc)) from None
     if keep is not None:
         # Preserve the exact graph STRING returned by the adapter, including
         # whitespace and field order, before JSON import or pin restoration.
-        result['receipt'] = keep(dict(format=1, source=g, intent=intent, reply=reply, share=share,
+        result['receipt'] = keep(dict(format=2 if fixed else 1, source=g, intent=intent, reply=reply, share=share,
+                                      **({'repair':repair} if repair else {}),
                                       **({'update':update} if update else {}),
                                       request=digest([prompt, SCHEMA]), response=digest(reply),
                                       base=digest(g), result=digest(result['graph']), provenance=provenance))
@@ -169,11 +288,13 @@ def propose(g, intent, invoke, keep=None, *, share=False, update=None):
 
 
 def reopen(record):
-    require(type(record.get('format')) is int and record['format']==1 and
+    require(type(record.get('format')) is int and record['format'] in (1,2) and
             record['base']==digest(record['source']) and record['response']==digest(record['reply']),
             'Proposal or source changed')
-    prompt, retained, catalog = _preview_input(record['source'],record['intent'],record.get('share',True),record.get('update'))
-    result = proposal(record['source'],record['reply'],record['provenance'],retained,catalog,record.get('update'))
+    prompt, retained, catalog = _preview_input(record['source'],record['intent'],record.get('share',True),
+                                               record.get('update'), attachments=record['format'] == 2, repair=record.get('repair'))
+    fixed = _literals(record['intent']) if record['format'] == 2 else None
+    result = proposal(record['source'],record['reply'],record['provenance'],retained,catalog,record.get('update'),fixed)
     require(record['result']==digest(result['graph']), 'Reconstructed proposal changed')
     result.update(source=record['source'],intent=record['intent'],request=record['request'],
                   response=record['response'],sameInstructions=record['request']==digest([prompt,SCHEMA]))

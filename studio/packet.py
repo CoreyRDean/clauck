@@ -64,11 +64,17 @@ def document_map(raw, ports):
                   and type(docs) is dict and 1<=len(docs)<=128, 'Use 1 to 128 documents and version 1')
     names = {'start-here.md','manifest.json'}
     for filename, path in docs.items():
-        graph.require(re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,63}\.(?:md|txt|json)',filename)
-                      and filename.lower() not in names, 'Use distinct, flat document names')
+        display = repr(filename[:72])
+        graph.require(re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,63}\.(?:md|txt|json)',filename),
+                      display + ' needs a filename like Notes.md, Tasks.json or Draft.txt. '
+                      'Start with a letter. Use up to 64 letters, digits, underscores or hyphens before the extension.')
+        graph.require(filename.lower() not in ('start-here.md', 'manifest.json'),
+                      display + ' is added automatically. Choose another filename.')
+        graph.require(filename.lower() not in names, display + ' is already in this ZIP. '
+                      'Choose a different name, even on a Mac that distinguishes uppercase and lowercase.')
         names.add(filename.lower())
         keys = gates.components(path)
-        graph.require(keys and keys[0] in ports, 'Use /port/key for each document')
+        graph.require(keys and keys[0] in ports, display + ' needs a connected input. Use /input or /input/field.')
     return docs
 
 

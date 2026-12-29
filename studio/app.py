@@ -332,7 +332,7 @@ class Studio:
                 graph.shape(data['update'], 'id pin', 'Update request')
                 info = self._request('update-preview', dict(graph=data['graph'], **data['update']))
                 update = dict(id=info['id'], child=info['graph']['packages'][info['pin']])
-            view = builder.preview(data['graph'], data['intent'], share, keep, update)
+            view = builder.preview(data['graph'], data['intent'], share, keep, update, data.get('repair'))
             with self.mutex:
                 now = time.monotonic()
                 self.previews = {k:v for k,v in self.previews.items() if v[0] > now}
@@ -354,7 +354,8 @@ class Studio:
                 return self.infer(prompt, schema, cancel=lambda: self.stopping)
 
             result = builder.propose(data['graph'], data['intent'], propose,
-                                     self.keep_proposal if keep else None, share=share, update=update)
+                                     self.keep_proposal if keep else None, share=share, update=update,
+                                     repair=data.get('repair'))
             result['provenance'] = engine._provenance(result['provenance'])
             return result
         if op in ('save', 'pin', 'validate', 'start'):
@@ -591,6 +592,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(adapter_failure(err), 409)
         except OSError:
             return self.reply(dict(error='Cannot access local storage. Check permissions and available space.'), 500)
+        except builder.InvalidProposal as err:
+            return self.reply(dict(error=str(err)[:300], repair=err.repair), 422)
         except ValueError as err:
             return self.reply(dict(error=str(err)[:300]), 400)
         except (KeyError, TypeError, RecursionError, IndexError):

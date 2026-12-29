@@ -217,7 +217,7 @@ async function requestStudio(op,body){
   const data=await r.json();
   if(!r.ok){
     const message=data.code?explain(data.code)+(data.attempted?' Check the run and account before retrying.':' No turn was sent.'):data.error;
-    throw Object.assign(Error(message||r.statusText),{code:data.code,attempted:data.attempted});
+    throw Object.assign(Error(message||r.statusText),{code:data.code,attempted:data.attempted,repair:data.repair});
   }
   return data;
 }
@@ -1085,13 +1085,21 @@ function providerSettings(){
   connect('chooseCodex','personal-codex-45');connect('forgetChoice','forget');connect('testCodex','');
 }
 function thread(){
+  const issue=messages.at(-1)?.[3];
   $('thread').innerHTML='<div class="row"><h3>Revisions</h3><span class="grow"></span>'+
     (parents.length||snapshot?'':button('pastProposals','Local proposals','quiet'))+button('collapse','Hide','')+'</div>'+
     (messages.length?messages.map(([who,msg])=>'<div class="caps">'+esc(who)+'</div><p class="messageBody '+(who==='Error'?'error':'')+'">'+esc(msg)+'</p>').join(''):'<p>Describe a change. Review the diff before applying it.</p>')+
+    (issue&&!$('send').disabled&&issue.revision===revision?
+      '<div class="row wrap">'+button('repairProposal','Ask Codex to fix this','raised')+'<small>Uses one more turn</small></div>':'')+
     ($('send').disabled?'<p id="sendStatus" role="status">'+($('mode').value==='codex'?'Waiting for the Codex proposal…':'Preparing preview…')+'</p>':'')+
     (proposal?'<details><summary>Exact changes</summary>'+diff(graph,proposal)+'</details>'+effectChanges(graph,proposal)+'<div class="row">'+button('apply','Apply revision','primary')+button('discard','Discard')+'</div>':'');
   click('collapse',()=>$('thread').hidden=true);
   if($('pastProposals')) click('pastProposals',proposalLibrary);
+  if($('repairProposal')) click('repairProposal',e=>{
+    if(issue.revision!==revision||$('mode').value!=='codex'||$('intent').value.trim()!==issue.text)
+      throw Error('You have changed the draft. Send your current request instead.');
+    return build(e,false,issue);
+  });
   if(!proposal) return;
   $('apply').disabled=$('discard').disabled=$('send').disabled;
   click('discard',()=>{proposal=null;thread();});
@@ -1149,7 +1157,7 @@ function reviewBuilderRequest(request,send){
   });
   preview();
 }
-async function build(e,review=false){
+async function build(e,review=false,retry=null){
   e.preventDefault();
   if(preparingBuilder) return;
   const intent=$('intent').value.trim();
@@ -1157,18 +1165,19 @@ async function build(e,review=false){
   const scope=epoch,rev=revision;
   const mode=$('mode').value,generation=builderEpoch;
   const last=messages[messages.length-1];
-  const request=mode==='codex'&&last?.[0]==='Question'?last[2]+'\n'+last[1]+'\n'+intent:intent;
+  const request=retry?retry.request:mode==='codex'&&last?.[0]==='Question'?last[2]+'\n'+last[1]+'\n'+intent:intent;
   const payload={graph:copy(proposal||graph),intent:request,mode};
+  if(retry) payload.repair=retry.category;
   if(builderUpdate&&!proposal&&mode==='codex') payload.update=builderUpdate;
   async function send(approved){
     if(locked||rev!==revision||scope!==epoch||generation!==builderEpoch||
        intent!==$('intent').value.trim()||!same(payload.graph,proposal||graph)||$('send').disabled)
       throw Error('The draft changed. Review it again.');
-    messages.push(['You',intent]);
+    messages.push(['You',retry?'Fix the validation issue':intent]);
     $('intent').value='';$('intent').style.height='';
     $('send').disabled=true;
     $('thread').hidden=false;
-    thread();
+    thread();$('thread').scrollTop=$('thread').scrollHeight;
     try{
       const data=await api('build',approved);
       if(scope!==epoch||generation!==builderEpoch) return;
@@ -1178,7 +1187,13 @@ async function build(e,review=false){
       if(data.receipt) messages.push(['Local proposal',data.receipt.slice(0,12)]);
       if(data.question) messages.push(['Question',data.question,request]);
     }catch(error){
-      if(scope===epoch&&generation===builderEpoch){messages.push(['Error',error.message]);if(!$('intent').value) $('intent').value=intent;}
+      if(scope===epoch&&generation===builderEpoch){
+        if(error.repair&&rev===revision){
+          const issue={revision:rev,text:intent,request,category:error.repair};
+          messages.push(['Needs a fix','Your graph is unchanged. '+error.message,null,issue]);
+        }else messages.push(['Error',error.message]);
+        if(!$('intent').value) $('intent').value=intent;
+      }
     }finally{
       $('send').disabled=false;
       thread();$('thread').scrollTop=$('thread').scrollHeight;
