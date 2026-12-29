@@ -142,7 +142,11 @@ def _trace(run, plan):
                 outcome = e['status'] if strict else e.get('status', 'failed')
                 check(outcome == 'failed' or (outcome == 'uncertain' and engine.uses_model(node)),
                       'Wrong failure status')
-                shadow[key] = dict(status=outcome)
+                if kind in ('script','check') and node['config'].get('target'):
+                    denied = plan.targets[key] in plan.contributors(shadow,key)
+                    shadow[key] = dict(status=outcome, denied=denied)
+                else:
+                    shadow[key] = dict(status=outcome)
         elif name == 'retry':
             if shadow[key]['status'] == 'uncertain':
                 check(e['note'].strip(), 'Missing duplicate cost acknowledgment')
@@ -172,7 +176,8 @@ def _trace(run, plan):
             check(kind == 'review' and type(item['pass']) is bool and
                   item['attempt'] == start['attempt'] and
                   node['config']['criteria'][j] == item['criterion'] and
-                  item['version'] == snapshot['target_version'] == engine._one(start['versions'])
+                  item['version'] == snapshot['target_version'] == engine.reviewed(start['versions'])
+                  and item.get('supportingVersion') == (start['versions']['context'] if len(start['versions'])==2 else None)
                   and item.get('reportDigest') == reports.get(key) and
                   item['feedback'].strip() and item['evidence'].strip() and
                   engine.quoted(item['evidence'], shadow[plan.targets[key]]['output']),

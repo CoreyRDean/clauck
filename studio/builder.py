@@ -34,7 +34,12 @@ Use all fields in order. Each property needs type string, boolean, integer, numb
 or object (closed, fully required). For enums use enum. A check with op schema takes one object and
 passes it on only if it matches the contract encoded as a JSON string in arg.
 review {criteria:[string],target}
-takes only the target agent object directly and returns it after independent review.
+takes the target agent object directly and returns it after independent review. Optionally give it
+two object ports named artifact (target) and context (evidence derived solely from the artifact
+through unconditional scripts, checks or agents). For a private ZIP, script op documents has object
+output and arg JSON string {"version":1,"documents":{"Guide.md":"/port/key"}}. Use flat .txt and
+.md names for text or .json for any type. Never add delivery. Scripts and checks can name an optional target
+upstream agent to return a failure for operator-directed revision.
 script {op,arg} arg always string. trim lower upper take text to text. count text/object/array to number.
 join combines texts with arg delimiter. collect combines inputs into object. field selects key arg from object.
 template creates text by substituting {port} with input values. identity passes one value unchanged.

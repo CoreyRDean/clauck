@@ -17,6 +17,7 @@ FILES = [
     'studio/delivery.py', 'studio/inspection.py', 'studio/engine.py', 'studio/graph.py', 'studio/program.py',
     'studio/intake.py', 'studio/legacy.py', 'studio/registry.py',
     'studio/codex_adapter.py', 'studio/packet.py',
+    'studio/dependencies.py', 'studio/test_dependencies.py',
     'studio/web/sources.js', 'studio/test_sources.py',
     'studio/web/evidence.js', 'studio/web/contracts.js', 'studio/test_contracts.py',
     'studio/web/forms.js', 'studio/web/inbox.js', 'studio/web/decisions.css',

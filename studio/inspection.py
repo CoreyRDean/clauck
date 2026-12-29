@@ -124,7 +124,7 @@ def decision(run, node, token, download=None):
                   graph.digest(candidate) == graph.digest(engine.candidate_value(definition, values, design)),
                   'The candidate differs from its source')
     contributors = plan.contributors(states, node)
-    checks, bundles, requested = [], [], None
+    checks, bundles, support, requested = [], [], [], None
     for key, definition in plan.nodes.items():
         if key not in contributors:
             continue
@@ -135,10 +135,23 @@ def decision(run, node, token, download=None):
                           [r['criterion'] for r in records] == definition['config']['criteria'] and
                           all(r['pass'] is True and r['version'] == states[plan.targets[key]]['version']
                               for r in records), 'Missing or stale assessment')
+            extra = None
+            if len(entry['versions'])==2:
+                active, pins = plan.inputs(states,key)
+                graph.require(pins==entry['versions'] and
+                              all(r.get('supportingVersion')==pins['context'] for r in records),
+                              'Changed supporting evidence')
+                extra = active['context']
             checks.extend(dict(r, node=key) for r in records)
-        if definition['kind'] == 'script' and definition['config']['op'] == 'bundle':
+            if extra is not None:
+                support.append(dict(node=key, version=entry['versions']['context'], value=extra))
+        if definition['kind'] == 'script' and definition['config']['op'] in ('bundle','documents'):
             info = entry['output']
-            expected, raw = packet.bundle(plan.inputs(states, key)[0])
+            incoming = plan.inputs(states,key)[0]
+            if definition['config']['op'] == 'documents':
+                expected, raw = packet.documents(incoming,definition['config']['arg'])
+            else:
+                expected, raw = packet.bundle(incoming)
             graph.require(graph.digest(info) == graph.digest(expected), 'Bundle was changed')
             if download == key:
                 requested = dict(data=base64.b64encode(raw).decode(), sha256=info['sha256'])
@@ -147,7 +160,7 @@ def decision(run, node, token, download=None):
         return requested
     graph.require(download is None, 'No such bundle in this decision')
     definition = plan.nodes[node]
-    return dict(digest=graph.digest(candidate), graphDigest=run['digest'], checks=checks,
+    return dict(digest=graph.digest(candidate), graphDigest=run['digest'], checks=checks, support=support,
                 originals=originals(run, plan, contributors), previous=previous_candidate(run, node),
                 occurrence=next(e['seq'] for e in reversed(run['events'])
                                 if e['event']=='waiting' and e['node']==node),

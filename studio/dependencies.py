@@ -1,0 +1,113 @@
+"""Pure analysis of proposed tasks. This module cannot start or approve work."""
+from graph import digest, require, slug, string
+
+
+def validate(tasks):
+    require(type(tasks) is list and 1 <= len(tasks) <= 128, 'Supply 1 to 128 tasks')
+    by_id = {}
+    for task in tasks:
+        require(type(task) is dict and task.keys()=={
+            'id','owner','needs','points','requirements','tests','output','done','risk','rollback'},
+            'Each proposed task needs exactly id, owner, needs, points, requirements, '
+            'tests, output, done, risk and rollback')
+        key = task['id']
+        require(slug(key) and key not in by_id, 'Use distinct task IDs starting with a letter')
+        require(type(task['points']) is int and task['points'] in (1,2,3,5,8),
+                key + ' needs an integer estimate of 1, 2, 3, 5 or 8')
+        for name in ('owner','output','done','risk','rollback'):
+            require(string(task[name]),key + ' needs a nonblank ' + name)
+        require(len(task['owner'])<=120, key + ' has a long owner name')
+        for name in ('needs','requirements','tests'):
+            values = task[name]
+            minimum = 0 if name=='needs' else 1
+            require(type(values) is list and minimum<=len(values)<=128
+                    and all(slug(v) for v in values) and len(values)==len(set(values)),
+                    key + ' needs distinct ' + name + ' references')
+        by_id[key] = task
+    for key, t in by_id.items():
+        require(all(dep in by_id for dep in t['needs']), key + ' refers to an unknown prerequisite')
+    return by_id
+
+
+def project(tasks, delay=None):
+    by_id = validate(tasks)
+    pending = set(by_id)
+    end, paths, available, rows = {}, {}, {}, []
+    while pending:
+        ready = sorted(key for key in pending if set(by_id[key]['needs']) <= end.keys())
+        require(ready, 'Circular task dependencies')
+        for key in ready:
+            task = by_id[key]
+            last = max(sorted(task['needs']),key=end.get,default=None)
+            start = end.get(last,0)
+            end[key] = start + task['points']
+            paths[key] = paths.get(last,[]) + [key]
+            pending.remove(key)
+    # List scheduling with one slot per normalized owner. Advance the clock
+    # to the next completion only when no eligible task can start.
+    pending, completed, active, time = set(by_id), set(), {}, 0
+    while pending or active:
+        for key in sorted(list(active)):
+            if active[key] == time:
+                completed.add(key)
+                del active[key]
+        for key in sorted(list(pending)):
+            task = by_id[key]
+            owner = ' '.join(task['owner'].casefold().split())
+            if key==delay and time==0:
+                continue
+            if available.get(owner,0)>time or not set(task['needs'])<=completed:
+                continue
+            pending.remove(key)
+            active[key] = available[owner] = time + task['points']
+            rows.append(dict(id=key,owner=task['owner'],start=time,end=active[key]))
+        if delay and time==0:
+            time = 1
+        else:
+            require(active or not pending, 'No work can be scheduled')
+            if active:
+                time = min(active.values())
+    last = max(sorted(end),key=end.get)
+    return dict(criticalPath=paths[last], lowerBound=end[last], scheduledSpan=time, schedule=rows)
+
+
+def analyze(value, field):
+    require(type(value) is dict and field in value, 'Missing task list ' + field)
+    tasks = value[field]
+    result = project(tasks)
+    by_id = validate(tasks)
+    first = result['criticalPath'][0]
+    invalid = next('absent'+str(i) for i in range(129) if 'absent'+str(i) not in by_id)
+    rejected = []
+    for reason, patch in (
+            ('missing prerequisite',dict(needs=[invalid])),
+            ('cycle',dict(needs=[first])),
+            ('duplicate prerequisite',dict(needs=[first,first])),
+            ('unsupported completion',dict(completed=True)),
+            ('boolean estimate',dict(points=True)),
+            ('missing test',dict(tests=[]))):
+        try:
+            project([dict(t,**patch) if t['id']==first else t for t in tasks])
+        except ValueError:
+            rejected.append(reason)
+        else:
+            raise ValueError('Dependency control failed. Check ' + reason)
+
+    held = {first}
+    while True:
+        affected = held | {k for k,t in by_id.items() if set(t['needs']) & held}
+        if held==affected:
+            break
+        held = affected
+
+    def eligible(done,blocked):
+        return sorted(k for k,t in by_id.items() if k not in done|blocked and set(t['needs'])<=done)
+    delay = project(tasks, delay=first)['scheduledSpan']
+    return dict(result,version=1,source=digest(value),tasks=len(tasks),units='relative points',
+                total=sum(t['points'] for t in tasks), rejected=rejected, initiallyReady=eligible(set(),set()),
+                simulation=dict(held=first,affected=sorted(held),independent=sorted(by_id.keys()-held),
+                                readyWithHold=eligible(set(),held),readyAfterConfirmedCompletion=eligible({first},set()),
+                                spanWithOnePointDelay=delay),
+                limits='Proposed work only. One slot per normalized owner. Sorted IDs break ties. '
+                       'The schedule is feasible under these assumptions, with no guarantee of optimality or a deadline. '
+                       'A hold models denial or uncertainty. No external effect or permission was tested.')

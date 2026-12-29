@@ -109,7 +109,7 @@ const Inbox = (() => {
       if(!panes.has(selected)){
         const pane=document.createElement('div');
         pane.innerHTML=selected==='showArtifact'?documentView(view.isForm?view.candidate.inputs:view.candidate):
-          selected==='showChecks'?assessments(view.checks):
+          selected==='showChecks'?Evidence.support(view.support)+assessments(view.checks):
           selected==='showOriginals'?Evidence.originals(view.originals):
           selected==='showChanges'?Evidence.changes(view):showData(view.candidate);
         panes.set(selected,pane);

@@ -31,5 +31,9 @@ const Evidence=(()=>{
       <details><summary>Previous · ${esc(previous.digest.slice(0,12))} · ${esc(previous.oldStatus)}</summary>
         <p class="mono">SHA-256 ${esc(previous.digest)}</p>${showData(previous.value)}</details>`;
   }
-  return {documents,originals,changes};
+  function support(items){
+    return items.map(s=>'<details><summary>Supporting evidence · '+esc(s.node)+'</summary>'+
+      '<p class="mono">Version '+esc(s.version)+'</p>'+documentView(s.value)+'</details>').join('');
+  }
+  return {documents,originals,changes,support};
 })();

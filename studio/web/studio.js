@@ -25,7 +25,7 @@ const kinds = {
   repeat: ['Repeat a pinned graph', {pin:'',limit:2}]
 };
 const ops = {
-  script:'identity join upper lower trim collect bundle program field contains equals count fixture template',
+  script:'identity join upper lower trim collect bundle documents dependencies program field contains equals count fixture template',
   check:'nonempty contains equals sources schema', loop:'upper lower trim append'
 };
 const paths = {
@@ -78,14 +78,15 @@ function output(n,input){
   if(n.kind==='script'){
     const op=n.config.op;
     if(op==='field'||op==='program') return n.out;
-    if(op!=='identity') return ({contains:'boolean',equals:'boolean',count:'number',collect:'object',bundle:'object',fixture:'object'})[op]||'text';
+    if(op!=='identity') return ({contains:'boolean',equals:'boolean',count:'number',collect:'object',bundle:'object',documents:'object',dependencies:'object',fixture:'object'})[op]||'text';
   }
   return input||n.out;
 }
 function propagate(g){
   for(const n of g.nodes.filter(n=>n.kind==='review')){
     const links=g.edges.filter(e=>e.to===n.id);
-    n.config.target=links.length===1&&node(links[0].from,g)?.kind==='agent'?links[0].from:'';
+    const subject=links.length===1?links[0]:links.find(e=>e.port==='artifact');
+    n.config.target=subject&&node(subject.from,g)?.kind==='agent'?subject.from:'';
   }
   for(let i=0;i<g.nodes.length;i++){
     let changed=false;
@@ -106,7 +107,13 @@ function connect(g,from,to){
   const seen=new Set([to]);
   for(let i=0;i<g.nodes.length;i++) for(const e of g.edges) if(seen.has(e.from)) seen.add(e.to);
   if(seen.has(from)) throw Error('That wire would create a cycle.');
-  const port=unique(from,g.edges.filter(e=>e.to===to).map(e=>e.port));
+  const attached=g.edges.filter(e=>e.to===to);
+  let port=unique(from,attached.map(e=>e.port));
+  if(node(to,g).kind==='review'&&attached.length===1){
+    const first=node(attached[0].from,g).kind==='agent';
+    attached[0].port=first?'artifact':'context';
+    port=first?'context':'artifact';
+  }
   g.edges.push({from,to,port,type:node(from,g).out,when:'always'});
   const dest=node(to,g);
   if(dest.kind==='review' && node(from,g).kind==='agent') dest.config.target=from;
@@ -122,7 +129,7 @@ function discardNode(g,id){
   g.nodes=g.nodes.filter(n=>n.id!==id);
   g.edges=g.edges.filter(e=>e.from!==id&&e.to!==id);
   for(const n of g.nodes) if(n.config.target===id){
-    if(n.kind==='human') delete n.config.target;
+    if(n.kind!=='review') delete n.config.target;
     else n.config.target='';
   }
 }
@@ -654,6 +661,7 @@ function inspectWire(e){
       if(k==='port'&&(!slug.test(v)||graph.edges.some(a=>a!==e&&a.to===e.to&&a.port===v)))
         throw Error('Use a unique input name for this destination.');
       e[k]=v;
+      propagate(graph);
     }
   },true);
   click('remove',remove);
@@ -663,11 +671,12 @@ function inspectNode(n){
   const config=Object.keys(kinds[k][1]).filter(f=>!(f==='fields'&&c.contract));
   const isContract=k==='agent'||(k==='check'&&c.op==='schema');
   if(k==='human') config.push('target','expiresAfter');
+  if(['script','check'].includes(k)) config.push('target');
   const names={expiresAfter:'Decision window in seconds · optional',op:'Operation',arg:'Argument',prompt:'Instructions',fields:'Output fields · one per line',
-    criteria:'Criteria · one per line',limit:'Iterations · 0–25',until:'Stop at substring',target:k==='human'?'Revision target':'Agent to review'};
+    criteria:'Criteria · one per line',limit:'Iterations · 0–25',until:'Stop at substring',target:k==='review'?'Agent to review':k==='human'?'Revision target':'On failure · return to agent'};
   const links=graph.edges.map((e,i)=>({e,i})).filter(({e})=>[e.from,e.to].includes(n.id));
   const targets=graph.nodes.filter(a=>a!==n&&a.kind==='agent').map(a=>a.id);
-  const options={op:ops[k]?.split(' '),target:['',...targets],prompt:5,fields:3,criteria:4,arg:c.op==='program'?12:c.op==='schema'?5:2};
+  const options={op:ops[k]?.split(' '),target:['',...targets],prompt:5,fields:3,criteria:4,arg:['program','documents'].includes(c.op)?12:c.op==='schema'?5:2};
   const free=k==='input'||(k==='script'&&['field','program'].includes(c.op));
   $('panel').innerHTML=`<div class="row ${esc(k)}">${tile(k)}<div class="cut"><div class="kicker">${esc(k)}</div><h2 class="cut" id="nodeTitle">${esc(n.label)}</h2></div></div>
     ${field('label','Label',n.label)}${field('id','Node ID',n.id)}
@@ -675,6 +684,9 @@ function inspectNode(n){
     ${config.length?'<hr><div class="caps">Configuration</div>':''}
     ${config.map(key=>key==='pin'?'<pre>'+esc(c.pin)+'</pre>'+button('openChild','Open pinned graph'):
       field('cfg-'+key,names[key],Array.isArray(c[key])?c[key].join('\n'):c[key],options[key])).join('')}
+    ${k==='review'?'<p>Connect the author first. A second wire can supply evidence derived only from that artifact.</p>':''}
+    ${c.op==='documents'?'<p>Map file names to inputs. Example for a text port named note</p><pre>{"version":1,"documents":{"Overview.md":"/note"}}</pre>':''}
+    ${c.op==='dependencies'?'<p>Argument names a list of proposed tasks. Each needs id, needs, owner, points, requirements, tests, output, done, risk and rollback. This only analyzes the list.</p>':''}
     ${isContract?Contracts.summary(n):''}
     ${k==='human'?Forms.summary(n):''}
     <hr><div class="caps">Connections · ${links.length}</div>
@@ -691,7 +703,7 @@ function inspectNode(n){
     if(key==='pin'){click('openChild',enterChild);continue;}
     const update=['op','target','limit','expiresAfter'].includes(key)?bind:live;
     update('cfg-'+key,v=>{
-      if(key==='target'&&!v&&k==='human') delete c.target;
+      if(key==='target'&&!v&&k!=='review') delete c.target;
       else if(key==='expiresAfter'){
         if(!v) delete c.expiresAfter;
         else if(!/^\d+$/.test(v)||Number(v)<1||Number(v)>604800) throw Error('Choose 1 to 604800 seconds, or leave blank.');

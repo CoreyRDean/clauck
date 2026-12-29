@@ -107,7 +107,7 @@ def validate(g):
                 fields += ' contract'
             if kind == 'human' and type(c) is dict and 'form' in c:
                 fields += ' form'
-            if kind == 'human' and type(c) is dict and 'target' in c:
+            if kind in ('human','check','script') and type(c) is dict and 'target' in c:
                 fields += ' target'
             if kind == 'human' and type(c) is dict and 'expiresAfter' in c:
                 fields += ' expiresAfter'
@@ -159,6 +159,8 @@ def validate(g):
                     ancestors[i] = parents.union(*(ancestors[a] for a in parents))
                     pending.remove(i)
                     _contract(by_id[i], incoming[i], ancestors[i], by_id, children)
+                    if by_id[i]['kind']=='review' and len(incoming[i])==2:
+                        _support(i, incoming, by_id)
                     declarations[i] = _declaration(by_id[i], incoming[i], declarations)
                     if by_id[i]['kind'] == 'loop':
                         iterations[0] -= by_id[i]['config']['limit']
@@ -174,6 +176,25 @@ def validate(g):
 
     visit(g, ())
     return g
+
+
+def _support(key, incoming, nodes):
+    # A supporting memo must come from this very artifact. Every path from
+    # the memo must lead back to its author, so both inputs skip together.
+    target = nodes[key]['config']['target']
+    pending = [incoming[key]['context']['from']]
+    allowed = {'script','agent','check','review'}
+    seen = {target}
+    require(pending[0] != target, key + ': choose distinct supporting evidence')
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        edges = incoming[name].values()
+        require(nodes[name]['kind'] in allowed and edges and all(e['when']=='always' for e in edges),
+                key + ': context must derive only from the reviewed artifact on unconditional wires')
+        pending.extend(e['from'] for e in edges)
 
 
 def _contract(n, incoming, ancestors, nodes, children):
@@ -210,8 +231,10 @@ def _contract(n, incoming, ancestors, nodes, children):
               and all((slug(v) if k == 'agent' else string(v)) for v in values)
               and len(values) == len(set(values)), 'expected distinct fields or criteria and object output')
         if k == 'review':
-            check(types == ['object'] and next(iter(incoming.values()))['from'] == c['target'],
-                  'review must read directly from its agent')
+            single = types == ['object'] and next(iter(incoming.values()))['from'] == c['target']
+            supported = (set(incoming) == {'artifact','context'} and types == ['object','object']
+                         and incoming['artifact']['from'] == c['target'])
+            check(single or supported, 'review requires its agent, or two object ports named artifact and context')
     else:
         op, arg = c['op'], c['arg']
         check(string(op) and type(arg) is str)
@@ -226,11 +249,18 @@ def _contract(n, incoming, ancestors, nodes, children):
                       (not arg or re.fullmatch('[a-f0-9]{64}', arg)), 'expected object and optional inventory digest')
             else:
                 check(types == [out] and (op == 'nonempty' or (out == 'text' and op in ('contains', 'equals'))))
+        elif op == 'dependencies':
+            check(types == ['object'] and out == 'object' and slug(arg),
+                  'choose the field containing a task list')
         elif op == 'program':
             from program import validate_program
             validate_program(arg, {name: edge['type'] for name, edge in incoming.items()}, out)
         elif op == 'identity':
             check(types == [out])
+        elif op == 'documents':
+            from packet import document_map
+            check(out=='object')
+            document_map(arg,incoming)
         elif op in ('collect', 'bundle'):
             check(out == 'object' and (op != 'bundle' or 'manifest' not in incoming))
         elif op == 'field':
@@ -282,6 +312,8 @@ def _declaration(node, incoming, declarations):
     """Track known shapes through pass-through operations without guessing dynamic values."""
     c, kind = node['config'], node['kind']
     source = declarations[next(iter(incoming.values()))['from']] if len(incoming) == 1 else None
+    if kind == 'review':
+        return declarations[c['target']]
     if kind == 'agent':
         if 'contract' in c:
             return contract(c['contract'], c['fields'])
@@ -292,7 +324,7 @@ def _declaration(node, incoming, declarations):
         require(source is None or structured.compatible(source, schema),
                 node['id'] + ': schema conflicts with the upstream fields')
         return schema
-    if kind in ('review', 'check') or (kind == 'human' and 'form' not in c) or (
+    if kind == 'check' or (kind == 'human' and 'form' not in c) or (
             kind == 'script' and c['op'] == 'identity'):
         return source
     if kind == 'script' and c['op'] == 'field' and source is not None:
@@ -344,9 +376,15 @@ def compute(node, values):
             value = transform(op, value, arg)
             require(len(value) <= LIMIT, 'Loop output too large')
         require(not c['until'] or c['until'] in value, 'Loop limit reached')
+    elif op == 'documents':
+        from packet import documents
+        value = documents(values,arg)[0]
     elif op == 'bundle':
         from packet import bundle
         value = bundle(values)[0]
+    elif op == 'dependencies':
+        from dependencies import analyze
+        value = analyze(value, arg)
     elif op == 'program':
         from program import execute
         value = execute(arg, values, node['out'])
