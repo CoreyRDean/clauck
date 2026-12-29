@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FILES = [
     'Clauck.command', 'LICENSE', 'README.md', 'docs/studio.png',
     'studio/ARCHITECTURE.md', 'studio/GUIDE.md', 'studio/CHANGES.md',
+    'studio/NODES.md', 'studio/test_operator_flow.py', 'studio/test_packaging.py',
     'studio/GATES.md', 'studio/ADAPTER.md', 'studio/ENGINE.md', 'studio/REGISTRY.md',
     'studio/build_mac.py', 'studio/package_mac.py', 'studio/mac/Icon.swift', 'studio/mac/Main.swift',
     'studio/decisions.py', 'studio/gates.py', 'studio/structured.py', 'studio/test_gate_contract.py', 'studio/test_decisions.py',
