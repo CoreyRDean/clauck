@@ -70,6 +70,16 @@ After completion, **Download reviewed ZIP** retrieves a specific approved bundle
 
 Verification checks the manifest, journal structure, typed outputs, source versions, decisions and deterministic results. It cannot authenticate a dishonest local writer, establish semantic truth or repeat remote calls. Treat the archive as sensitive.
 
+## Read a completed run on another Mac
+
+Choose **File → Open Evidence ZIP** in the app or **Runs → Open evidence ZIP** in the browser. Select the original private evidence ZIP for a completed run. A reviewed document ZIP alone has no journal. The reader accepts evidence files up to 3 MB. For a larger archive use the offline command above.
+
+If you kept the SHA-256 separately, paste it and choose **Match digest and check**. Without that value, **Check contents** tests internal consistency only. The reader checks the manifest, graph, decisions and journal and recomputes deterministic outputs. Nothing is installed. No model calls run.
+
+In **Overview**, compare the recorded approval with the separate document ZIP. Expand **Read approved documents** to inspect the recorded content. Use **Checks** to search current or superseded reviews. **Decisions** lists actions and notes. **Steps** shows individual results. **Journal** shows the original record. Close the reader to return to the same work.
+
+The reader trusts neither the reported identity nor the quality of a decision. The displayed counts come from the file. A simulated run can pass all consistency checks. Keep both archives private.
+
 ## Inspect older jobs
 
 Use an owner-only folder outside the checkout. The examples use `Studio Review` in your home folder. Copy the selected Markdown files there first. Run the commands from the checkout or source bundle.

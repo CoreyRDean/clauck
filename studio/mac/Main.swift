@@ -106,6 +106,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         add(app,"Quit Clauck Studio","q",#selector(NSApplication.terminate(_:)))
         let file = group("File")
         add(file,"Open Graph…","o",#selector(openGraph), to: self)
+        add(file,"Open Evidence ZIP…","",#selector(openEvidence), to: self)
         add(file,"Save Graph","s",#selector(saveGraph), to: self)
         file.addItem(.separator())
         add(file,"Start Guarded Session…","",#selector(useTrial), to: self)
@@ -147,6 +148,10 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
     @objc private func redoGraph() {
         web?.evaluateJavaScript("if(document.activeElement.matches('input,textarea'))document.execCommand('redo');else if(!document.querySelector('dialog[open]'))document.getElementById('redo').click()")
+    }
+    @objc private func openEvidence() {
+        guard !closing, !loading, !checkingSave else { return }
+        web?.evaluateJavaScript("if(!document.querySelector('dialog[open]'))ArchiveReader.open()")
     }
     @objc private func inbox() {
         web?.evaluateJavaScript("if(!document.querySelector('dialog[open]'))document.getElementById('inbox').click()")
@@ -516,7 +521,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         guard frame.isMainFrame else { completionHandler(nil); return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json, .plainText, UTType(filenameExtension:"md") ?? .text]
+        panel.allowedContentTypes = [.json, .zip, .plainText, UTType(filenameExtension:"md") ?? .text]
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         completionHandler(panel.runModal() == .OK ? panel.urls : nil)
     }
@@ -564,6 +569,10 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         probe(view)
     }
     private func probe(_ view: WKWebView) {
+        if ProcessInfo.processInfo.environment["CLAUCK_TEST_ARCHIVE"] == "1" {
+            probeArchive(view)
+            return
+        }
         if !showInbox && ProcessInfo.processInfo.environment["CLAUCK_TEST_SAVE"] == "1" {
             probeSave(view)
             return
@@ -586,6 +595,45 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
             if value as? Bool == true { self.finishSmoke(true) }
             else if error != nil { self.finishSmoke(false) }
             else { DispatchQueue.main.asyncAfter(deadline: .now()+0.2) { self.probe(view) } }
+        }
+    }
+    private func probeArchive(_ view: WKWebView) {
+        // Exercise file selection, local replay, and review history in WebKit.
+        guard let home = ProcessInfo.processInfo.environment["CLAUCK_TEST_HOME"],
+              let raw = try? Data(contentsOf: URL(fileURLWithPath: home).appendingPathComponent("evidence.zip")),
+              raw.count <= 3_000_000 else { finishSmoke(false); return }
+        let script = """
+        (()=>{
+          const id=k=>document.getElementById(k)
+          if(!document.querySelector('#nodes .node')) return 'waiting'
+          if(!window.archiveStarted){
+            window.archiveStarted=true
+            ArchiveReader.open()
+            const transfer=new DataTransfer()
+            const bytes=Uint8Array.from(atob('\(raw.base64EncodedString())'),c=>c.charCodeAt(0))
+            transfer.items.add(new File([bytes],'evidence.zip',{type:'application/zip'}))
+            const file=id('archiveFile')
+            file.files=transfer.files
+            file.dispatchEvent(new Event('change'))
+            id('verifyArchive').click()
+            return 'waiting'
+          }
+          if(id('error')&&!id('error').hidden) return 'failed'
+          if(!id('archiveView')) return 'waiting'
+          if(!id('approvedDocs0')) return 'failed'
+          id('archivePage1').click()
+          if(!document.querySelector('#showChecks summary')) return 'failed'
+          id('retiredChecks').click()
+          return document.querySelector('#showChecks summary') ? 'ok' : 'failed'
+        })()
+        """
+        view.evaluateJavaScript(script) { value, error in
+            guard view === self.web else { return }
+            if error == nil && value as? String == "waiting" {
+                DispatchQueue.main.asyncAfter(deadline: .now()+0.15) { self.probeArchive(view) }
+            } else {
+                self.finishSmoke(error == nil && value as? String == "ok")
+            }
         }
     }
     private func probeSave(_ view: WKWebView) {
@@ -626,7 +674,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private func finishSmoke(_ success: Bool) {
         if tested { return }
         tested = true
-        let result = showInbox ? "Native WebKit opened two pending decisions and inspected the first." :
+        let result = ProcessInfo.processInfo.environment["CLAUCK_TEST_ARCHIVE"] == "1" ?
+            "Native WebKit verified the archive and opened current and superseded assessments." :
+                       showInbox ? "Native WebKit opened two pending decisions and inspected the first." :
                                  "Native WebKit opened and validated the default graph."
         if ProcessInfo.processInfo.environment["CLAUCK_TEST_SAVE"] != "1" || !success {
             print(success ? result : "Native validation failed.")

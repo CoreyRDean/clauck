@@ -148,3 +148,16 @@ summary{cursor:pointer;padding:5px 0}
 .document{white-space:pre-wrap;font:14px/1.6 system-ui;padding:6px 10px}
 .reading details details{margin-left:12px;border-left:1px solid var(--line);padding-left:10px}
 blockquote{font-size:13px;white-space:pre-wrap;background:#f6f8fc;padding:10px 16px;border-left:3px solid #789afa;margin:10px 0}
+.archiveActions{margin-top:16px}
+.replayHead{padding:14px 16px;background:#f3f6fc;border-radius:12px;margin-bottom:12px}
+.replayHead h3{font-size:18px;margin:5px 0 2px;letter-spacing:-.02em}
+.replayHead .caps{color:#345385}
+.replayHead .mono{margin-top:8px;color:#46556d;user-select:all}
+.proofStats{display:grid;grid-template-columns:repeat(auto-fit,minmax(144px,1fr));gap:8px;margin-bottom:15px}
+.proofStats div{border-left:2px solid #a5b8ed;padding:2px 12px}
+.proofStats strong{font-size:21px;font-variant-numeric:tabular-nums}
+#archiveView p{font-size:13px;color:#52617b}
+#archiveView p+p{margin-top:7px}
+#archiveView button[aria-pressed=true]{background:#e8efff;color:#2146bf}
+#archiveView details{margin-block:10px}
+#archiveView .archive .mono{margin-top:6px;user-select:all}

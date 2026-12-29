@@ -795,7 +795,7 @@ async function bootstrap(){
 async function libraryModal(){
   await bootstrap();
   if(parents.length||snapshot) return;
-  modal('Local graphs','<div class="row">'+button('blank','New graph','primary')+button('priorProposals','Local proposals')+'</div>'+'<hr>'+library.map((g,i)=>
+  modal('Local graphs','<div class="row wrap">'+button('blank','New graph','primary')+button('priorProposals','Local proposals')+button('inspectGraphArchive','Open evidence ZIP')+'</div>'+'<hr>'+library.map((g,i)=>
     button('graph'+i,g.name+' · '+g.version+(savedPins[i]?' · '+savedPins[i].slice(0,10):''),'item')).join(''));
   function open(g){
     if(dirty()&&!confirm('Discard unsaved changes?')) return;
@@ -803,6 +803,7 @@ async function libraryModal(){
   }
   click('blank',()=>open());
   click('priorProposals',proposalLibrary);
+  click('inspectGraphArchive',ArchiveReader.open);
   library.forEach((g,i)=>click('graph'+i,()=>open(g)));
 }
 async function save(){
@@ -1422,9 +1423,10 @@ function budgetSummary(){
 }
 function runPanel(){
   if(!run){
-    $('panel').innerHTML='<div class="row"><h2>Local runs</h2><span class="grow"></span>'+button('reload','Refresh')+'</div><hr>'+
+    $('panel').innerHTML='<div class="row"><h2>Local runs</h2><span class="grow"></span>'+button('reload','Refresh')+'</div>'+button('inspectArchive','Open evidence ZIP')+'<hr>'+
       (runs.length?runs.map((r,i)=>`<button class="item" id="run${i}"><span class="grow cut">${esc(r.name)}<br><small>${esc(r.id)}</small></span>${badge(r.status)}</button>`).join(''):'<p>No runs yet. Select Run to supply inputs and review grants.</p>');
     click('reload',showRuns);
+    click('inspectArchive',ArchiveReader.open);
     runs.forEach((r,i)=>click('run'+i,()=>openRun(r.id)));
     return;
   }

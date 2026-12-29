@@ -196,6 +196,9 @@ class Studio:
                 except (ValueError, TypeError, KeyError, OSError, RecursionError):
                     warnings.append('An earlier proposal could not be verified.')
             return dict(items=items,warnings=warnings)
+        if op == 'inspect-evidence':
+            import archive_reader
+            return archive_reader.inspect(data)
         if op == 'capture':
             import intake
             value = intake.selected(data['files'], data['request'])

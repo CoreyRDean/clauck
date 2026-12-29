@@ -10,6 +10,8 @@
 
 ### Run and review
 
+- Open a completed evidence ZIP without importing it. Check its digest, inspect approved documents, and search current and superseded assessments.
+
 - Define structured output schemas. Use deterministic transforms, source checks, separate assessments and revision-bound approvals.
 - Build forms by hand or let an agent arrange or design them. Compare alternatives, edit inputs and save private drafts in the decision inbox.
 - Limit model attempts per run. Pause, cancel, reconcile interrupted work and recover unaffected results. Earlier unmarked runs require an explicit check before continuing.

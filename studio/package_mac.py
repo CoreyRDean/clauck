@@ -16,6 +16,7 @@ FILES = [
     'studio/decisions.py', 'studio/gates.py', 'studio/structured.py', 'studio/test_gate_contract.py', 'studio/test_decisions.py',
     'studio/USABILITY.md', 'studio/test_nested_limits.py',
     'studio/test_launch.py', 'studio/call_limit.py', 'studio/test_call_limit.py',
+    'studio/archive_reader.py', 'studio/test_archive_reader.py', 'studio/web/archive.js',
     'studio/audit.py', 'studio/app.py', 'studio/examples.py', 'studio/builder.py',
     'studio/retention.py', 'studio/test_retention.py',
     'studio/delivery.py', 'studio/inspection.py', 'studio/engine.py', 'studio/graph.py', 'studio/program.py',

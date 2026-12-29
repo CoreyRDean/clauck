@@ -35,6 +35,8 @@ Both launchers use the same workspace. Neither installs a scheduler.
 4. Open **Inbox** if the gate is not already visible. Check for `HERB GARDEN · Source length 11`. Approve that result or leave it waiting.
 5. Return to the run in **Runs**. After approval, choose **Save verified copy** to write and reopen a private evidence ZIP.
 
+Check the result on another Mac with **Runs → Open evidence ZIP**. Use the [read-only viewer](studio/GUIDE.md#read-a-completed-run-on-another-mac) to inspect steps, decisions and superseded judgments without starting a run.
+
 ## Ask people for more than approval
 
 Open **Graphs → Compare two drafts**. Enter two short paragraphs and run the Cycle. Two requests can wait together. Choose a draft, add feedback, or edit settings. **Save & next** keeps a private draft while you work through the queue.
