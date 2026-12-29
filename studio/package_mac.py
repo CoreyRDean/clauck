@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FILES = [
     'Clauck.command', 'LICENSE', 'README.md', 'docs/studio.png',
     'studio/ARCHITECTURE.md', 'studio/GUIDE.md', 'studio/CHANGES.md',
-    'studio/ADAPTER.md', 'studio/ENGINE.md', 'studio/REGISTRY.md',
+    'studio/GATES.md', 'studio/ADAPTER.md', 'studio/ENGINE.md', 'studio/REGISTRY.md',
     'studio/build_mac.py', 'studio/package_mac.py', 'studio/mac/Icon.swift', 'studio/mac/Main.swift',
     'studio/decisions.py', 'studio/gates.py', 'studio/structured.py', 'studio/test_gate_contract.py', 'studio/test_decisions.py',
     'studio/audit.py', 'studio/app.py', 'studio/examples.py', 'studio/builder.py',
@@ -22,6 +22,8 @@ FILES = [
     'studio/web/evidence.js', 'studio/web/contracts.js', 'studio/test_contracts.py',
     'studio/web/forms.js', 'studio/web/inbox.js', 'studio/web/decisions.css',
     'studio/web/index.html', 'studio/web/studio.css', 'studio/web/studio.js',
+    'studio/test_runtime_portability.py', 'studio/test_composition.py',
+    'studio/test_registry_lifecycle.py', 'studio/test_mixed_parity.py',
     'studio/test_audit.py', 'studio/test_codex_adapter.py', 'studio/test_engine.py', 'studio/test_graph.py',
     'studio/test_delivery.py', 'studio/test_inspection.py', 'studio/test_integration.py', 'studio/test_repeat.py', 'studio/test_registry.py', 'studio/test_safety.py',
 ]
