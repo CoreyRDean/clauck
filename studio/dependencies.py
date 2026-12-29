@@ -90,8 +90,14 @@ def analyze(value, field):
             ('unsupported completion',dict(completed=True)),
             ('boolean estimate',dict(points=True)),
             ('missing test',dict(tests=[]))):
+        if reason=='duplicate prerequisite':
+            # Two different tasks isolate duplicate detection from cycles, even
+            # when the submitted plan has a single leaf or is already at the cap.
+            fixture=[by_id[first],dict(by_id[first],id=invalid,**patch)]
+        else:
+            fixture=[dict(t,**patch) if t['id']==first else t for t in tasks]
         try:
-            project([dict(t,**patch) if t['id']==first else t for t in tasks])
+            project(fixture)
         except ValueError:
             rejected.append(reason)
         else:

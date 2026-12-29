@@ -7,6 +7,7 @@ from unittest.mock import patch
 import unittest
 
 import app
+import audit
 import builder
 import engine
 import examples
@@ -112,6 +113,57 @@ class Trace(unittest.TestCase):
         done['states']['review'].pop('report')
         with self.assertRaises(ValueError):
             packet.evidence(done)
+
+    def test_recalculated_output_still_requires_original_candidate(self):
+        for last in ('review','decision','script','source'):
+            with self.subTest(last=last):
+                g=copy.deepcopy(self.g)
+                if last=='script':
+                    g=examples.library()[0]
+                    inputs={'title':'Title'}
+                    key='card'
+                else:
+                    ix=next(i for i,n in enumerate(g['nodes']) if n['id']==last)
+                    g['nodes']=g['nodes'][:ix+1]
+                    g['edges']=g['edges'][:ix]
+                    inputs={'source':{'data':True}}
+                    key=last
+                rid=self.e.create(g,inputs,graph.effects(g))
+                done=self.e.advance(rid)
+                if last=='decision':
+                    self.e.action(rid,'approve','decision',done['states']['decision']['token'])
+                    done=self.e.advance(rid)
+                audit.trace(done,engine._Plan(g))
+                state=done['states'][key]
+                state['output']='replacement' if last=='script' else {'first':'replacement','second':'unrelated'}
+                state['version']=graph.digest([rid,key,state['attempts'],state['versions'],state['output']])
+                for event in done['events']:
+                    if event['node']==key and event['event'] in ('completed','approve'):
+                        event['version']=state['version']
+                with self.assertRaisesRegex(ValueError,'Replay|candidate'):
+                    audit.trace(done,engine._Plan(g))
+
+    def test_report_after_failed_assessment_is_too_late(self):
+        self.e.advance(self.rid,True)
+        self.e.action(self.rid,'resume')
+        initial=self.e.advance(self.rid,True)
+        self.e.attach(self.rid,'review',initial['states']['agent']['version'],'Independent observations')
+        self.e.action(self.rid,'resume')
+        def fail_once(prompt,schema,cancel):
+            self.e.invoke=self.infer
+            raise RuntimeError('simulated failure')
+        self.e.invoke=fail_once
+        hold=self.e.advance(self.rid)
+        self.e.action(self.rid,'retry','review',hold['states']['review']['token'],'Considered duplicate')
+        r=self.complete()
+        events=r['events']
+        attached=next(e for e in events if e['event']=='report')
+        events.remove(attached)
+        events.insert(next(i for i,e in enumerate(events) if e['event']=='retry'),attached)
+        for i,e in enumerate(events,1):
+            e['seq']=i
+        with self.assertRaisesRegex(ValueError,'external evidence'):
+            audit.trace(r,engine._Plan(self.g))
 
     def test_lost_approval_rejected_before_export(self):
         done = self.complete()

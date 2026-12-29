@@ -70,7 +70,7 @@ def _trace(run, plan):
     running, inferred, waiting, done, reports = {}, {}, {}, {}, {}
     assessed = defaultdict(list)
     used = set()
-    invalidated = {}
+    invalidated, candidates, reviews_started = {}, {}, set()
     for index, e in enumerate(events, 1):
         name, key = e['event'], e['node']
         check(type(e['seq']) is int and e['seq'] == index and
@@ -95,6 +95,8 @@ def _trace(run, plan):
             shadow[key] = engine._ready()
             assessed[key] = []
             waiting.pop(key, None)
+            candidates.pop(key, None)
+            reviews_started.discard(key)
             reports.pop(key, None)
             done.pop(key, None)
         elif name == 'revise':
@@ -114,6 +116,8 @@ def _trace(run, plan):
         elif name == 'started':
             check(shadow[key]['status'] == 'ready' and not invalidated, 'Attempt out of order')
             active = plan.inputs(shadow, key)
+            if kind=='review':
+                reviews_started.add(key)
             attempts[key] += 1
             check(active and e['versions'] == active[1] and e['attempt'] == attempts[key] and
                   e['criterion'] == (len(assessed[key]) if kind == 'review' else None),
@@ -157,7 +161,7 @@ def _trace(run, plan):
             shadow[key] = engine._ready()
         elif name == 'report':
             report = snapshot['report']
-            check(kind == 'review' and not assessed[key] and key not in running and key not in reports
+            check(kind == 'review' and key not in reviews_started and key not in reports
                   and e['actor'] == 'local operator' and e['version'] == report['version']
                   and report['digest'] == e['digest'] == graph.digest(report['text']),
                   'Missing or stale external evidence')
@@ -202,6 +206,9 @@ def _trace(run, plan):
                 receipt(inferred.pop(key), design, node, request, used, strict)
             check(kind == 'human' and start['versions'] == e['versions'] and
                   (not strict or e['candidate'] == graph.digest(candidate)), 'Wrong waiting candidate')
+            candidates[key] = graph.digest(candidate)
+            if 'candidate' in snapshot:
+                check(candidates[key] == graph.digest(snapshot['candidate']), 'Changed old candidate')
             waiting[key] = e.get('expiresAt')
             shadow[key] = dict(status='waiting', versions=e['versions'])
         elif name == 'refresh':
@@ -214,11 +221,26 @@ def _trace(run, plan):
                   snapshot['version'] == e['version'] == graph.digest(
                       [run['id'], key, attempts[key], shadow[key]['versions'], output]),
                   'Wrong completion')
+            check(snapshot['versions']==shadow[key]['versions'] and graph.matches(output,node['out']),
+                  'Replay mismatch in versions or output type')
+            if kind not in ('agent','human'):
+                values = plan.inputs(shadow,key)[0]
+                if kind=='input' and '/' not in key:
+                    expected = run['inputs'][key]
+                elif kind in ('script','check','loop'):
+                    expected = graph.compute(node,values)
+                elif kind=='review':
+                    expected = engine.reviewed(values)
+                else:
+                    expected = engine._one(values)
+                check(graph.digest(output)==graph.digest(expected),'Replay mismatch at '+key)
             if kind == 'review':
                 check(len(assessed[key]) == len(node['config']['criteria']) and
                       all(r['pass'] for r in assessed[key]), 'Incomplete review')
             elif kind == 'human':
                 check(key in waiting, 'No human decision')
+                if not engine.answer_gate(node):
+                    check(graph.digest(output)==candidates[key],'Approval differs from waiting candidate')
             else:
                 _, request = running.pop(key)
                 if kind == 'agent':
@@ -234,6 +256,7 @@ def _trace(run, plan):
                 held = snapshot['formEvidence']
                 check(e['candidate'] == graph.digest(held) and e['answers'] == graph.digest(
                       gates.answers(held, snapshot['output'])), 'Unbound response')
+            candidates.pop(key)
             expires = waiting.pop(key)
             check(kind == 'human' and done[key] == e['version'] and
                   (not strict or expires == e['expiresAt'] == snapshot.get('expiresAt')) and

@@ -225,3 +225,30 @@ class Work(unittest.TestCase):
         g['edges'][0]['when']='only-true'
         with self.assertRaises(ValueError):
             graph.validate(g)
+
+    def test_duplicate_control_is_acyclic_without_the_duplicate(self):
+        from unittest.mock import patch
+        original=dependencies.validate
+        def broken(tasks):
+            normalized=[dict(t,needs=list(dict.fromkeys(t['needs']))) for t in tasks]
+            return original(normalized)
+        with patch('dependencies.validate',broken):
+            with self.assertRaisesRegex(ValueError,'duplicate prerequisite'):
+                dependencies.analyze(sample(),'tasks')
+
+    def test_flat_bundle_limits_and_mac_name_collisions(self):
+        def make(ports):
+            return cycle('Bundle',[
+                node('source','Source','input',0),
+                node('archive','Archive','script',1,out='object',op='bundle',arg='')
+            ],[('source','archive',p) for p in ports])
+        acceptable=['f'+str(i) for i in range(510)]
+        make(acceptable)
+        values=dict.fromkeys(acceptable,'source')
+        info,data=packet.bundle(values)
+        self.assertEqual(len(packet.verify(data,info['sha256'])),511)
+        for bad in (['A','a'],['Manifest'],acceptable+['more']):
+            with self.assertRaises(ValueError):
+                make(bad)
+            with self.assertRaises(ValueError):
+                packet.bundle(dict.fromkeys(bad,'x'))

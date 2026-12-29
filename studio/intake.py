@@ -23,6 +23,12 @@ def identity(st):
     return (st.st_dev, st.st_ino, st.st_mode, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
 
 
+def _filename(name):
+    return (type(name) is str and name.isprintable() and len(name.encode())<=255
+            and Path(name).name==name and '\\' not in name
+            and Path(name).suffix.lower() in ('.md','.txt'))
+
+
 def scan(folder):
     folder = Path(folder)
     if folder.is_symlink() or not folder.is_dir():
@@ -35,7 +41,7 @@ def scan(folder):
     remaining = 2_000_000
     for name in names:
         path = folder / name
-        if path.suffix.lower() not in ('.txt', '.md') or not stat.S_ISREG(path.lstat().st_mode):
+        if not _filename(name) or not stat.S_ISREG(path.lstat().st_mode):
             raise ValueError("Unexpected entry " + name)
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
             before = os.fstat(f.fileno())
@@ -99,10 +105,7 @@ def check_sources(value, pin=''):
             or not 1 <= len(units) == len(manifest) <= 256):
         raise ValueError('Unexpected number of sources')
     for name, unit in zip(sorted(manifest), units):
-        if Path(name).suffix.lower() not in ('.md', '.txt'):
-            raise ValueError('Only text and Markdown files are supported')
-        if (Path(name).name != name or '\\' in name or '\x00' in name
-                or type(unit) is not dict or set(unit) != {'name', 'text', 'sha256'}
+        if (not _filename(name) or type(unit) is not dict or set(unit) != {'name', 'text', 'sha256'}
                 or unit['name'] != name or type(unit['text']) is not str
                 or not unit['text'] or '\0' in unit['text']):
             raise ValueError('Unexpected source or empty file')
@@ -113,6 +116,8 @@ def check_sources(value, pin=''):
                 or type(item['mode']) is not str or len(item['mode']) != 4 or set(item['mode']) - set('01234567')
                 or sha(data) != item['sha256'] or item['sha256'] != unit['sha256']):
             raise ValueError('Source changed ' + name)
+    if len(json.dumps(value,ensure_ascii=False,separators=(',',':')).encode()) > 2_000_000:
+        raise ValueError('Review copy exceeds 2 MB')
     return value
 
 
@@ -125,8 +130,7 @@ def selected(files, question):
         if type(item) is not dict or item.keys() != {'name','text','sha256'}:
             raise ValueError('Invalid selection')
         name, text = item['name'], item['text']
-        if (type(name) is not str or type(text) is not str or not name.isprintable()
-                or len(name.encode()) > 255 or name.casefold() in names):
+        if not _filename(name) or type(text) is not str or name.casefold() in names:
             raise ValueError('Use distinct, readable filenames')
         names.add(name.casefold())
         raw = text.encode()

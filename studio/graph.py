@@ -262,7 +262,9 @@ def _contract(n, incoming, ancestors, nodes, children):
             check(out=='object')
             document_map(arg,incoming)
         elif op in ('collect', 'bundle'):
-            check(out == 'object' and (op != 'bundle' or 'manifest' not in incoming))
+            check(out == 'object')
+            if op=='bundle':
+                bundle_ports(incoming)
         elif op == 'field':
             check(types == ['object'] and string(arg))
         elif op == 'template':
@@ -279,6 +281,12 @@ def _contract(n, incoming, ancestors, nodes, children):
             check(types == ['text'] and out == 'boolean')
         else:
             check(op in ('trim', 'upper', 'lower') and types == ['text'] and out == 'text')
+
+
+def bundle_ports(ports):
+    names = {k.lower() for k in ports if slug(k)}
+    require(1<=len(ports)<=510 and len(names)==len(ports) and 'manifest' not in names,
+            'Use at most 510 distinct bundle ports, ignoring case. Manifest is reserved.')
 
 
 def contract(envelope, fields=None):

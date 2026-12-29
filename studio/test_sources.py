@@ -74,3 +74,16 @@ class Sources(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.studio.request('capture',dict(request=' ',files=[file()]))
         self.assertFalse(list(self.studio.runs.iterdir()))
+
+    def test_inventory_and_selected_names_share_limits(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/'a\\b.txt').write_text('sample')
+            with self.assertRaises(ValueError):
+                intake.scan(root)
+        huge=file(text='x'*2000001)
+        manifest=json.dumps({huge['name']:dict(bytes=2000001,mode='0600',sha256=huge['sha256'])})
+        with self.assertRaises(ValueError):
+            intake.check_sources(dict(ownerRequest='test',inventoryText=manifest,
+                                      inventorySHA=intake.sha(manifest.encode()),units=[huge]))

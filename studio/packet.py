@@ -14,7 +14,8 @@ def sha(data):
 
 def packet(files):
     buffer = io.BytesIO()
-    graph.require('manifest.json' not in files, 'Reserved archive name')
+    names = {k.casefold() for k in files}
+    graph.require(len(names)==len(files) and 'manifest.json' not in names, 'Colliding or reserved archive name')
     entries = dict(files)
     entries['manifest.json'] = graph.encode({k: sha(v) for k, v in files.items()})
     with zipfile.ZipFile(buffer, 'w') as z:
@@ -40,6 +41,7 @@ def verify(raw, pin):
 
 
 def bundle(values):
+    graph.bundle_ports(values)
     files = {key + '.json': graph.encode(value) for key, value in values.items()}
     files['START-HERE.md'] = ('# Private handoff\n\nOpen the JSON files as text. '
                              'This packet confers no authority to act.\n\n' +
