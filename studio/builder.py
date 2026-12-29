@@ -61,7 +61,16 @@ the host restores used pins. Do not invent a pin. Use empty string for unused ar
 """
 
 
-def _preview_input(g, intent, share=False):
+def _packages(g, update):
+    packages = dict(g['packages'])
+    if update is not None:
+        import cycles
+        report = cycles.update(g, update['id'], update['child'])
+        packages[report['pin']] = update['child']
+    return packages
+
+
+def _preview_input(g, intent, share=False, update=None):
     require(type(share) is bool, 'Choose how much of this definition to send')
     require(type(intent) is str and intent.strip() and len(intent) <= 6000, 'Enter a request up to 6000 characters')
     require(type(g) is dict and type(g.get('packages')) is dict, 'Expected an editable graph')
@@ -73,7 +82,7 @@ def _preview_input(g, intent, share=False):
                 and type(g['name']) is str and type(g['version']) is str and g['format'] == 1,
                 'Start with a valid graph or an empty draft')
     catalog = {}
-    for pin, child in g['packages'].items():
+    for pin, child in _packages(g, update).items():
         validate(child)
         require(pin == digest(child), 'Package changed')
         sources = [n['out'] for n in child['nodes'] if n['kind'] == 'input']
@@ -89,11 +98,14 @@ def _preview_input(g, intent, share=False):
         else:
             nodes.append(n)
     current = dict(g, packages={}, nodes=nodes)
-    prompt = RULES + encode(dict(current=current, catalog=catalog, request=intent)).decode()
+    body = dict(current=current, catalog=catalog, request=intent)
+    if update is not None:
+        body['requiredUpdate'] = dict(id=update['id'], pin=digest(update['child']))
+    prompt = RULES + encode(body).decode()
     return prompt, retained, catalog
 
 
-def proposal(g, reply, provenance, retained, catalog):
+def proposal(g, reply, provenance, retained, catalog, update=None):
     require(type(reply) is dict and reply.keys() == SCHEMA['properties'].keys()
             and all(type(v) is str for v in reply.values()), 'Invalid proposal envelope')
     if provenance.get('adapter') == 'codex':
@@ -101,6 +113,7 @@ def proposal(g, reply, provenance, retained, catalog):
     draft = loads(reply['graph'])
     require(type(draft) is dict and draft.get('packages') == {} and type(draft.get('nodes')) is list,
             'The proposal changed package definitions')
+    packages = _packages(g, update)
     for n in draft['nodes']:
         require(type(n) is dict and type(n.get('config')) is dict and type(n.get('id')) is str,
                 'Invalid node in proposal')
@@ -114,17 +127,20 @@ def proposal(g, reply, provenance, retained, catalog):
         if n.get('kind') in ('cycle', 'repeat'):
             pin = n['config'].get('pin')
             require(type(pin) is str and pin in catalog, 'Unknown package')
-            draft['packages'][pin] = g['packages'][pin]
+            draft['packages'][pin] = packages[pin]
+    if update is not None and not (reply['question'] and draft == g):
+        require(any(n.get('id') == update['id'] and n['config'].get('pin') == digest(update['child'])
+                    for n in draft['nodes']), 'The proposal did not apply the requested pin')
     privacy.screen(draft)
     validate(draft)
     return dict(graph=draft, summary=reply['summary'], question=reply['question'],
                 effects=effects(draft), base=digest(g), provenance=provenance)
 
 
-def preview(g, intent, share, keep):
+def preview(g, intent, share, keep, update=None):
     require(type(keep) is bool, 'Choose whether to save a private receipt')
     privacy.screen([g, intent])
-    prompt, retained, catalog = _preview_input(g, intent, share)
+    prompt, retained, catalog = _preview_input(g, intent, share, update)
     privacy.screen([prompt, SCHEMA])
     size = len(prompt.encode())
     require(size <= 65536, 'Request exceeds 64 KiB. Shorten it or hide node settings.')
@@ -133,16 +149,17 @@ def preview(g, intent, share, keep):
                 retained=list(retained), packages=len(catalog))
 
 
-def propose(g, intent, invoke, keep=None, *, share=False):
-    prompt, retained, catalog = _preview_input(g, intent, share)
+def propose(g, intent, invoke, keep=None, *, share=False, update=None):
+    prompt, retained, catalog = _preview_input(g, intent, share, update)
     privacy.screen([g, intent, prompt, SCHEMA])
     reply, provenance = invoke(prompt, SCHEMA)
     privacy.screen(reply)
-    result = proposal(g, reply, provenance, retained, catalog)
+    result = proposal(g, reply, provenance, retained, catalog, update)
     if keep is not None:
         # Preserve the exact graph STRING returned by the adapter, including
         # whitespace and field order, before JSON import or pin restoration.
         result['receipt'] = keep(dict(format=1, source=g, intent=intent, reply=reply, share=share,
+                                      **({'update':update} if update else {}),
                                       request=digest([prompt, SCHEMA]), response=digest(reply),
                                       base=digest(g), result=digest(result['graph']), provenance=provenance))
     return result
@@ -152,8 +169,8 @@ def reopen(record):
     require(type(record.get('format')) is int and record['format']==1 and
             record['base']==digest(record['source']) and record['response']==digest(record['reply']),
             'Proposal or source changed')
-    prompt, retained, catalog = _preview_input(record['source'],record['intent'],record.get('share',True))
-    result = proposal(record['source'],record['reply'],record['provenance'],retained,catalog)
+    prompt, retained, catalog = _preview_input(record['source'],record['intent'],record.get('share',True),record.get('update'))
+    result = proposal(record['source'],record['reply'],record['provenance'],retained,catalog,record.get('update'))
     require(record['result']==digest(result['graph']), 'Reconstructed proposal changed')
     result.update(source=record['source'],intent=record['intent'],request=record['request'],
                   response=record['response'],sameInstructions=record['request']==digest([prompt,SCHEMA]))

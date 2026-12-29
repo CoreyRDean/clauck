@@ -52,6 +52,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         window.setFrameAutosaveName("Studio")
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        configureUpdates()
         #endif
         do {
             if let file = try pathOption("--open") { graphURL = URL(fileURLWithPath: file) }
@@ -86,6 +87,179 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         return value
     }
 
+    #if !SMOKE
+    private struct LocalBuild: Decodable {
+        let version: String
+        let build: Int
+        let sha256: String
+        let notes: String
+    }
+    private struct ChannelState: Decodable {
+        let current: LocalBuild
+        let update: LocalBuild?
+        let previous: LocalBuild?
+    }
+    private let updateButton = NSButton()
+    private var updateCheckRunning = false
+    private var applyingBuild = false
+    private var updateTimer: Timer?
+    private var installed: Bool { Bundle.main.bundleURL.path == "/Applications/Clauck Studio.app" }
+    private var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "" }
+    private var buildNumber: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "" }
+
+    private func configureUpdates() {
+        guard installed else { return }
+        let accessory = NSTitlebarAccessoryViewController()
+        let bar = NSView(frame: NSRect(x: 0, y: 0, width: 195, height: 24))
+        updateButton.bezelStyle = .rounded
+        updateButton.controlSize = .small
+        updateButton.target = self
+        updateButton.action = #selector(checkForUpdates)
+        updateButton.title = "v" + version + " · Check for Updates"
+        updateButton.frame = bar.bounds.insetBy(dx: 3, dy: 1)
+        bar.addSubview(updateButton)
+        accessory.view = bar
+        accessory.layoutAttribute = .right
+        window.addTitlebarAccessoryViewController(accessory)
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            self?.readChannel(interactive: false)
+        }
+        readChannel(interactive: false)
+    }
+
+    private func localTool(_ arguments: [String], complete: @escaping (Data?) -> Void) {
+        guard let resource = Bundle.main.resourceURL else { complete(nil); return }
+        let p = Process(), pipe = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        p.arguments = ["-I", "-B", resource.appendingPathComponent("studio/update_mac.py").path] + arguments
+        p.environment = ["HOME": FileManager.default.homeDirectoryForCurrentUser.path, "PATH": "/usr/bin:/bin"]
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                try p.run()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
+                let success = p.terminationReason == .exit && p.terminationStatus == 0
+                DispatchQueue.main.async { complete(success ? data : nil) }
+            } catch { DispatchQueue.main.async { complete(nil) } }
+        }
+    }
+
+    @objc private func checkForUpdates() { readChannel(interactive: true) }
+    @objc private func rollBack() { readChannel(interactive: true, rollback: true) }
+    private func readChannel(interactive: Bool, rollback: Bool = false) {
+        guard installed, !applyingBuild, !closing, !updateCheckRunning else { return }
+        updateCheckRunning = true
+        localTool(["check"]) { [weak self] data in
+            guard let self = self else { return }
+            self.updateCheckRunning = false
+            guard !self.closing, !self.applyingBuild else { return }
+            guard let data = data, let state = try? JSONDecoder().decode(ChannelState.self, from: data),
+                  state.current.version == self.version, String(state.current.build) == self.buildNumber else {
+                self.updateButton.title = "Check Local Updates"
+                if interactive {
+                    _ = self.ask("Can’t verify this installation", "Reopen Studio from Applications. Check the private local update folder if this continues. No update was installed.")
+                }
+                return
+            }
+            if let new = state.update {
+                self.updateButton.title = "Update to " + new.version + "  ↑"
+                self.updateButton.toolTip = new.notes
+                self.updateButton.contentTintColor = .controlAccentColor
+            } else {
+                self.updateButton.title = "v" + self.version + " · Check for Updates"
+                self.updateButton.toolTip = "Only checks builds prepared on this Mac."
+                self.updateButton.contentTintColor = nil
+            }
+            guard interactive else { return }
+            guard let target = rollback ? state.previous : state.update else {
+                _ = self.ask(rollback ? "No previous build" : "You’re up to date",
+                    "Clauck Studio " + self.version + " (build " + self.buildNumber + "). Only builds staged on this Mac are available.")
+                return
+            }
+            guard !self.checkingSave, !self.loading, self.dispatchTicket == nil, let view = self.web else {
+                _ = self.ask("Studio is busy", "Wait until the current operation finishes and try again.")
+                return
+            }
+            let peers = NSWorkspace.shared.runningApplications.filter {
+                $0.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
+                $0.bundleURL?.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
+            }
+            guard peers.isEmpty else {
+                _ = self.ask("Another copy is open", "Close the other window of the installed app before updating.")
+                return
+            }
+            let title = (rollback ? "Restore " : "Install ") + "Clauck Studio " + target.version + "?"
+            let message = target.notes + "\n\nBuild " + String(target.build) + " · prepared locally. Studio will verify the app and restart in a standard session. Your workspace stays in place. Changing versions does not restore old data.\n\nSHA-256 " + target.sha256
+            guard self.ask(title, message, rollback ? "Restore and Restart" : "Install and Restart"),
+                  self.web === view, !self.closing else { return }
+            self.applyingBuild = true
+            self.updateButton.isEnabled = false
+            let timeout = DispatchWorkItem { [weak self] in
+                guard let self = self, self.web === view, self.applyingBuild else { return }
+                self.cancelUpdate("Could not verify editor readiness. Reopen the app if necessary.")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now()+10, execute: timeout)
+            view.callAsyncJavaScript("return await window.studioUpdateReadiness()", arguments: [:], in: nil, in: .page) { [weak self] result in
+                guard let self = self, !timeout.isCancelled, self.applyingBuild else { return }
+                timeout.cancel()
+                guard case .success(let response) = result, let reason = response as? String,
+                      self.web === view, !self.closing, self.dispatchTicket == nil, !self.checkingSave else {
+                    self.cancelUpdate("Could not verify editor readiness. Try again after saving.")
+                    return
+                }
+                guard reason.isEmpty else { self.cancelUpdate(reason); return }
+                self.savedDigest = self.confirmedSnapshot
+                self.guarded = false
+                self.nextSession = { [weak self] in
+                    self?.exchangeBuild(target, current: state.current, rollback: rollback)
+                }
+                self.stop()
+            }
+        }
+    }
+
+    private func cancelUpdate(_ reason: String) {
+        updateButton.isEnabled = true
+        applyingBuild = false
+        _ = ask("Update paused", reason)
+    }
+
+    private func exchangeBuild(_ build: LocalBuild, current: LocalBuild, rollback: Bool) {
+        window.title = "Clauck Studio — verifying the local build"
+        localTool([rollback ? "rollback" : "update", "--running", current.sha256, "--expected", build.sha256]) { [weak self] data in
+            guard let self = self else { return }
+            guard let data = data, let installed = try? JSONDecoder().decode(LocalBuild.self, from: data),
+                  installed.sha256 == build.sha256 else {
+                self.cancelUpdate("Installation could not be confirmed. Reopen Studio from Applications. Check the build number before trying again.")
+                NSApp.terminate(nil)
+                return
+            }
+            self.updateTimer?.invalidate()
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.createsNewApplicationInstance = true
+            var arguments: [String] = []
+            if let url = self.workspaceURL { arguments += ["--home", url.path] }
+            if let pin = self.savedDigest { arguments += ["--snapshot", pin] }
+            else if let url = self.graphURL { arguments += ["--open", url.path] }
+            if self.showInbox { arguments.append("--inbox") }
+            configuration.arguments = arguments
+            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { app, error in
+                DispatchQueue.main.async {
+                    if app == nil || error != nil {
+                        _ = self.ask("Update installed", "Open Clauck Studio from Applications to continue.")
+                    }
+                    self.applyingBuild = false
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+    }
+    #endif
+
+
     private func makeMenu() {
         let main = NSMenu()
         func group(_ name: String) -> NSMenu {
@@ -101,6 +275,12 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
         let app = group("Clauck Studio")
         add(app,"About Clauck Studio","",#selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+        #if !SMOKE
+        if installed {
+            add(app,"Check for Updates…","",#selector(checkForUpdates), to: self)
+            add(app,"Restore Previous Build…","",#selector(rollBack), to: self)
+        }
+        #endif
         app.addItem(.separator())
         add(app,"Hide Clauck Studio","h",#selector(NSApplication.hide(_:)))
         add(app,"Quit Clauck Studio","q",#selector(NSApplication.terminate(_:)))
@@ -209,6 +389,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
     }
     private func confirmRestart() -> Bool {
+        #if !SMOKE
+        if applyingBuild { return false }
+        #endif
         return !closing && !checkingSave && !loading && (web == nil || ask("Start a new local session?",
             "Save changes first. Unsaved edits will close. Active runs will pause after work already in progress.", "Continue"))
     }
@@ -228,6 +411,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     @objc private func standard() { switchMode(false) }
 
     private func switchMode(_ trial: Bool) {
+        #if !SMOKE
+        if applyingBuild { return }
+        #endif
         guard !loading, !closing, !checkingSave else { return }
         guard web != nil else { guarded = trial; replaceSession(); return }
         guard ask("Start a new local session?", "Studio will reopen the saved graph if available, otherwise the original file or starter graph. Unsaved changes will close. Active work will pause at its next checkpoint.", "Continue") else { return }
@@ -289,6 +475,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let answer = alert.runModal()
         guard child === process, control == nil, process.isRunning else { return }
         if answer == .alertSecondButtonReturn {
+            applyingBuild = false
             nextSession = nil
             detached = true
             process.terminationHandler = nil
@@ -349,6 +536,12 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 if self.closing || self.nextSession != nil {
                     #if !SMOKE
                     if process.terminationReason != .exit || process.terminationStatus != 0 {
+                        if self.applyingBuild {
+                            self.nextSession = nil
+                            self.cancelUpdate("Could not verify the last checkpoint. The installation has not changed.")
+                            self.start()
+                            return
+                        }
                         _ = self.ask("Local session ended unexpectedly", "Checkpoint completion could not be verified. Inspect the journal before resuming work.")
                     }
                     #endif
@@ -538,6 +731,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if detached { return .terminateNow }
         if closing { return .terminateLater }
+        #if !SMOKE
+        if applyingBuild { return .terminateCancel }
+        #endif
         if child == nil && web == nil { return .terminateNow }
         #if !SMOKE
         if checkingSave { return .terminateCancel }

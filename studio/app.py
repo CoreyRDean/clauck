@@ -255,6 +255,10 @@ class Studio:
             graph.require(any(v['pin'] == data['pin'] for v in self.versions.chain(result['previous'])),
                           'Choose a saved update of this exact pin')
             return result
+        if op == 'update-readiness':
+            graph.shape(data, '', 'Update readiness')
+            with self.mutex:
+                return dict(busy=bool(self.active) or self.stopping)
         if op == 'consumers':
             return self.consumers(data)
         if op == 'inspect-evidence':
@@ -285,7 +289,12 @@ class Studio:
             graph.require(data.get('mode') == 'codex', 'Choose a builder mode')
             inspection.safe_numbers(data['graph'])
             share, keep = data.get('share', False), data.get('keep', False)
-            view = builder.preview(data['graph'], data['intent'], share, keep)
+            update = None
+            if 'update' in data:
+                graph.shape(data['update'], 'id pin', 'Update request')
+                info = self._request('update-preview', dict(graph=data['graph'], **data['update']))
+                update = dict(id=info['id'], child=info['graph']['packages'][info['pin']])
+            view = builder.preview(data['graph'], data['intent'], share, keep, update)
             with self.mutex:
                 now = time.monotonic()
                 self.previews = {k:v for k,v in self.previews.items() if v[0] > now}
@@ -307,7 +316,7 @@ class Studio:
                 return self.infer(prompt, schema, cancel=lambda: self.stopping)
 
             result = builder.propose(data['graph'], data['intent'], propose,
-                                     self.keep_proposal if keep else None, share=share)
+                                     self.keep_proposal if keep else None, share=share, update=update)
             result['provenance'] = engine._provenance(result['provenance'])
             return result
         if op in ('save', 'pin', 'validate', 'start'):

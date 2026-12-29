@@ -95,8 +95,12 @@ function propagate(g){
       const type=output(n,['input','cycle','repeat'].includes(n.kind)?null:incoming?.type);
       if(n.out!==type){ n.out=type; changed=true; }
       for(const e of g.edges.filter(e=>e.from===n.id)){
-        if(e.type!==type){ e.type=type; changed=true; }
-        if(type!=='boolean') e.when='always';
+        const sourceType=e.outlet?CycleEditor.wireType(e,g):type;
+        if(!sourceType) continue;
+        if(e.type!==sourceType){
+          if(e.when!=='always'&&sourceType!=='boolean') continue;
+          e.type=sourceType;changed=true;
+        }
       }
     }
     if(!changed) break;
@@ -113,6 +117,12 @@ function connect(g,from,to){
     const first=node(attached[0].from,g).kind==='agent';
     attached[0].port=first?'artifact':'context';
     port=first?'context':'artifact';
+  }
+  const ins=CycleEditor.ports(node(to,g),g).ins;
+  if(ins.length>1){
+    const free=ins.filter(p=>!attached.some(e=>e.port===p.id));
+    const match=free.find(p=>p.id===from)||free.find(p=>p.out===node(from,g).out)||free[0];
+    if(match) port=match.id;
   }
   g.edges.push({from,to,port,type:node(from,g).out,when:'always'});
   const dest=node(to,g);
@@ -147,6 +157,7 @@ function diff(a,b){
   compare(a,b,'');
   return lines.map(([c,s])=>`<div class="mono ${c}">${esc(s)}</div>`).join('')||'<p>No changes</p>';
 }
+let edition=null, repair=null, builderUpdate=null;
 let graph=empty(), saved='', selection=null, past=[], future=[], parents=[], locked=false;
 let library=[], savedPins=[], runs=[], run=null, snapshot=null, polling, adapter='', runNode='';
 let outline=false, tab='inspect', pending='', drag=null, view={x:0,y:0,z:1};
@@ -217,14 +228,16 @@ function closeModal(){
   $('modal').close();
   $('content').replaceChildren();
 }
-function mark(){return {graph:copy(graph),selection};}
+function mark(){return {graph:copy(graph),selection,repair:copy(repair)};}
 function record(before){
   if(same(before.graph,graph)) return;
   past.push(before);
   if(past.length>100) past.shift();
   future=[];
   revision++;
-  proposal=null;
+  proposal=null;builderUpdate=null;
+  CycleEditor.track();
+  if(Object.keys(graph.packages).some(pin=>!before.graph.packages[pin])) CycleEditor.refresh();
 }
 function edit(fn,refresh=true){
   if(locked) return;
@@ -237,17 +250,18 @@ function edit(fn,refresh=true){
 function travel(from,to){
   if(locked||!from.length) return;
   to.push(mark());
-  ({graph,selection}=from.pop());
+  ({graph,selection,repair=null}=from.pop());
+  builderUpdate=null;CycleEditor.reset();CycleEditor.refresh();CycleEditor.track();
   proposal=null;
   pending='';
   revision++;
   render();
 }
 function context(){
-  return {graph,saved,selection,past,future,locked,view:{...view},messages,proposal,builderMode:$('mode').value,intent:$('intent').value};
+  return {graph,saved,selection,past,future,locked,edition,repair,builderUpdate,view:{...view},messages,proposal,builderMode:$('mode').value,intent:$('intent').value};
 }
 function restore(c){
-  ({graph,saved,selection,past,future,locked,view,messages,proposal}=c);
+  ({graph,saved,selection,past,future,locked,edition,repair,builderUpdate,view,messages,proposal}=c);
   $('mode').value=c.builderMode;
   $('intent').placeholder=c.builderMode==='local'?'Try “Add a human gate”':'Describe a workflow or change…';
   $('intent').value=c.intent;
@@ -255,6 +269,7 @@ function restore(c){
 }
 function switchScope(){
   epoch++;
+  CycleEditor.reset();CycleEditor.refresh();
   pending='';
   $('thread').hidden=true;
   tab=snapshot?'runs':'inspect';
@@ -269,6 +284,7 @@ function confirmedSnapshot(pin){
 function loadGraph(g,readOnly=false,isSaved=true){
   if(!parents.length&&!snapshot) confirmedSnapshot(savedPins[library.indexOf(g)]||'');
   graph=copy(g);
+  edition=repair=builderUpdate=null;
   saved=isSaved?JSON.stringify(graph):'';
   selection=graph.nodes[0]?.id??null;
   past=[];future=[];messages=[];proposal=null;
@@ -286,6 +302,7 @@ function loadGraph(g,readOnly=false,isSaved=true){
   }
 }
 function select(value){
+  CycleEditor.reset();
   selection=value;
   pending='';
   tab=snapshot?'runs':'inspect';
@@ -294,12 +311,12 @@ function select(value){
 }
 function renderChrome(){
   $('title').innerHTML='<span>'+esc(graph.name)+'</span>'+icon('down',13);
-  $('status').textContent=locked?(snapshot?'Run snapshot':'Pinned'):dirty()?'Unsaved':parents.length?'Saved · pin pending':'Saved';
+  $('status').textContent=repair?'Repair draft':edition?'New version':locked?(snapshot?'Run snapshot':'Pinned'):dirty()?'Unsaved':parents.length?'Saved · pin pending':'Saved';
   $('undo').disabled=locked||!past.length;
   $('redo').disabled=locked||!future.length;
   $('add').disabled=locked;
-  $('save').disabled=locked||saving;
-  $('start').disabled=locked||!!parents.length;
+  $('save').disabled=locked||saving||!!repair;
+  $('start').disabled=locked||!!parents.length||!!repair;
   $('library').disabled=!!parents.length||!!snapshot;
   $('compose').hidden=locked;
   $('canvasTab').classList.toggle('active',!outline);
@@ -312,12 +329,15 @@ function renderChrome(){
   $('hint').textContent=pending?'Select an input · Esc to cancel':counts;
   const back=parents.length;
   $('crumbs').innerHTML=(back?button('back','‹ '+parents[back-1].graph.name,''):'')+
-    (back?'<span class="cut">'+esc(graph.name)+' · '+(locked?'Pinned':'Fork')+
+    (back?'<span class="cut">'+esc(graph.name)+' · '+(edition?'v'+esc(graph.version):locked?'Pinned':'Fork')+
       (parents[back-1].iteration?' · Round '+parents[back-1].iteration:'')+'</span>':'')+
-    (back&&!snapshot?(locked&&!parents[back-1].locked?button('fork','Fork to edit'):!locked?button('repin','Pin to parent','primary'):''):'')+
+    (back&&!snapshot?(locked&&!parents[back-1].locked?button('editVersion','Edit next version','primary')+button('fork','Fork to edit'):!locked&&!edition?button('repin','Pin to parent','primary'):''):'')+
+    (repair?'<span class="bad cut" id="repairError">'+esc(repair.error)+'</span>'+button('undoRepair','Undo'):'')+
     (snapshot?button('return','Return to editor'):'');
   if(back) click('back',leaveChild);
   if($('fork')) click('fork',()=>{locked=false;graph=copy(graph);graph.name=(graph.name.slice(0,96)+' · fork '+crypto.randomUUID().slice(0,6));saved='';switchScope();});
+  if($('editVersion')) click('editVersion',CycleEditor.editNext);
+  if($('undoRepair')) click('undoRepair',()=>travel(past,future));
   if($('repin')) click('repin',repin);
   if(snapshot) click('return',exitRun);
 }
@@ -384,11 +404,11 @@ function wires(){
     const a=node(e.from),b=node(e.to);
     if(!a||!b) return '';
     const d=connectionPath(a,b);
-    const label=e.when==='always'?'':e.when;
+    const label=[e.outlet,e.when==='always'?'':e.when].filter(Boolean).join(' · ');
     const related=selection===e.from||selection===e.to;
-    const source=evidence(e.from);
+    const source=evidence(e.from+(e.outlet?'/'+e.outlet:''));
     const active=source?.status==='completed'&&(e.when==='always'||String(source.output)===e.when.replace(/^only-/,''));
-    return `<g data-edge="${i}" class="${selection===i?'selected':related?'related':''} ${active?'traversed':''}"><title>${esc(e.from+' → '+e.to+'.'+e.port+' · '+e.when)}</title>
+    return `<g data-edge="${i}" class="${selection===i?'selected':related?'related':''} ${active?'traversed':''} ${CycleEditor.issuesFor(e)?'brokenWire':''}"><title>${esc(e.from+(e.outlet?'.'+e.outlet:'')+' → '+e.to+'.'+e.port+' · '+e.when)}</title>
       <path class="link" d="${d}"/><path class="hit" d="${d}"/>
       <text text-anchor="middle" x="${(a.x+208+b.x)/2}" y="${(a.y+b.y)/2+54}">${esc(label)}</text></g>`;
   }).join('')+'<path class="preview" id="preview"/>';
@@ -401,9 +421,11 @@ function draw(){
   else $('stage').removeAttribute('aria-description');
   $('nodes').innerHTML=graph.nodes.map(n=>{
     const state=displayState(n);
+    const update=CycleEditor.next(n),isMember=CycleEditor.chosen(n.id);
     const child=pinned(n)?graph.packages[n.config.pin]:null;
     const desc=child?(n.kind==='repeat'?n.config.limit+'× ':'')+'v'+child.version+' · '+child.nodes.length+' nodes · '+n.config.pin.slice(0,7):n.config.prompt||n.config.op||n.config.criteria?.join(' · ')||kinds[n.kind][0];
-    return `<div role="button" tabindex="0" aria-pressed="${selection===n.id}" aria-label="${esc(n.label+' '+n.kind)}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(state?.status||'')} ${selection===n.id?'selected':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
+    return `<div role="button" tabindex="0" aria-pressed="${selection===n.id}" aria-label="${esc(n.label+' '+n.kind+(update?' · update available':'')+(isMember?' · selected for packaging':''))}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(state?.status||'')} ${selection===n.id?'selected':''} ${isMember?'member':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
+      ${update?`<span class="updatePill">Update · v${esc(update.version)}</span>`:''}
       <div class="nodeHead">${tile(n.kind)}<div class="cut"><div class="kicker">${esc(n.kind)}</div><strong class="cut">${esc(n.label)}</strong></div></div>
       <div class="desc cut">${esc(desc)}</div>
       <div class="row foot"><span class="cut">${state?badge(state.status):esc(n.id)}</span><span>${esc(n.out)} →</span></div>
@@ -414,9 +436,9 @@ function draw(){
   if(outline){
     $('outline').innerHTML='<h2>Nodes</h2>'+
       (graph.nodes.length?'':'<p>Add a node or describe a graph below.</p>')+graph.nodes.map(n=>
-      `<button class="item ${selection===n.id?'active':''}" aria-pressed="${selection===n.id}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(n.label)}</span><small>${esc(n.kind)} · ${esc(n.out)}</small>${displayState(n)?badge(displayState(n).status):''}</button>`
+      `<button class="item ${selection===n.id?'active':''} ${CycleEditor.chosen(n.id)?'member':''}" aria-pressed="${selection===n.id}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(n.label)}</span><small>${esc(n.kind)} · ${esc(n.out)}</small>${CycleEditor.next(n)?'<b>Update available</b>':''}${displayState(n)?badge(displayState(n).status):''}</button>`
     ).join('')+'<hr><h2>Wires</h2>'+graph.edges.map((e,i)=>
-      `<button class="item ${selection===i?'active':''}" aria-pressed="${selection===i}" data-edge="${i}">${esc(e.from+' → '+e.to+'.'+e.port)}<span class="grow"></span>${esc(e.when)}</button>`
+      `<button class="item ${selection===i?'active':''} ${CycleEditor.issuesFor(e)?'brokenWire':''}" aria-pressed="${selection===i}" data-edge="${i}">${esc(e.from+(e.outlet?'.'+e.outlet:'')+' → '+e.to+'.'+e.port)}<span class="grow"></span>${esc(e.when)}</button>`
     ).join('');
   }
 }
@@ -446,7 +468,9 @@ function rewire(index,from,to,changes={}){
   // Check reachability with the old wire removed.
   graph.edges.splice(index,1);
   connect(copy(graph),from,to);
-  next.type=node(from).out;
+  if(from!==prev.from) delete next.outlet;
+  next.type=CycleEditor.wireType(next)||node(from).out;
+  if(next.type!=='boolean') next.when='always';
   if(node(to).kind==='review') node(to).config.target=node(from).kind==='agent'?from:'';
   graph.edges.splice(index,0,next);
   propagate(graph);
@@ -460,6 +484,7 @@ function startPointer(e){
   // Commit the inspector before replacing any of its controls.
   document.activeElement?.blur();
   if(id&&!node(id)) return;
+  if(id&&CycleEditor.toggle(id)) return;
   if(line){select(Number(line.dataset.edge));return;}
   if(id&&pending&&!e.target.closest('.out')){
     const from=pending;
@@ -513,11 +538,19 @@ function movePointer(e){
     wires();
   }
 }
+let lastTap=null;
 function endPointer(e){
   if(!drag||drag.pointer!==e.pointerId) return;
   const d=drag;
   drag=null;
   if(d.before) record(d.before);
+  if(!d.moved&&d.id&&pinned(node(d.id))){
+    const old=lastTap;
+    lastTap={id:d.id,scope:epoch,time:e.timeStamp,x:d.x,y:d.y};
+    if(old?.id===d.id&&old.scope===epoch&&e.timeStamp-old.time<420&&Math.hypot(d.x-old.x,d.y-old.y)<6){
+      lastTap=null;enterChild();return;
+    }
+  }else lastTap=null;
   if(d.from&&d.moved){
     const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-node]');
     pending='';
@@ -541,7 +574,7 @@ function newNode(kind,pin='',child=null){
   let [x,y]=coords[graph.nodes.length]||[Math.max(...graph.nodes.map(n=>n.x))+270,160];
   while(graph.nodes.some(n=>Math.abs(x-n.x)<222&&Math.abs(y-n.y)<132)) y+=160;
   const n={id,label:child?.name||kind[0].toUpperCase()+kind.slice(1),kind,x,y,out:'text',config:copy(kinds[kind][1])};
-  if(child){n.config.pin=pin;n.out=sink(child).out;}
+  if(child){n.config.pin=pin;n.out=CycleEditor.outputOf(child);}
   if(kind==='review') n.config.target=graph.nodes.find(a=>a.kind==='agent')?.id||'';
   n.out=output(n);
   tab='inspect';
@@ -558,7 +591,7 @@ function palette(){
 }
 function chooseChild(kind){
   const graphs=[...Object.values(graph.packages),...library];
-  modal('Pin a child graph','<p>Choose a graph with one input and one final node.</p>'+button('importChild','Import JSON')+
+  modal('Pin a child graph',(kind==='repeat'?'<p>Choose one input and one output with matching types.</p>':'<p>Each input and output is named after its node. Pins stay fixed until you update them.</p>')+button('importChild','Import JSON')+
     graphs.map((g,i)=>button('child'+i,g.name+' · '+g.version,'item')).join(''));
   click('importChild',()=>pickFile(g=>addChild(g,kind)));
   graphs.forEach((g,i)=>click('child'+i,()=>addChild(g,kind)));
@@ -567,8 +600,8 @@ async function addChild(g,kind){
   const scope=epoch;
   const {digest}=await api('pin',{graph:g});
   if(scope!==epoch||!$('modal').open) return;
-  if(g.nodes.filter(n=>n.kind==='input').length!==1||g.nodes.filter(n=>!g.edges.some(e=>e.from===n.id)).length!==1)
-    throw Error('Child graphs require one input and one final node.');
+  if(kind==='repeat'&&(g.nodes.filter(n=>n.kind==='input').length!==1||g.nodes.filter(n=>!g.edges.some(e=>e.from===n.id)).length!==1))
+    throw Error('Repeat requires one input and one final node.');
   if(kind==='repeat' && g.nodes.find(n=>n.kind==='input').out!==sink(g).out)
     throw Error('Choose a graph that preserves its input type.');
   newNode(kind,digest,g);
@@ -588,7 +621,8 @@ function enterChild(iteration){
   focusSelection();
 }
 function leaveChild(){
-  if(!locked&&!confirm(dirty()?'Discard edits to this fork? The parent will keep its previous pin.':
+  if(saving) return;
+  if(!locked&&!confirm(dirty()?'Discard these edits? The parent will keep its previous pin.':
     'This fork is saved separately. Go back without updating the parent pin?')) return;
   restore(parents.pop());
   focusSelection();
@@ -623,7 +657,7 @@ async function repin(){
   const child=graph,parent=parents[parents.length-1],g=copy(parent.graph);
   const n=node(parent.selection,g),old=n.config.pin;
   n.config.pin=digest;
-  n.out=sink(child)?.out;
+  n.out=CycleEditor.outputOf(child);
   g.packages[digest]=child;
   if(!g.nodes.some(a=>a.config.pin===old)) delete g.packages[old];
   propagate(g);
@@ -682,6 +716,7 @@ function renderPanel(){
   const panel=$('panel');
   panel.scrollTop=0;
   if(tab==='runs'){runPanel();return;}
+  if(CycleEditor.panel()) return;
   if(current()) inspectNode(current());
   else if(edge()) inspectWire(edge());
   else{
@@ -694,13 +729,22 @@ function renderPanel(){
   if(locked) panel.querySelectorAll('input,textarea,select,button.edit').forEach(el=>el.disabled=true);
 }
 function inspectWire(e){
-  const source=node(e.from);
+  const source=node(e.from),issue=CycleEditor.issuesFor(e);
+  const inputs=CycleEditor.ports(node(e.to)).ins;
+  const choices=inputs.length>1?[...new Set([e.port,...inputs.map(p=>p.id)])]:null;
   $('panel').innerHTML='<h2>Connection</h2><p>'+esc(e.type)+' output</p>'+
-    field('from','Source',e.from,graph.nodes.map(n=>n.id))+
+    (issue?'<p class="bad">'+esc(issue)+'</p>':'')+
+    field('from','Source',e.from,graph.nodes.map(n=>n.id))+CycleEditor.selectOutlet(e)+
     field('to','Destination',e.to,graph.nodes.filter(n=>n.kind!=='input').map(n=>n.id))+
-    field('port','Input name',e.port)+field('when','Follow wire',e.when,source.out==='boolean'?['always','true','false','only-true','only-false']:['always'])+
-    (source.out==='boolean'?'<p>True or false joins the matching input with any others. Only-true or only-false skips the entire destination if the condition does not match.</p>':'')+
+    field('port','Input name',e.port,choices)+field('when','Follow wire',e.when,(e.type==='boolean'||e.when!=='always')?['always','true','false','only-true','only-false']:['always'])+
+    (e.type==='boolean'?'<p>True or false joins the matching input with any others. Only-true or only-false skips the entire destination if the condition does not match.</p>':'')+
     '<hr>'+button('remove','Delete wire','danger edit');
+  if($('outlet')) bind('outlet',v=>{
+    if(v) e.outlet=v; else delete e.outlet;
+    const type=CycleEditor.wireType(e);
+    if(type!=='boolean'&&e.when!=='always') throw Error('Choose a Boolean output or explicitly change the branch first.');
+    e.type=type;propagate(graph);
+  },true);
   for(const k of ['from','to','port','when']) bind(k,v=>{
     if(k==='from'||k==='to'){
       rewire(selection,k==='from'?v:e.from,k==='to'?v:e.to);
@@ -726,6 +770,7 @@ function inspectNode(n){
   const options={op:ops[k]?.split(' '),target:['',...targets],prompt:5,fields:3,criteria:4,arg:['program','documents'].includes(c.op)?12:c.op==='schema'?5:2};
   const free=k==='input'||(k==='script'&&['field','program'].includes(c.op));
   $('panel').innerHTML=`<div class="row ${esc(k)}">${tile(k)}<div class="cut"><div class="kicker">${esc(k)}</div><h2 class="cut" id="nodeTitle">${esc(n.label)}</h2></div></div>
+    ${CycleEditor.summary(n)}
     ${field('label','Label',n.label)}${field('id','Node ID',n.id)}
     ${field('out','Output type',n.out,types)}
     ${config.length?'<hr><div class="caps">Configuration</div>':''}
@@ -738,7 +783,9 @@ function inspectNode(n){
     ${k==='human'?Forms.summary(n):''}
     <hr><div class="caps">Connections · ${links.length}</div>
     ${links.map(({e,i})=>button('link'+i,e.from===n.id?'→ '+e.to+' · '+e.port:'← '+e.from+' · '+e.port,'item')).join('')}
+    ${locked?'':button('extractCycle','Package branch…','item edit extractLink')}
     ${locked?'':'<div class="row wrap">'+button('connect','Connect…','raised edit')+button('remove','Delete node','danger edit')+'</div>'}`;
+  CycleEditor.mount(n);
   $('out').disabled=!free;
   if(isContract) Contracts.mount(n);
   if(k==='human') Forms.mount(n);
@@ -839,9 +886,17 @@ async function save(){
   saving=true;
   $('save').disabled=true;
   try{
-    const {digest}=await api('save',{graph});
+    const prior=edition, parent=parents.at(-1);
+    const {digest}=prior?await api('version-save',{graph,previous:prior}):await api('save',{graph});
     if(epoch===scope){
       saved=value;
+      if(prior){
+        if(value!==JSON.stringify(graph)) throw Error('Saved the earlier revision. Your later edits remain unsaved.');
+        CycleEditor.changedVersion(graph,digest,node(parent.selection,parent.graph).config.pin);
+        window.studioSaveFailed=false;
+        return;
+      }
+      CycleEditor.remember(graph,digest);
       window.studioSaveFailed=false;
       if(!parents.length&&!snapshot) confirmedSnapshot(digest);
       notify('Saved locally · '+digest.slice(0,12));
@@ -1021,6 +1076,7 @@ async function build(e){
   const last=messages[messages.length-1];
   const request=mode==='codex'&&last?.[0]==='Question'?last[2]+'\n'+last[1]+'\n'+intent:intent;
   const payload={graph:copy(proposal||graph),intent:request,mode};
+  if(builderUpdate&&!proposal&&mode==='codex') payload.update=builderUpdate;
   async function send(approved){
     if(locked||rev!==revision||scope!==epoch||generation!==builderEpoch||
        intent!==$('intent').value.trim()||!same(payload.graph,proposal||graph)||$('send').disabled)
@@ -1548,6 +1604,7 @@ function key(e){
   const index=e.target.closest('[data-edge]')?.dataset.edge;
   const focused=id??(index===undefined?selection:Number(index));
   const inGraph=e.target.closest('#stage,#outline');
+  if(inGraph&&k==='p'&&!locked&&typeof focused==='string'){e.preventDefault();CycleEditor.begin(focused);return;}
   if(['backspace','delete'].includes(k)){
     if(!inGraph) return;
     e.preventDefault();
@@ -1581,6 +1638,17 @@ function key(e){
 function shortcuts(){
   modal('Keyboard shortcuts','<pre>⌘ I          Decision inbox\n⌘ S          Save graph\n⌘ Z          Undo\n⇧ ⌘ Z        Redo\nN            Add node\nO            Canvas or outline\nF            Fit graph\n+ / −        Zoom\nArrows       Move node or browse outline\n⇧ Arrows     Move 10 pixels\nDelete       Remove selection\nEsc          Cancel or deselect</pre><p>Drag the background or scroll to pan. Pinch to zoom. Drag an output onto a node, or use Connect in the inspector. Drag the input end of a selected wire to move it.</p>');
 }
+window.studioUpdateReadiness=async()=>{
+  document.activeElement?.blur();
+  const {busy}=await api('update-readiness',{});
+  if(busy||$('send').disabled) return 'Wait for current work to finish, or pause the run before updating.';
+  if(saving||window.studioSaveFailed) return 'Confirm the save before updating.';
+  if($('modal').open||Inbox.dirty()||CycleEditor.active()) return 'Finish or close the open editor first.';
+  const root=snapshot||{graph,saved,parents,locked,proposal,intent:$('intent').value};
+  if([root,...root.parents].some(c=>!c.locked&&(JSON.stringify(c.graph)!==c.saved||c.proposal||c.intent?.trim())))
+    return 'Save the graph and finish or clear any builder draft before updating.';
+  return '';
+};
 function init(){
   document.querySelectorAll('[data-icon]').forEach(el=>{
     el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon));
@@ -1598,7 +1666,7 @@ function init(){
   };
   for(const [id,fn] of Object.entries(handlers)) click(id,fn);
   $('mode').onchange=()=>{
-    builderEpoch++;
+    builderEpoch++;builderUpdate=null;
     $('intent').placeholder=$('mode').value==='local'?'Try “Add a human gate”':'Describe a workflow or change…';
     messages=[];proposal=null;thread();$('thread').hidden=true;
   };
@@ -1609,6 +1677,7 @@ function init(){
   };
   $('outline').onclick=e=>{
     const el=e.target.closest('button');
+    if(el?.dataset.node&&CycleEditor.toggle(el.dataset.node)) return;
     if(el){select(el.dataset.node??Number(el.dataset.edge));focusSelection();}
   };
   const stage=$('stage');
@@ -1633,7 +1702,7 @@ function init(){
     }
   });
   render();
-  Inbox.init();
+  Inbox.init();CycleEditor.init();
   const rev=revision,scope=epoch;
   bootstrap().then(data=>{
     if(scope!==epoch||rev!==revision) return;
