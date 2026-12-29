@@ -103,6 +103,42 @@ class Trace(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Duplicate inference'):
             packet.evidence(r)
 
+    def with_report(self, revisions=0):
+        self.e.advance(self.rid,True)
+        self.e.action(self.rid,'resume')
+        initial=self.e.advance(self.rid,True)
+        self.e.attach(self.rid,'review',initial['states']['agent']['version'],'Independent observations')
+        self.e.action(self.rid,'resume')
+        return self.complete(revisions)
+
+    def test_report_requires_pause_and_existing_artifact(self):
+        original=self.with_report()
+        for event in ('created','resume'):
+            with self.subTest(after=event):
+                r=copy.deepcopy(original)
+                events=r['events']
+                report=next(e for e in events if e['event']=='report')
+                events.remove(report)
+                events.insert(1+max(i for i,e in enumerate(events) if e['event']==event),report)
+                for i,e in enumerate(events,1):
+                    e['seq']=i
+                with self.assertRaisesRegex(ValueError,'external evidence'):
+                    audit.trace(r,engine._Plan(self.g))
+
+    def test_superseded_external_evidence_still_requires_attachment(self):
+        r=self.with_report(1)
+        events=r['events']
+        events.remove(next(e for e in events if e['event']=='report'))
+        for i,e in enumerate(events,1):
+            e['seq']=i
+            if e['event']=='assessed':
+                e['assessment'].pop('reportDigest',None)
+            if e['event']=='invalidated':
+                for item in e['previous'].get('reviews',[]):
+                    item.pop('reportDigest',None)
+        with self.assertRaisesRegex(ValueError,'superseded|external evidence'):
+            audit.trace(r,engine._Plan(self.g))
+
     def test_omitted_report_rejected(self):
         self.e.advance(self.rid, True)
         self.e.action(self.rid, 'resume')

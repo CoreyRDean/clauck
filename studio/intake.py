@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import unicodedata
 
 
 def sha(data):
@@ -29,6 +30,19 @@ def _filename(name):
             and Path(name).suffix.lower() in ('.md','.txt'))
 
 
+def _names(names):
+    # Preserve source spelling and bytes, but require distinct names on
+    # case-insensitive filesystems that compare canonically equivalent names.
+    seen = set()
+    for name in names:
+        if not _filename(name):
+            raise ValueError('Unexpected entry or invalid filename')
+        key = unicodedata.normalize('NFD', unicodedata.normalize('NFD', name).casefold())
+        if key in seen:
+            raise ValueError('Use distinct filenames')
+        seen.add(key)
+
+
 def scan(folder):
     folder = Path(folder)
     if folder.is_symlink() or not folder.is_dir():
@@ -37,11 +51,12 @@ def scan(folder):
     names = sorted(os.listdir(folder))
     if not 1 <= len(names) <= 256:
         raise ValueError("Expected 1 to 256 documents")
+    _names(names)
     stamps = {}
     remaining = 2_000_000
     for name in names:
         path = folder / name
-        if not _filename(name) or not stat.S_ISREG(path.lstat().st_mode):
+        if not stat.S_ISREG(path.lstat().st_mode):
             raise ValueError("Unexpected entry " + name)
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as f:
             before = os.fstat(f.fileno())
@@ -104,8 +119,9 @@ def check_sources(value, pin=''):
     if (type(manifest) is not dict or type(units) is not list
             or not 1 <= len(units) == len(manifest) <= 256):
         raise ValueError('Unexpected number of sources')
+    _names(manifest)
     for name, unit in zip(sorted(manifest), units):
-        if (not _filename(name) or type(unit) is not dict or set(unit) != {'name', 'text', 'sha256'}
+        if (type(unit) is not dict or set(unit) != {'name', 'text', 'sha256'}
                 or unit['name'] != name or type(unit['text']) is not str
                 or not unit['text'] or '\0' in unit['text']):
             raise ValueError('Unexpected source or empty file')
@@ -125,14 +141,14 @@ def selected(files, question):
     """Package explicitly selected bytes. Do not infer the contents of a directory."""
     if type(files) is not list or not 1 <= len(files) <= 256:
         raise ValueError('Select 1 to 256 source files')
-    manifest, units, names = {}, [], set()
+    manifest, units = {}, []
+    _names(item.get("name") if type(item) is dict else None for item in files)
     for item in files:
         if type(item) is not dict or item.keys() != {'name','text','sha256'}:
             raise ValueError('Invalid selection')
         name, text = item['name'], item['text']
-        if not _filename(name) or type(text) is not str or name.casefold() in names:
-            raise ValueError('Use distinct, readable filenames')
-        names.add(name.casefold())
+        if type(text) is not str:
+            raise ValueError('Use readable text files')
         raw = text.encode()
         if sha(raw) != item['sha256']:
             raise ValueError('Source bytes changed during import')
@@ -144,8 +160,6 @@ def selected(files, question):
                   units=sorted(units,key=lambda v:v['name']),ownerRequest=question,
                   scope='Only the selected files. Mode 0600 describes the private copy.')
     _control(result)
-    if len(json.dumps(result,ensure_ascii=False).encode()) > 2_000_000:
-        raise ValueError('Review copy exceeds 2 MB')
     return result
 
 
@@ -176,6 +190,7 @@ def _control(result, pin=''):
                                  retainedLastLine=last > 0 and index < last)
     else:
         raise ValueError('Clipping control failed')
+    check_sources(result, pin)
 
 
 def write_packet(directory, inventory, pin, question, output):

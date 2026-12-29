@@ -233,8 +233,21 @@ class Work(unittest.TestCase):
             normalized=[dict(t,needs=list(dict.fromkeys(t['needs']))) for t in tasks]
             return original(normalized)
         with patch('dependencies.validate',broken):
-            with self.assertRaisesRegex(ValueError,'duplicate prerequisite'):
-                dependencies.analyze(sample(),'tasks')
+            for size in (1,4,128):
+                with self.subTest(size=size), self.assertRaisesRegex(ValueError,'duplicate prerequisite'):
+                    dependencies.analyze(dict(tasks=[task('Leaf'+str(i)) for i in range(size)]),'tasks')
+
+    def test_skipped_author_skips_all_support_and_review(self):
+        g=workflow()
+        g['nodes'].append(node('condition','Draft?','input',0,580,'boolean'))
+        g['edges'].append({'from':'condition','to':'plan','type':'boolean','when':'only-true','port':'guard'})
+        rid=self.service.create(g,dict(inbox='test',condition=False),['inference'])
+        done=self.service.advance(rid)
+        self.assertEqual('completed',done['status'])
+        for key in ('plan','analysis','challenge','support','judge','gate'):
+            self.assertEqual('skipped',done['states'][key]['status'])
+        self.assertFalse(self.calls)
+        packet.evidence(done)
 
     def test_flat_bundle_limits_and_mac_name_collisions(self):
         def make(ports):

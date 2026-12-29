@@ -71,6 +71,7 @@ def _trace(run, plan):
     assessed = defaultdict(list)
     used = set()
     invalidated, candidates, reviews_started = {}, {}, set()
+    paused = False
     for index, e in enumerate(events, 1):
         name, key = e['event'], e['node']
         check(type(e['seq']) is int and e['seq'] == index and
@@ -82,6 +83,11 @@ def _trace(run, plan):
                   and type(e['note']) is str, 'Decision scope or actor')
         if name in ('settled', 'recovered', 'pause', 'resume'):
             check(not key, 'Unexpected node on run event')
+            if name == 'pause':
+                check(e['status'] == 'paused', 'Missing pause')
+            if name == 'resume':
+                check(paused and e['status'] != 'paused', 'Resume without pause')
+            paused = e['status'] == 'paused'
             continue
         check(key in plan.nodes, 'Unknown node')
         node, snapshot = plan.nodes[key], phases[key][0]
@@ -89,6 +95,7 @@ def _trace(run, plan):
         if name == 'invalidated':
             check(key not in running and key not in invalidated and
                   snapshot['attempts'] == attempts[key] and
+                  snapshot.get('report', {}).get('digest') == reports.get(key) and
                   snapshot.get('reviews', []) == assessed[key] and
                   snapshot['status'] == shadow[key]['status'], 'Invalid superseded state')
             invalidated[key] = phases[key].popleft()
@@ -114,9 +121,11 @@ def _trace(run, plan):
                   'Revision feedback changed')
             invalidated.clear()
         elif name == 'started':
-            check(shadow[key]['status'] == 'ready' and not invalidated, 'Attempt out of order')
+            check(not paused and shadow[key]['status'] == 'ready' and not invalidated, 'Attempt out of order')
             active = plan.inputs(shadow, key)
             if kind=='review':
+                check(snapshot.get('report', {}).get('digest') == reports.get(key),
+                      'Missing external evidence at review')
                 reviews_started.add(key)
             attempts[key] += 1
             check(active and e['versions'] == active[1] and e['attempt'] == attempts[key] and
@@ -161,7 +170,10 @@ def _trace(run, plan):
             shadow[key] = engine._ready()
         elif name == 'report':
             report = snapshot['report']
-            check(kind == 'review' and key not in reviews_started and key not in reports
+            check(paused and kind == 'review' and key not in reviews_started and key not in reports
+                  and shadow[key]['status'] == 'ready' and done.get(plan.targets[key]) == e['version']
+                  and type(report['text']) is str and report['text'].strip()
+                  and len(report['text'].encode('utf-8')) <= 12000
                   and e['actor'] == 'local operator' and e['version'] == report['version']
                   and report['digest'] == e['digest'] == graph.digest(report['text']),
                   'Missing or stale external evidence')

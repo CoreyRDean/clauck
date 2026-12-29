@@ -87,3 +87,42 @@ class Sources(unittest.TestCase):
         with self.assertRaises(ValueError):
             intake.check_sources(dict(ownerRequest='test',inventoryText=manifest,
                                       inventorySHA=intake.sha(manifest.encode()),units=[huge]))
+
+    def test_portable_name_identity(self):
+        import json
+        from unittest.mock import patch
+        def assemble(names):
+            units=sorted([file(n) for n in names],key=lambda u:u['name'])
+            manifest=json.dumps({u['name']:dict(mode='0600',bytes=len(u['text'].encode()),
+                                                sha256=u['sha256']) for u in units})
+            return dict(ownerRequest='test',inventoryText=manifest,
+                        inventorySHA=intake.sha(manifest.encode()),units=units)
+        good=assemble(['p'*251+'.txt'])
+        intake.check_sources(good)
+        intake.selected(good['units'],'test')
+        for names in (['A.txt','a.txt'],['Café.md','Cafe\u0301.md'],['p'*252+'.txt'],['d/wrong.md']):
+            case=assemble(names)
+            with self.subTest(names=names):
+                with self.assertRaises(ValueError):
+                    intake.check_sources(case)
+                with self.assertRaises(ValueError):
+                    intake.selected(case['units'],'test')
+                with tempfile.TemporaryDirectory() as tmp, patch('os.listdir',return_value=names):
+                    with self.assertRaisesRegex(ValueError,'filename|Unexpected entry'):
+                        intake.scan(tmp)
+
+    def test_prepare_accounts_for_control_bytes(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)/'notes'
+            folder.mkdir()
+            (folder/'entry.md').write_text('One line plus another.\nEnd')
+            inv=Path(tmp)/'index'
+            inv.write_text(json.dumps(intake.scan(folder)[0]))
+            pin=intake.sha(inv.read_bytes())
+            value=intake.prepare(folder,inv,pin,'X')
+            length=2_000_000-len(graph.encode(value))+1
+            exact=intake.prepare(folder,inv,pin,'X'*length)
+            self.assertEqual(len(graph.encode(exact)),2_000_000)
+            with self.assertRaisesRegex(ValueError,'2 MB'):
+                intake.prepare(folder,inv,pin,'X'*(length+1))
