@@ -120,11 +120,19 @@ jobs:
           /bin/zsh -n Clauck.command
           CLAUCK_TEST_LOOPBACK=1 /usr/bin/python3 -B -m unittest discover -s studio -v
           /usr/bin/python3 -B studio/package_mac.py "$RUNNER_TEMP/studio.zip"
+          /usr/bin/python3 -B studio/package_mac.py "$RUNNER_TEMP/rebuilt.zip"
+          cmp "$RUNNER_TEMP/studio.zip" "$RUNNER_TEMP/rebuilt.zip"
           /usr/bin/ditto -x -k "$RUNNER_TEMP/studio.zip" "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source/Clauck Studio"
           /usr/bin/shasum -a 256 -c SHA256SUMS
+          CLAUCK_TEST_LOOPBACK=1 /usr/bin/python3 -B -m unittest discover -s studio
           /usr/bin/python3 -B studio/build_mac.py "$RUNNER_TEMP/preview"
           /usr/bin/codesign --verify --deep --strict "$RUNNER_TEMP/preview/Clauck Studio.app"
+          /usr/bin/ditto -x -k "$RUNNER_TEMP/preview/Clauck-Studio-Mac.zip" "$RUNNER_TEMP/unpacked"
+          /usr/bin/codesign --verify --deep --strict "$RUNNER_TEMP/unpacked/Clauck Studio.app"
+          cd "$RUNNER_TEMP/unpacked/Clauck Studio.app/Contents/Resources"
+          cmp SHA256SUMS "$RUNNER_TEMP/source/Clauck Studio/SHA256SUMS"
+          /usr/bin/shasum -a 256 -c SHA256SUMS
 
       - name: Dry-run install
         run: |

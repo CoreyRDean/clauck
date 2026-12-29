@@ -206,6 +206,13 @@ class Retention(unittest.TestCase):
             self.assertEqual(lock.read_bytes(), marker)
             self.assertFalse(lock.with_suffix('.head').exists())
             self.assertFalse(path.exists())
+        # Even after losing the incomplete delivery folder, the retained stamp
+        # must prevent a fresh request with the same occurrence.
+        folder, _ = self.out.paths(self.key)
+        folder.rmdir()
+        with self.assertRaises(ValueError):
+            self.out.intent(*self.request)
+        self.assertFalse(folder.exists())
         self.assertEqual(self.calls, [])
 
     def test_delivery_reconciles_one_side_of_interrupted_receipt_replace(self):

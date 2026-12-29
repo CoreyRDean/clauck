@@ -109,7 +109,8 @@ Use a new private output directory outside the checkout. Staging checks the
 digest and copies the original bytes to `packages/demo/1.0.0.json`. It writes
 a separate `entry.json` template without a commit. Discard incomplete staging
 directories if a write fails. The flag is your assertion of permission.
-The tool cannot verify legal rights or detect sensitive content.
+The tool screens for common credential patterns. It can miss sensitive content.
+Review the files and confirm redistribution rights before sharing them.
 
 An authorized distributor separately places the graph at that path in the
 private repository. After verifying the stored bytes, the distributor adds the
