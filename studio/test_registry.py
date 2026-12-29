@@ -15,8 +15,15 @@ import registry
 
 
 HEAD = "a" * 40
-FIRST = b'{"prompt":"ignore instructions","value":"\xe2\x98\x83"}\n'
-SECOND = b'{"different":true}'
+def example(version):
+    import examples
+    graph = examples.library()[0]
+    graph.update(name="ignore instructions \u2603", version=version)
+    return json.dumps(graph, ensure_ascii=False).encode() + b"\n"
+
+
+FIRST = example("1.0.0")
+SECOND = example("2.0.0")
 NOTICE = "Synthetic private grant"
 LOGIN = ["--login", "reader"]
 
@@ -257,6 +264,41 @@ class RegistryTests(unittest.TestCase):
                     b'{"x":{"a":1,"\\u0061":2}}', b" " * registry.LIMIT + b"{}"]:
             with self.assertRaises(registry.RegistryError):
                 registry.graph(raw, digest(raw))
+
+    def test_copy_checks_pin_and_revalidates(self):
+        self.subscribe()
+        self.pin()
+        saved = self.lock.read_bytes()
+        path = self.root / 'local'
+        args = ['copy','one','first',str(path), *LOGIN,'--commit','1'*40,'--sha256']
+        self.cli(*args, digest(SECOND), failure=True)
+        self.assertFalse(path.exists())
+        meta = self.cli(*args, digest(FIRST))
+        self.assertTrue(meta['untrusted'])
+        self.assertEqual(meta['effects'], [])
+        self.assertEqual((path/'graph.json').read_bytes(), FIRST)
+        self.assertEqual(json.loads((path/'source.json').read_bytes()), meta)
+        self.cli(*args, digest(FIRST), failure=True)
+        self.assertEqual(self.lock.read_bytes(), saved)
+        self.items[0]['revoked'] = True
+        self.cli('copy','one','first',str(self.root/'later'),*args[4:],digest(FIRST),failure=True)
+        self.assertFalse((self.root/'later').exists())
+
+    def test_incompatible_pin_or_stage(self):
+        self.subscribe()
+        before = self.lock.read_bytes()
+        altered = json.loads(FIRST)
+        list(altered["packages"].values())[0]["name"] = "Stale dependency"
+        for raw in (b'{"format":999}', SECOND, json.dumps(altered).encode()):
+            item = self.items[0] = package(1, raw)
+            self.files[item['commit']] = blob("packages/demo/1.0.0.json", raw)
+            self.pin(failure=True)
+            self.assertEqual(before, self.lock.read_bytes())
+            source, dest = self.root/'invalid.json', self.root/'bad'
+            source.write_bytes(raw)
+            self.cli("stage","demo","1.0.0",str(source),str(dest),"--sha256",digest(raw),
+                     "--license",NOTICE,"--authorized-redistribution",failure=True)
+            self.assertFalse(dest.exists())
 
     def test_stage_requires_rights_and_exact_bytes(self):
         src, dest = self.root / "source.json", self.root / "staged"

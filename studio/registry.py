@@ -1,4 +1,4 @@
-"""Private, opt-in graph registry. No Studio imports or execution hooks."""
+"""Private, opt-in graph registry. Validate data without running any node."""
 
 import argparse
 import base64
@@ -14,6 +14,8 @@ import stat
 import subprocess
 import sys
 import tempfile
+
+import graph as model
 
 
 LIMIT = 1_000_000
@@ -68,6 +70,37 @@ def graph(raw, expected):
             "Graph size or SHA-256 mismatch")
     require(isinstance(decode(raw), dict), "Expected a JSON object")
     return raw
+
+
+def compatible(raw, version):
+    """Inspect only the Studio definition and its transitive embedded pins."""
+    try:
+        definition = model.validate(model.loads(raw))
+    except (TypeError, KeyError, OverflowError, ValueError, RecursionError):
+        # A validator diagnostic can echo untrusted private content.
+        raise RegistryError("Unsupported graph or dependency") from None
+    require(definition['version'] == version, "Graph and catalog version differ")
+    return definition
+
+
+def materialize(args, raw, item, record, source, head):
+    """Export a previously reviewed standalone definition with its provenance."""
+    definition = compatible(raw, item["version"])
+    require(args.commit == item["commit"] and args.sha256 == item["sha256"],
+            "Select the reviewed pin")
+    args.output.mkdir(mode=0o700)
+    destination = args.output / "graph.json"
+    with destination.open("xb") as stream:
+        stream.write(raw)
+        stream.flush()
+        os.fsync(stream.fileno())
+    require(read_file(destination) == raw, "Graph copy failed readback")
+    copy = dict(format="copy-v1", namespace=args.namespace, consumer=args.consumer,
+                repo_id=source["repo_id"], repository=source["repo"], pin=record,
+                checked_catalog=head, definition=model.digest(definition),
+                effects=model.effects(definition), untrusted=True)
+    save(args.output / "source.json", copy)
+    return copy
 
 
 def entry(item, staged=False):
@@ -243,6 +276,7 @@ def stage(args):
     item = dict(name=args.name, version=args.version, license=args.license,
                 sha256=args.sha256, revoked=False)
     entry(item, staged=True)
+    compatible(raw, item['version'])
     args.output.mkdir(mode=0o700)
     directory = args.output / "packages" / args.name
     directory.mkdir(parents=True)
@@ -294,11 +328,14 @@ def online(args, state, path):
     else:
         require(item == previous, "Catalog changed since pin")
     record = dict(catalog=head, package=item)
-    if args.command != "inspect":
+    if args.command not in ("inspect", "copy"):
         history.append(record)
         validate(state, args.namespace)
     raw = fetch(source, item)
+    compatible(raw, item["version"])
     confirm_read(source, head)
+    if args.command == "copy":
+        return materialize(args, raw, item, history[-1], source, head)
     if args.command == "inspect":
         return dict(untrusted=True, source=source, pin=history[-1],
                     checked_catalog=head, text=raw.decode("utf-8"))
@@ -335,25 +372,29 @@ def parser():
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--root", type=Path, default=Path.home() / ".clauck-registries")
     commands = cli.add_subparsers(dest="command", required=True)
-    for name in ("subscribe", "discover", "pin", "inspect", "rollback", "status",
+    for name in ("subscribe", "discover", "pin", "inspect", "copy", "rollback", "status",
                  "revoke", "remove", "stage"):
         sub = commands.add_parser(name, allow_abbrev=False)
         if name != "stage":
             sub.add_argument("namespace")
-        if name in ("subscribe", "discover", "pin", "inspect", "rollback"):
+        if name in ("subscribe", "discover", "pin", "inspect", "copy", "rollback"):
             sub.add_argument("--login", required=True)
         if name == "subscribe":
             sub.add_argument("repo")
             sub.add_argument("--user-id", required=True, type=int)
             sub.add_argument("--repo-id", required=True, type=int)
-        if name in ("pin", "inspect", "rollback"):
+        if name in ("pin", "inspect", "copy", "rollback"):
             sub.add_argument("consumer")
         if name in ("pin", "stage"):
             sub.add_argument("name")
             sub.add_argument("version")
             sub.add_argument("--sha256", required=True)
-        if name == "pin":
+        if name == "copy":
+            sub.add_argument("output", type=Path)
+            sub.add_argument("--sha256", required=True)
+        if name in ("pin", "copy"):
             sub.add_argument("--commit", required=True)
+        if name == "pin":
             sub.add_argument("--accept-license", required=True, metavar="NOTICE")
         if name == "rollback":
             sub.add_argument("revision", type=int)

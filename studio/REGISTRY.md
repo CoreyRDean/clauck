@@ -34,6 +34,8 @@ Never evaluate output from the catalog as shell code.
   --commit "$COMMIT" --sha256 "$SHA256" --accept-license "$NOTICE"
 /usr/bin/python3 registry.py inspect lab draft --login reader
 /usr/bin/python3 registry.py status lab
+/usr/bin/python3 registry.py copy lab draft "$HOME/private-copy" --login reader \
+  --commit "$COMMIT" --sha256 "$SHA256"
 ```
 
 - `subscribe` binds a new local namespace to one account and repository.
@@ -52,6 +54,14 @@ Never evaluate output from the catalog as shell code.
 - `inspect` returns the latest selection as **untrusted** escaped JSON text in
   the `text` field. Review it as data. Studio must separately validate the graph
   schema, embedded subcycles and compatibility on explicit open.
+- `copy` fetches the current pin again and checks access, catalog, graph version
+  and nested dependencies. Give it a new directory in a private location.
+  It writes the exact `graph.json` and a separate `source.json` receipt
+  with license, repository, revision, digest and requested effects. Review
+  the contents and keep these files together. Use **File → Open Graph** to
+  open the definition in Studio. Opening a copy grants no execution rights.
+  A copy is independent and can outlive access. Recheck the registry before
+  each use. Discard an incomplete copy if writing either file fails.
 - `status` shows local source information and pin histories, oldest first.
   These are historical records. They cannot establish current permission.
 
@@ -129,14 +139,14 @@ digits, underscores or hyphens, starting with a letter or digit. Versions have
 three numeric components of up to nine digits each. Use lowercase hexadecimal
 hashes. Supply a nonempty license notice of up to 4096 characters.
 
-Each payload is one UTF-8 JSON object in a `.json` file. Include all pinned
+Each payload is one Studio format 1 graph with the same version as its catalog entry. Store it as one UTF-8 JSON object in a `.json` file. Include all pinned
 subcycles in that object. The reader follows no links or dependencies in the
 graph. Duplicate keys and nonfinite numbers fail validation. The size limit is 1,000,000 bytes per catalog, graph or namespace lock.
 
 ## Verification and operating limits
 
 The reader uses GET requests through `gh api`. Subscription takes two requests,
-discovery seven and a successful pin, rollback or inspection nine. Each call
+discovery seven and a successful pin, rollback, copy or inspection nine. Each call
 has a 30-second timeout. Budget for GitHub rate limits and private repository
 storage. No separate server or inference service is required.
 
