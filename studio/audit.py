@@ -1,0 +1,229 @@
+"""Check local journal consistency without dispatching any work.
+
+This cross-checks redundant facts in trusted local records. It does not
+authenticate a human or provider or detect a wholesale journal rewrite.
+"""
+from collections import defaultdict, deque
+import re
+
+import engine
+import graph
+
+
+def check(condition, message):
+    if not condition:
+        raise ValueError('Journal mismatch. ' + message)
+
+
+def receipt(event, response, node, request, seen, strict):
+    p = event['provenance']
+    check(type(p) is dict and engine._provenance(p) == p, 'Invalid inference metadata')
+    if strict or 'response' in event:
+        check(event['role'] == node['kind'] and event['configuration'] == graph.digest(node['config'])
+              and event['response'] == graph.digest(response)
+              and re.fullmatch('[0-9a-f]{64}', event['request']), 'Wrong inference result or configuration')
+        if strict:
+            check(event['request'] == request, 'Wrong prompt or schema')
+    if p.get('adapter') == 'codex':
+        check(p.get('outcome') == 'completed' and p.get('includedCheck') is True and
+              p.get('tools') is False and p.get('ephemeral') is True and
+              p.get('structured') is True and p.get('auth') == 'chatgpt',
+              'Incomplete Codex receipt')
+        if strict:
+            check('callDigest' in p and 'outputDigest' in p, 'Missing Codex identifiers')
+    if 'callDigest' in p:
+        check(p['callDigest'] not in seen, 'Duplicate inference receipt')
+        seen.add(p['callDigest'])
+
+
+def trace(run, plan):
+    """Check the order and bindings of every completed or superseded attempt."""
+    try:
+        _trace(run, plan)
+    except (IndexError, KeyError, TypeError, AttributeError, StopIteration) as exc:
+        raise ValueError('Malformed journal evidence') from exc
+
+
+def _trace(run, plan):
+    events = run['events']
+    strict = run.get('protocol') == 2
+    check(run.get('protocol', 1) in (1, 2) and re.fullmatch('[0-9a-f]{32}', run['id']),
+          'Unknown journal version or occurrence')
+    created = events[0]
+    check(created['event'] == 'created' and created['digest'] == run['digest']
+          and not created['node'] and created.get('protocol') == run.get('protocol'), 'Wrong creation')
+    if strict:
+        check(created['occurrence'] == run['id'], 'Wrong occurrence')
+    if strict or 'request' in created:
+        check(type(created['step']) is bool and created['request'] == graph.digest(
+            [run['graph'], run['inputs'], run['grants'], created['step']]), 'Wrong run request')
+    # An invalidation holds the previous state, including its exact output. The
+    # last state of each node resides in the current snapshot.
+    phases = defaultdict(deque)
+    for e in events:
+        if e['event'] == 'invalidated':
+            phases[e['node']].append(e['previous'])
+    for key, state in run['states'].items():
+        phases[key].append(state)
+    shadow = {key: engine._ready() for key in plan.nodes}
+    attempts, retries, revisions = defaultdict(int), defaultdict(int), defaultdict(int)
+    running, inferred, waiting, done, reports = {}, {}, {}, {}, {}
+    assessed = defaultdict(list)
+    used = set()
+    invalidated = {}
+    for index, e in enumerate(events, 1):
+        name, key = e['event'], e['node']
+        check(type(e['seq']) is int and e['seq'] == index and
+              type(e['time']) in (int, float), 'Sequence or timestamp')
+        if index == 1:
+            continue
+        if name in ('approve', 'revise', 'retry', 'refresh', 'pause', 'resume'):
+            check(e['graph'] == run['digest'] and e['actor'] == 'local operator'
+                  and type(e['note']) is str, 'Decision scope or actor')
+        if name in ('settled', 'recovered', 'pause', 'resume'):
+            check(not key, 'Unexpected node on run event')
+            continue
+        check(key in plan.nodes, 'Unknown node')
+        node, snapshot = plan.nodes[key], phases[key][0]
+        kind = node['kind']
+        if name == 'invalidated':
+            check(key not in running and key not in invalidated and
+                  snapshot['attempts'] == attempts[key] and
+                  snapshot.get('reviews', []) == assessed[key] and
+                  snapshot['status'] == shadow[key]['status'], 'Invalid superseded state')
+            invalidated[key] = phases[key].popleft()
+            shadow[key] = engine._ready()
+            assessed[key] = []
+            waiting.pop(key, None)
+            reports.pop(key, None)
+            done.pop(key, None)
+        elif name == 'revise':
+            target = plan.targets[key]
+            check(invalidated.keys() == plan.affected(target) and
+                  invalidated[key]['status'] in ('waiting', 'failed') and
+                  invalidated[target]['status'] == 'completed', 'Incomplete revision')
+            revisions[target] += 1
+            check(revisions[target] <= engine.MAX_REVISIONS, 'Revision budget exceeded')
+            feedback = phases[target][0]['feedback'][-1]
+            check(feedback['note'] == e['note'] and feedback['node'] == key and
+                  feedback['previous'] == invalidated[target]['output'] and
+                  feedback['version'] == invalidated[target]['version'] and
+                  feedback['findings'] == [r for r in invalidated[key].get('reviews', []) if not r['pass']],
+                  'Revision feedback changed')
+            invalidated.clear()
+        elif name == 'started':
+            check(shadow[key]['status'] == 'ready' and not invalidated, 'Attempt out of order')
+            active = plan.inputs(shadow, key)
+            attempts[key] += 1
+            check(active and e['versions'] == active[1] and e['attempt'] == attempts[key] and
+                  e['criterion'] == (len(assessed[key]) if kind == 'review' else None),
+                  'Attempt number, ports or criterion')
+            shadow[key] = dict(status='running', versions=e['versions'])
+            request = None
+            if strict and kind in engine.MODEL:
+                data = dict(snapshot, reviews=assessed[key])
+                prompt, schema = engine.model_request(dict(states=shadow, events=events[:index]),
+                                                       plan, key, active[0], data)
+                request = graph.digest([prompt, schema])
+            running[key] = (e, request)
+        elif name == 'skipped':
+            check(shadow[key]['status'] == 'ready' and plan.inputs(shadow, key) is False,
+                  'Incorrect branch')
+            shadow[key] = dict(status='skipped')
+        elif name == 'interrupted' or name == 'error':
+            check(key in running and key not in inferred, 'Unexpected failed attempt')
+            running.pop(key)
+            if name == 'interrupted':
+                check(e['status'] == ('uncertain' if kind in engine.MODEL else 'ready'),
+                      'Incorrect recovery')
+                shadow[key] = dict(status=e['status'])
+            else:
+                check(e['attempt'] == attempts[key], 'Wrong failed attempt')
+                outcome = e['status'] if strict else e.get('status', 'failed')
+                check(outcome == 'failed' or (outcome == 'uncertain' and kind in engine.MODEL),
+                      'Wrong failure status')
+                shadow[key] = dict(status=outcome)
+        elif name == 'retry':
+            if shadow[key]['status'] == 'uncertain':
+                check(e['note'].strip(), 'Missing duplicate cost acknowledgment')
+            check(shadow[key]['status'] in ('failed', 'uncertain') and
+                  not shadow[key].get('denied'), 'Retry without failure')
+            retries[key] += 1
+            check(retries[key] <= engine.MAX_RETRIES, 'Retry budget exceeded')
+            shadow[key] = engine._ready()
+        elif name == 'report':
+            report = snapshot['report']
+            check(kind == 'review' and not assessed[key] and key not in running and key not in reports
+                  and e['actor'] == 'local operator' and e['version'] == report['version']
+                  and report['digest'] == e['digest'] == graph.digest(report['text']),
+                  'Missing or stale external evidence')
+            reports[key] = e['digest']
+        elif name == 'inference':
+            check(kind in engine.MODEL and key in running and key not in inferred
+                  and e['attempt'] == attempts[key], 'Unbound inference')
+            inferred[key] = e
+        elif name == 'assessed':
+            item = e['assessment']
+            start, request = running.pop(key)
+            j = len(assessed[key])
+            check(kind == 'review' and type(item['pass']) is bool and
+                  item['attempt'] == start['attempt'] and
+                  node['config']['criteria'][j] == item['criterion'] and
+                  item['version'] == snapshot['target_version'] == engine._one(start['versions'])
+                  and item.get('reportDigest') == reports.get(key) and
+                  item['feedback'].strip() and item['evidence'].strip() and
+                  any(item['evidence'] in s for s in shadow[plan.targets[key]]['output'].values()),
+                  'Unbound assessment')
+            response = {f: item[f] for f in ('pass', 'evidence', 'feedback')}
+            receipt(inferred.pop(key), response, node, request, used, strict)
+            assessed[key].append(item)
+            shadow[key] = dict(status='ready', versions=start['versions'])
+        elif name == 'denied':
+            check(kind == 'review' and len(assessed[key]) == len(node['config']['criteria']) and
+                  any(not r['pass'] for r in assessed[key]) and
+                  e['version'] == snapshot['target_version'], 'Unsupported denial')
+            shadow[key] = dict(status='failed', denied=True)
+        elif name == 'waiting':
+            start, _ = running.pop(key)
+            candidate = engine._one(plan.inputs(shadow, key)[0])
+            check(kind == 'human' and start['versions'] == e['versions'] and
+                  (not strict or e['candidate'] == graph.digest(candidate)), 'Wrong waiting candidate')
+            waiting[key] = e.get('expiresAt')
+            shadow[key] = dict(status='waiting', versions=e['versions'])
+        elif name == 'refresh':
+            check(key in waiting and waiting[key] is not None and e['time'] >= waiting[key],
+                  'Refresh of a current or missing decision')
+            waiting[key] = e.get('expiresAt', snapshot.get('expiresAt'))
+        elif name == 'completed':
+            output = snapshot['output']
+            check(key not in done and snapshot['status'] == 'completed' and
+                  snapshot['version'] == e['version'] == graph.digest(
+                      [run['id'], key, attempts[key], shadow[key]['versions'], output]),
+                  'Wrong completion')
+            if kind == 'review':
+                check(len(assessed[key]) == len(node['config']['criteria']) and
+                      all(r['pass'] for r in assessed[key]), 'Incomplete review')
+            elif kind == 'human':
+                check(key in waiting, 'No human decision')
+            else:
+                _, request = running.pop(key)
+                if kind == 'agent':
+                    receipt(inferred.pop(key), output, node, request, used, strict)
+            done[key] = e['version']
+            if kind != 'human':
+                shadow[key] = snapshot
+        elif name == 'approve':
+            expires = waiting.pop(key)
+            check(kind == 'human' and done[key] == e['version'] and
+                  (not strict or expires == e['expiresAt'] == snapshot.get('expiresAt')) and
+                  (expires is None or e['time'] < expires), 'Expired or changed decision')
+            shadow[key] = snapshot
+        else:
+            raise ValueError('Unexpected journal event')
+    check(not (invalidated or waiting or running or inferred), 'Unresolved attempts')
+    for key, state in run['states'].items():
+        check(len(phases[key]) == 1 and state['status'] == shadow[key]['status'] and
+              (state['status'] == 'skipped' or done[key] == state['version']) and
+              state['attempts'] == attempts[key] and state['retries'] == retries[key] and
+              state['revisions'] == revisions[key] and state.get('reviews', []) == assessed[key] and
+              state.get('report', {}).get('digest') == reports.get(key), 'Incomplete history for ' + key)

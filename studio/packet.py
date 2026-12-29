@@ -59,6 +59,8 @@ def evidence(run):
     plan = _Plan(run['graph'])
     states = run['states']
     graph.require(states.keys() == plan.nodes.keys(), 'Missing node')
+    import audit
+    audit.trace(run, plan)
     for key, node in plan.nodes.items():
         state = states[key]
         active = plan.inputs(states, key)
@@ -117,7 +119,9 @@ def main():
     if args.output and not args.confirm_private_full_journal:
         parser.error('Review private content and specify --confirm-private-full-journal to export')
     raw = args.file.read_bytes()
-    if args.verify:
+    if args.verify is not None:
+        if len(args.verify) != 64 or any(c not in "0123456789abcdef" for c in args.verify):
+            parser.error('Specify a 64-character lowercase SHA-256 digest')
         files = verify(raw, args.verify)
         if 'journal.json' in files:
             graph.require(evidence(graph.loads(files['journal.json'])) == raw, 'Evidence changed')

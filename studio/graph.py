@@ -91,7 +91,7 @@ def validate(g):
                 and type(packages) is dict, 'Expected nodes, edges and packages')
         fuel[0] -= len(nodes)
         require(fuel[0] >= 0, 'More than 256 expanded nodes')
-        by_id, children = {}, {}
+        by_id, children, costs = {}, {}, {}
         for n in nodes:
             shape(n, 'id label kind x y out config', 'Node')
             i, kind, c = n['id'], n['kind'], n['config']
@@ -114,15 +114,18 @@ def validate(g):
                 if kind == 'repeat':
                     require(type(c['limit']) is int and 0 <= c['limit'] <= 25,
                             i + ': choose a repeat count from 0 to 25')
-                require(string(pin) and pin in packages and digest(packages[pin]) == pin,
+                require(string(pin) and pin in packages and
+                        (pin in children or digest(packages[pin]) == pin),
                         i + ': missing or changed package')
                 count = c.get('limit', 1)
                 # Check the definition even when the body is unreachable. Charge
                 # every expanded instance against the same budgets.
                 before = fuel[0], iterations[0]
-                children[pin] = visit(packages[pin], ancestry + (name,))
-                fuel[0] = before[0] - count * (before[0] - fuel[0])
-                iterations[0] = before[1] - count * (before[1] - iterations[0])
+                if pin not in children:
+                    children[pin] = visit(packages[pin], ancestry + (name,))
+                    costs[pin] = before[0] - fuel[0], before[1] - iterations[0]
+                fuel[0] = before[0] - count * costs[pin][0]
+                iterations[0] = before[1] - count * costs[pin][1]
                 if kind == 'repeat':
                     iterations[0] -= count
                 require(fuel[0] >= 0, 'More than 256 expanded nodes')

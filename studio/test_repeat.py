@@ -77,6 +77,25 @@ class Repetition(unittest.TestCase):
         with self.assertRaises(ValueError):
             packet.evidence(cancelled)
 
+    def test_no_revalidation_explosion_with_zero_repeats(self):
+        from unittest.mock import patch
+        child=body()
+        for depth in range(6):
+            pin=graph.digest(child)
+            nodes=[node('initial','Input','input',0)]
+            links=[]
+            previous='initial'
+            for j in range(6):
+                key='rep'+str(j)
+                nodes.append(node(key,'Repeat','repeat',j+1,pin=pin,limit=0))
+                links.append((previous,key))
+                previous=key
+            child=cycle('Nest '+str(depth),nodes,links,[child])
+        with patch.object(graph, '_contract', wraps=graph._contract) as check:
+            graph.validate(child)
+            self.assertEqual(check.call_count,6*7+2)
+        self.assertEqual(len(engine._Plan(child).nodes),7)
+
     def test_incompatible_and_shared_budget(self):
         child = cycle('Count', [node('raw','Text','input',0),
                       node('n','Characters','script',1,out='number',op='count',arg='')],[('raw','n')])

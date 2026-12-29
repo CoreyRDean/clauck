@@ -93,10 +93,12 @@ def local(g, intent):
 
     require(type(intent) is str and 0 < len(intent.strip()) <= 6000, 'Enter a short request')
     phrase = intent.strip().rstrip('.')
-    require(phrase.strip(), 'Enter a change or a workflow.')
+    require(re.search(r"\w", phrase), 'Enter a change or a workflow.')
     draft = deepcopy(g)
     rename = re.fullmatch(r'(?:rename|call) (?:this |the )?(?:graph|cycle|workflow|it) (?:to )?(.+)', phrase, re.I)
     change = re.fullmatch(r'rename (?:node )?(.+?) to (.+)', phrase, re.I)
+    if rename and change and any(change[1].lower() in (n['id'].lower(),n['label'].lower()) for n in draft['nodes']):
+        raise ValueError('Ambiguous name. Say “rename node graph to …” or “rename this workflow to …”.')
     if rename:
         draft['name'] = rename[1].strip('"')
     elif change:
@@ -117,6 +119,7 @@ def local(g, intent):
                             '', phrase, flags=re.I)
             phrase = re.sub(r'^(?:take |accept |start with )?(?:a )?text(?: input)?(?:,? then | and |, |$)',
                             '', phrase, flags=re.I)
+        require(not phrase or re.search(r"\w", phrase), 'Enter a change or a workflow.')
         for clause in re.split(r'\s*(?:,\s*(?:and |then )?|\s+(?:and then|and|then)\s+|→|->)\s*', phrase.lower()):
             op = clause.strip().strip('.')
             if not op:

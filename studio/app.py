@@ -11,6 +11,7 @@ import re
 import sys
 import subprocess
 import threading
+import tempfile
 import webbrowser
 
 import builder
@@ -39,12 +40,23 @@ class Studio:
         self.delivery = delivery.Delivery(home / "exports")
         self.initial = initial
         self.invoke = invoke or codex_adapter.invoke
-        self.engine = engine.Engine(self.runs, self.invoke)
+        # Local graph branches can run concurrently. This one Codex account
+        # needs a fresh allowance check after the previous turn settles.
+        self.route_lock = threading.Lock()
+        self.engine = engine.Engine(self.runs, self.infer)
         self.pool = ThreadPoolExecutor(4)
         self.errors = {}
-        self.mutex = threading.Lock()
+        self.mutex = threading.RLock()
         self.active = {}
         self.stopping = False
+
+    def infer(self, prompt, schema, cancel=None):
+        if self.invoke is not codex_adapter.invoke:
+            return self.invoke(prompt, schema, cancel=cancel)
+        with self.route_lock:
+            if cancel and cancel():
+                raise codex_adapter.AdapterError("cancelled")
+            return self.invoke(prompt, schema, cancel=cancel)
 
     @staticmethod
     def snapshots(folder, warnings):
@@ -76,7 +88,10 @@ class Studio:
         items = examples.library() + graphs
         if self.initial:
             items = [self.initial] + [g for g in items if g != self.initial]
-        return dict(graphs=items, runs=runs, warnings=warnings,
+        pins = {graph.digest(g) for g in graphs}
+        return dict(graphs=items, savedPins=[digest if digest in pins else None
+                                           for digest in map(graph.digest, items)],
+                    runs=runs, warnings=warnings,
                     codex=('Guarded trial · 75% reserve · shared allowance risk' if
                            isinstance(self.invoke, codex_adapter.GuardedTrial) else 'ChatGPT · no spendable credits'))
 
@@ -115,6 +130,14 @@ class Studio:
 
     def request(self, op, data):
         graph.require(type(data) is dict, 'Expected a JSON object')
+        if op in ('start', 'action', 'save', 'report'):
+            # Keep checkpoint mutation and work admission on one side of stop().
+            with self.mutex:
+                graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
+                return self._request(op, data)
+        return self._request(op, data)
+
+    def _request(self, op, data):
         if op == 'parse':
             return graph.validate(inspection.safe_numbers(graph.loads(data['raw'])))
         if op == 'status':
@@ -124,16 +147,28 @@ class Studio:
         if op == 'build':
             if data.get("mode") != "codex":
                 return builder.local(data["graph"], data["intent"])
-            return builder.propose(data['graph'], data['intent'], self.invoke)
+            return builder.propose(data['graph'], data['intent'], self.infer)
         if op in ('save', 'pin', 'validate', 'start'):
             g = graph.validate(data['graph'])
             key = graph.digest(g)
             if op == 'save':
                 with self.mutex:
                     target = self.library / (key + '.json')
-                    tmp = target.with_suffix('.tmp')
-                    tmp.write_bytes(graph.encode(g))
-                    os.replace(tmp, target)
+                    with tempfile.NamedTemporaryFile(dir=self.library, delete=False) as output:
+                        tmp = Path(output.name)
+                        try:
+                            output.write(graph.encode(g))
+                            output.flush()
+                            os.fsync(output.fileno())
+                            output.close()
+                            os.replace(tmp, target)
+                            folder = os.open(self.library, os.O_RDONLY)
+                            try:
+                                os.fsync(folder)
+                            finally:
+                                os.close(folder)
+                        finally:
+                            tmp.unlink(missing_ok=True)
             if op != 'start':
                 return dict(digest=key, effects=graph.effects(g), plan=inspection.summary(g))
             graph.require(data['grants'] == graph.effects(g), 'Review required permissions')
@@ -200,6 +235,17 @@ class Studio:
                 self.schedule(key, data['command'] == 'step')
             return dict(id=key)
         raise ValueError('Unknown operation')
+
+
+class Server(ThreadingHTTPServer):
+    # Finish accepted requests before the owner exits. Bound idle connections,
+    # including a client that opens a TCP connection but sends no headers.
+    daemon_threads = False
+
+    def get_request(self):
+        client, address = super().get_request()
+        client.settimeout(15)
+        return client, address
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -293,7 +339,9 @@ def watch_input(server):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--home', type=Path, default=HOME)
-    parser.add_argument('--open', type=Path, help='Open a graph as a draft without running it')
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--open', type=Path, help='Open a graph as a draft without running it')
+    source.add_argument('--snapshot', help='Open a saved graph by full digest')
     parser.add_argument('--port', type=int, default=0)
     parser.add_argument('--no-open', action='store_true')
     parser.add_argument('--watch-stdin', action='store_true', help=argparse.SUPPRESS)
@@ -319,15 +367,21 @@ def main():
             return
         route = codex_adapter.GuardedTrial()
     initial = None
+    if args.snapshot is not None:
+        if not re.fullmatch('[a-f0-9]{64}',args.snapshot):
+            parser.error('Invalid snapshot digest')
+        args.open = args.home / 'cycles' / (args.snapshot + '.json')
     if args.open:
         if not args.open.is_file() or args.open.is_symlink() or args.open.stat().st_size > graph.LIMIT:
             parser.error('Select a graph file up to 2 MB')
         try:
             initial = graph.validate(inspection.safe_numbers(graph.loads(args.open.read_bytes())))
+            if args.snapshot and graph.digest(initial) != args.snapshot:
+                parser.error('Saved snapshot changed')
         except (ValueError, RecursionError, TypeError):
             parser.error('Invalid graph file')
     studio = Studio(args.home, route, initial)
-    with ThreadingHTTPServer(('127.0.0.1', args.port), Handler) as server:
+    with Server(('127.0.0.1', args.port), Handler) as server:
         server.studio = studio
         server.session = secrets.token_urlsafe(32)
         url = 'http://127.0.0.1:%d/#%s' % (server.server_port, server.session)

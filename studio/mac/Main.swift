@@ -11,6 +11,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var control: Pipe?
     private var origin: URL?
     private var graphURL: URL?
+    private var savedDigest: String?
     private var closing = false
     private var nextSession: (() -> Void)?
     private var guarded = false
@@ -107,7 +108,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         return alert.runModal() == .alertSecondButtonReturn
     }
     private func confirmRestart() -> Bool {
-        return !closing && !loading && (child == nil || ask("Start a new local session?",
+        return !closing && !loading && (web == nil || ask("Start a new local session?",
             "Save changes first. Unsaved edits will close. Active runs will pause after work already in progress.", "Continue"))
     }
     @objc private func openGraph() {
@@ -115,21 +116,34 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url, confirmRestart() else { return }
         graphURL = url
+        savedDigest = nil
         guarded = false
         replaceSession()
     }
-    @objc private func useTrial() {
-        if confirmRestart() { guarded = true; replaceSession() }
-    }
-    @objc private func standard() {
-        if confirmRestart() { guarded = false; replaceSession() }
+    @objc private func useTrial() { switchMode(true) }
+    @objc private func standard() { switchMode(false) }
+
+    private func switchMode(_ trial: Bool) {
+        guard !loading, !closing else { return }
+        guard let view = web else { guarded = trial; replaceSession(); return }
+        view.evaluateJavaScript("document.body.dataset.savedDigest || ''") { [weak self] value, error in
+            guard let self = self, self.web === view, !self.closing, !self.loading else { return }
+            let pin = value as? String ?? ""
+            let saved = pin.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil
+            let message = saved ? "Studio will reopen your saved graph. Unsaved changes will close." :
+                                  "Studio will reload the original file or starter graph. Save first to reopen an edited graph."
+            guard self.ask("Start a new local session?", message + " Active work will pause at its next checkpoint.", "Continue") else { return }
+            self.savedDigest = saved ? pin : nil
+            self.guarded = trial
+            self.replaceSession()
+        }
     }
 
     private func replaceSession() {
         if child != nil {
             nextSession = { [weak self] in self?.start() }
             stop()
-        } else { start() }
+        } else { stop(); start() }
     }
 
     private func stop() {
@@ -153,7 +167,8 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         var args = ["-B","-E","-s", resource.appendingPathComponent("studio/app.py").path,"--no-open","--watch-stdin"]
         if guarded { args.append("--native-trial") }
-        if let url = graphURL { args += ["--open",url.path] }
+        if let pin = savedDigest { args += ["--snapshot",pin] }
+        else if let url = graphURL { args += ["--open",url.path] }
         #if SMOKE
         guard let home = ProcessInfo.processInfo.environment["CLAUCK_TEST_HOME"] else { exit(2) }
         args += ["--home",home]
@@ -269,10 +284,11 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     func windowShouldClose(_ sender: NSWindow) -> Bool { NSApp.terminate(nil); return false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if closing { return .terminateLater }
-        if child == nil { return .terminateNow }
+        if child == nil && web == nil { return .terminateNow }
         #if !SMOKE
         guard ask("Close Studio?", "Unsaved edits will close. Active runs pause after the current work settles. You can reopen saved definitions and journals later.", "Quit") else { return .terminateCancel }
         #endif
+        if child == nil { return .terminateNow }
         closing = true
         stop()
         return .terminateLater

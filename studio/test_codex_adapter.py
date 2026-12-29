@@ -254,6 +254,12 @@ class Offline(unittest.TestCase):
                     self.assertNotIn(field, json.dumps([meta, receipt]))
         self.assertEqual(len(set(self.roots)), 4)
 
+    def test_json_integer_forms(self):
+        for value in (1,1.0,1e0):
+            self.assertTrue(adapter._matches(value,{'type':'integer'}))
+        for value in (True,1.5):
+            self.assertFalse(adapter._matches(value,{'type':'integer'}))
+
     def test_weekly(self):
         self.mode = "weekly"
         self.assertEqual(adapter.invoke(PROMPT, SCHEMA)[0], ANSWER)

@@ -117,7 +117,7 @@ def _schema(node, depth=0):
 
 def _matches(value, node):
     kind = node["type"]
-    if type(value) not in _TYPES[kind]:
+    if type(value) not in _TYPES[kind] and not (kind == "integer" and type(value) is float and value.is_integer()):
         return False
     if "enum" in node and value not in node["enum"]:
         return False
@@ -181,13 +181,15 @@ def _probe(server):
     server.plan = plan
     limits = server.rpc("account/rateLimits/read", {})
     _require(limits["ordinaryUsageAllowed"] is True, "allowance")
-    if isinstance(server.personal_trial, GuardedTrial):
-        server.personal_trial.bind(limits)
-        server.personal_trial = server.personal_trial.balance
-    _allowance(limits["rateLimits"], plan, server.personal_trial)
+    trial = server.personal_trial
+    if trial is not None:
+        _require(isinstance(trial, GuardedTrial), "credit_risk")
+        trial.bind(limits)
+    balance = trial.balance if trial is not None else None
+    _allowance(limits["rateLimits"], plan, balance)
     by_id = limits.get("rateLimitsByLimitId")
     if by_id is not None:
-        _allowance(by_id["codex"], plan, server.personal_trial)
+        _allowance(by_id["codex"], plan, balance)
     _require(time.monotonic() - start < _FRESH, "stale")
     account_id = limits.get("accountId")
     if hasattr(server, "account_id"):
@@ -321,7 +323,8 @@ class _Server:
         method = frame["method"]
         if method == "account/rateLimits/updated":
             _require(self.plan is not None, "account")
-            _allowance(frame["params"]["rateLimits"], self.plan, self.personal_trial)
+            trial = self.personal_trial
+            _allowance(frame["params"]["rateLimits"], self.plan, trial.balance if trial else None)
         elif method == "skills/changed":
             # Catalog invalidation carries no instructions or tool access.
             _require(frame.get("params") == {}, "unexpected_event")
@@ -418,6 +421,7 @@ class _Server:
 
 
 def _run(prompt=None, schema=None, cancel=None, personal_trial=None):
+    _require(personal_trial is None or isinstance(personal_trial, GuardedTrial), "credit_risk")
     started = time.monotonic()
     server = _Server(started + _PROBE_TIMEOUT, cancel)
     server.personal_trial = personal_trial
@@ -463,7 +467,12 @@ def status() -> dict:
         return dict(_ROUTE, available=False, reason=exc.code)
 
 
-def invoke(prompt: str, schema: dict, cancel=None, *, personal_trial=None):
+def invoke(prompt: str, schema: dict, cancel=None):
+    """Standard route. Refuse accounts with spendable credits."""
+    return _invoke(prompt, schema, cancel, None)
+
+
+def _invoke(prompt, schema, cancel, personal_trial):
     """Return validated data and safe provenance, or raise AdapterError."""
     _require(type(prompt) is str and prompt.strip() and len(prompt) <= 65536, "prompt")
     _require(cancel is None or callable(cancel), "cancel")
@@ -507,7 +516,7 @@ class GuardedTrial:
         with self.lock:
             _require(not self.stopped, "trial_stopped")
             try:
-                return invoke(prompt, schema, cancel, personal_trial=self)
+                return _invoke(prompt, schema, cancel, self)
             except Exception:
                 # If the post-check is missing, permit no further dispatch.
                 self.stopped = True

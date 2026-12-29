@@ -116,6 +116,14 @@ class Boundaries(unittest.TestCase):
         with self.assertRaises(adapter.AdapterError):
             adapter._allowance(rate,'pro','12.5')
 
+    def test_raw_balance_cannot_dispatch(self):
+        with patch.object(adapter, '_process') as start:
+            with self.assertRaises(TypeError):
+                adapter.invoke('hello', {}, personal_trial='10')
+            with self.assertRaises(adapter.AdapterError):
+                adapter._run(personal_trial='10')
+            start.assert_not_called()
+
     def test_session_stops_on_drift(self):
         guard = adapter.GuardedTrial()
         def data(account, balance):
@@ -125,7 +133,7 @@ class Boundaries(unittest.TestCase):
             guard.bind(data('b','2'))
         with self.assertRaises(adapter.AdapterError):
             guard.bind(data('a','1'))
-        with patch.object(adapter,'invoke',side_effect=adapter.AdapterError('timeout')) as provider:
+        with patch.object(adapter,'_invoke',side_effect=adapter.AdapterError('timeout')) as provider:
             for _ in range(2):
                 with self.assertRaises(adapter.AdapterError):
                     guard('input',{})

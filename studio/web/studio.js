@@ -60,7 +60,7 @@ const tile = k => `<span class="tile ${esc(k)}">${icon(k,20)}</span>`;
 const button = (id,label,cls='raised') => `<button id="${id}" class="${cls}">${esc(label)}</button>`;
 const field = (id,label,value,choices) => `<label>${esc(label)}${Array.isArray(choices)
   ? `<select id="${id}">${choices.map(v=>`<option ${v===value?'selected':''} value="${esc(v)}">${esc(v||'None')}</option>`).join('')}</select>`
-  : choices ? `<textarea id="${id}" rows="${choices}">${esc(value)}</textarea>`
+  : choices ? `<textarea id="${id}" rows="${choices}">\n${esc(value)}</textarea>`
   : `<input id="${id}" value="${esc(value)}">`}</label>`;
 const showData = data => `<pre>${esc(json(data))}</pre>`;
 const badge = status => `<span class="badge ${esc(status)}">${esc(status)}</span>`;
@@ -83,6 +83,10 @@ function output(n,input){
   return input||n.out;
 }
 function propagate(g){
+  for(const n of g.nodes.filter(n=>n.kind==='review')){
+    const links=g.edges.filter(e=>e.to===n.id);
+    n.config.target=links.length===1&&node(links[0].from,g)?.kind==='agent'?links[0].from:'';
+  }
   for(let i=0;i<g.nodes.length;i++){
     let changed=false;
     for(const n of g.nodes){
@@ -137,9 +141,9 @@ function diff(a,b){
   return lines.map(([c,s])=>`<div class="mono ${c}">${esc(s)}</div>`).join('')||'<p>No changes</p>';
 }
 let graph=empty(), saved='', selection=null, past=[], future=[], parents=[], locked=false;
-let library=[], runs=[], run=null, snapshot=null, polling, adapter='', runNode='';
+let library=[], savedPins=[], runs=[], run=null, snapshot=null, polling, adapter='', runNode='';
 let outline=false, tab='inspect', pending='', drag=null, view={x:0,y:0,z:1};
-let saving=false, messages=[], proposal=null, epoch=0, revision=0, noticeTimer;
+let saving=false, messages=[], proposal=null, epoch=0, revision=0, builderEpoch=0, noticeTimer;
 const current = () => typeof selection==='string'?node(selection):null;
 const edge = () => typeof selection==='number'?graph.edges[selection]:null;
 const dirty = () => saved!==JSON.stringify(graph);
@@ -242,6 +246,7 @@ function switchScope(){
   render();
 }
 function loadGraph(g,readOnly=false,isSaved=true){
+  if(!parents.length&&!snapshot) document.body.dataset.savedDigest=savedPins[library.indexOf(g)]||'';
   graph=copy(g);
   saved=isSaved?JSON.stringify(graph):'';
   selection=graph.nodes[0]?.id??null;
@@ -268,7 +273,7 @@ function select(value){
 }
 function renderChrome(){
   $('title').innerHTML='<span>'+esc(graph.name)+'</span>'+icon('down',13);
-  $('status').textContent=locked?(snapshot?'Run snapshot':'Pinned'):dirty()?'Unsaved':'Saved';
+  $('status').textContent=locked?(snapshot?'Run snapshot':'Pinned'):dirty()?'Unsaved':parents.length?'Saved · pin pending':'Saved';
   $('undo').disabled=locked||!past.length;
   $('redo').disabled=locked||!future.length;
   $('add').disabled=locked;
@@ -549,13 +554,15 @@ function enterChild(iteration){
   if(snapshot && n.kind==='repeat'){
     if(!n.config.limit) throw Error('This run has no iterations. Inspect the definition in the editor.');
     parent.iteration=Number.isInteger(iteration)?iteration:1;
+    if(parent.iteration<1||parent.iteration>n.config.limit) throw Error('Select an available round.');
   }
   parents.push(parent);
   loadGraph(g,true);
   focusSelection();
 }
 function leaveChild(){
-  if(!locked&&dirty()&&!confirm('Discard edits to this fork?')) return;
+  if(!locked&&!confirm(dirty()?'Discard edits to this fork? The parent will keep its previous pin.':
+    'This fork is saved separately. Go back without updating the parent pin?')) return;
   restore(parents.pop());
   focusSelection();
 }
@@ -668,6 +675,7 @@ function inspectNode(n){
     ${links.map(({e,i})=>button('link'+i,e.from===n.id?'→ '+e.to+' · '+e.port:'← '+e.from+' · '+e.port,'item')).join('')}
     ${locked?'':'<div class="row wrap">'+button('connect','Connect…','raised edit')+button('remove','Delete node','danger edit')+'</div>'}`;
   $('out').disabled=!free;
+  if(k==='review') $('cfg-target').disabled=true;
   live('label',v=>{n.label=v;$('nodeTitle').textContent=v;});
   bind('id',v=>{if(n.id!==v){rename(graph,n.id,v);selection=v;}},true);
   bind('out',v=>{n.out=v;propagate(graph);},true);
@@ -730,14 +738,14 @@ function jsonModal(){
 }
 async function bootstrap(){
   const data=await api('bootstrap');
-  library=data.graphs;runs=data.runs;adapter=data.codex;
+  library=data.graphs;savedPins=data.savedPins||[];runs=data.runs;adapter=data.codex;
   if(data.warnings?.length) notify(data.warnings.join(' · '));
 }
 async function libraryModal(){
   await bootstrap();
   if(parents.length||snapshot) return;
   modal('Local graphs',button('blank','New graph','primary')+'<hr>'+library.map((g,i)=>
-    button('graph'+i,g.name+' · '+g.version,'item')).join(''));
+    button('graph'+i,g.name+' · '+g.version+(savedPins[i]?' · '+savedPins[i].slice(0,10):''),'item')).join(''));
   function open(g){
     if(dirty()&&!confirm('Discard unsaved changes?')) return;
     closeModal();loadGraph(g||empty(),false,!!g);
@@ -752,7 +760,11 @@ async function save(){
   $('save').disabled=true;
   try{
     const {digest}=await api('save',{graph});
-    if(epoch===scope){saved=value;notify('Saved locally · '+digest.slice(0,12));}
+    if(epoch===scope){
+      saved=value;
+      if(!parents.length&&!snapshot) document.body.dataset.savedDigest=digest;
+      notify('Saved locally · '+digest.slice(0,12));
+    }
   }finally{saving=false;renderChrome();}
 }
 async function validate(){
@@ -788,7 +800,7 @@ async function build(e){
   const intent=$('intent').value.trim();
   if(!intent||locked||$('send').disabled) return;
   const scope=epoch,rev=revision;
-  const mode=$('mode').value;
+  const mode=$('mode').value,generation=builderEpoch;
   if(mode==='codex'&&!confirm('Send this graph, its prompts, package names and your request to the signed-in personal Codex account? Only send material you can share.')) return;
   const last=messages[messages.length-1];
   const request=mode==='codex'&&last?.[0]==='Question'?last[2]+'\n'+last[1]+'\n'+intent:intent;
@@ -799,13 +811,13 @@ async function build(e){
   thread();
   try{
     const data=await api('build',{graph:proposal||graph,intent:request,mode});
-    if(scope!==epoch) return;
+    if(scope!==epoch||generation!==builderEpoch) return;
     if(rev!==revision){messages.push(['Studio','Graph changed. Request a fresh preview.']);return;}
     proposal=data.graph&&!same(graph,data.graph)?data.graph:null;
     if(data.summary) messages.push(['Studio',data.summary]);
     if(data.question) messages.push(['Question',data.question,request]);
   }catch(error){
-    if(scope===epoch){messages.push(['Error',error.message]);if(!$('intent').value) $('intent').value=intent;}
+    if(scope===epoch&&generation===builderEpoch){messages.push(['Error',error.message]);if(!$('intent').value) $('intent').value=intent;}
   }finally{
     $('send').disabled=false;
     thread();$('thread').scrollTop=$('thread').scrollHeight;
@@ -813,17 +825,46 @@ async function build(e){
 }
 // Preserve the exact submitted text until the server has checked duplicate keys.
 function attachInputs(inputs){
+  const buttons=[$('begin'),$('step')],blocked=new Set(),fields=[];
+  let submitting=false;
+  function update(){
+    buttons.forEach(b=>b.disabled=submitting||blocked.size>0);
+  }
   inputs.forEach((entry,i)=>{
-    $('file'+i).onchange=guard(async e=>{
-      const file=e.target.files[0],field=$('value'+i);
+    const picker=$('file'+i),field=$('value'+i);
+    fields.push(picker,field);
+    let generation=0;
+    field.oninput=()=>{
+      generation++;blocked.delete(i);picker.value='';update();
+      if(field.isConnected) $('error').hidden=true;
+    };
+    picker.onchange=guard(async()=>{
+      const file=picker.files[0];
       if(!file) return;
-      if(file.size>2000000) throw Error('Use up to 2 MB of UTF-8 text.');
-      const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
-      if(field.value && !confirm('Replace the current value with this file?')) return;
-      field.value=text;
-      field.focus();
+      const generationAtStart=++generation;
+      blocked.add(i);update();
+      const active=()=>field.isConnected&&$('modal').open&&generation===generationAtStart;
+      try{
+        if(file.size>2000000) throw Error('Use up to 2 MB of UTF-8 text.');
+        const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+        if(!active()) return;
+        if(!field.value||confirm('Replace the current value with this file?')) field.value=text;
+        blocked.delete(i);picker.value='';update();
+        $('error').hidden=true;
+        field.focus();
+      }catch(error){
+        if(!active()) return;
+        picker.value='';
+        throw Error('Cannot read '+entry.label+'. Choose a UTF-8 file up to 2 MB or edit the value to continue.');
+      }
     });
   });
+  return busy=>{
+    if(busy&&(blocked.size||submitting)) throw Error('Finish loading the inputs.');
+    submitting=busy;
+    fields.forEach(f=>f.disabled=busy);
+    update();
+  };
 }
 function explain(code){
   return ({
@@ -904,10 +945,11 @@ async function decisionReader(id,target,token,command,submit){
   changeTab('showArtifact');
   decision.bundles.forEach((b,i)=>click('bundle'+i,async()=>{
     if(!confirm('Save an unapproved local copy for private review? It may contain confidential material.')) return;
+    const control=$('bundle'+i);
     const data=await api('bundle',{id,node:target,token,bundle:b.node,confirmPrivate:true});
     if(data.sha256!==b.sha256) throw Error('Review copy changed.');
     await saveZip(data,'review-'+b.sha256.slice(0,12));
-    $('bundle'+i).textContent='Verified · download again';
+    if(control.isConnected) control.textContent='Verified · download again';
   }));
   if(command) click('confirmAction',()=>submit($('note').value));
   click('defer',closeModal);
@@ -925,7 +967,7 @@ async function startDialog(){
       '<p>Send inputs, prompts, revision requests and upstream decision scopes to personal Codex. Approval notes stay local. Review the active route before continuing. Adapter · '+esc(adapter)+'</p>'+button('preflight','Check Codex access')+'<p id="eligibility" role="status"></p>':'<p>None</p>')+
     '<div class="row">'+button('begin','Start run','primary')+button('step','Step once')+'</div>');
   const occurrence=crypto.randomUUID().replaceAll('-','');
-  attachInputs(inputs);
+  const markBusy=attachInputs(inputs),startButton=$('begin');
   if($('preflight')) click('preflight',async()=>{
     const status=$('eligibility'),button=$('preflight');
     button.disabled=true;status.textContent='Checking sign-in and allowance without sending a prompt…';
@@ -940,13 +982,12 @@ async function startDialog(){
     const grants=effects.filter((_,i)=>$('grant'+i).checked);
     if(grants.length!==effects.length) throw Error('Confirm each required grant before starting.');
     const rawInputs=Object.fromEntries(inputs.map((n,i)=>[n.id,$('value'+i).value]));
-    const buttons=[$('begin'),$('step')];
-    buttons.forEach(b=>b.disabled=true);
+    markBusy(true);
     let id;
     try{
       ({id}=await api('start',{graph,rawInputs,grants,step,occurrence}));
-    }finally{buttons.forEach(b=>b.disabled=false);}
-    if(scope!==epoch||!$('modal').open||!$('begin')){notify('Started run '+id);return;}
+    }finally{markBusy(false);}
+    if(scope!==epoch||!$('modal').open||$('begin')!==startButton){notify('Started run '+id);return;}
     closeModal();
     await openRun(id);
   }
@@ -993,19 +1034,20 @@ async function openRun(id){
   schedule();
 }
 let readFailures=0;
-function schedule(){
+function schedule(force=false){
   clearTimeout(polling);
-  if(run&&['ready','running'].includes(run.status)){
+  if(run&&(force||['ready','running'].includes(run.status))){
     const id=run.id;
     polling=setTimeout(async()=>{
-      if(run?.id!==id||acting) return;
+      if(run?.id!==id) return;
+      if(acting){schedule(force);return;}
       const expected=readSequence+1;
       try{await refreshRun();readFailures=0;}
       catch(err){
         if(run?.id!==id||expected!==readSequence) return;
         notify('Cannot read run. Retrying…');
         readFailures=Math.min(4,readFailures+1);
-        schedule();
+        schedule(true);
       }
     },850*2**readFailures);
   }
@@ -1063,7 +1105,9 @@ function actionDialog(command,atNode){
   if(confirmAction){
     modal(command[0].toUpperCase()+command.slice(1)+' '+(target||'run')+'?',
       (command==='retry'?'<p>Retrying can repeat previous effects. Check the evidence first.</p>':'')+
-      (state?(state.reviews?assessments(state.reviews):showData(state)):'')+field('note',command==='revise'?'Revision instructions':'Note (optional)','',3)+
+      (state?(state.reviews?assessments(state.reviews):showData(state)):'')+
+      field('note',command==='revise'?'Revision instructions':
+        command==='retry'&&state?.status==='uncertain'?'Acknowledgment of possible duplicate cost (required)':'Note (optional)','',3)+
       button('confirmAction','Confirm '+command,'primary'));
     click('confirmAction',()=>submit($('note').value));
     return;
@@ -1072,12 +1116,14 @@ function actionDialog(command,atNode){
   async function submit(note){
     if(acting||id!==run?.id) return;
     if(command==='revise'&&!note.trim()) throw Error('Describe the revision.');
+    if(command==='retry'&&state?.status==='uncertain'&&!note.trim()) throw Error('Explain how you checked for previous effects and accept the risk of a repeated call.');
+    const original=$('confirmAction');
     acting=true;
     clearTimeout(polling);
     readSequence++;
     try{
       const result=await api('action',{id,command,node:target,token,note});
-      if(confirmAction&&$('confirmAction')) closeModal();
+      if(confirmAction&&original&&$('confirmAction')===original) closeModal();
       if(id!==run?.id) return;
       if(result.id!==id) await openRun(result.id);
       else{
@@ -1085,7 +1131,7 @@ function actionDialog(command,atNode){
         if(!['ready','running'].includes(run?.status)) polling=setTimeout(guard(refreshRun),800);
       }
     }catch(error){
-      schedule();
+      if(run?.id===id) schedule(true);
       throw error;
     }finally{acting=false;}
   }
@@ -1204,7 +1250,9 @@ function runPanel(){
   for(const cmd of actions) click('cmd-'+cmd,()=>actionDialog(cmd,true));
   if($('nested')) click('nested',enterChild);
   if($('openHold')) click('openHold',()=>seekRun(heldInside(runNode)));
-  if($('whichRound')) $('whichRound').onchange=()=>enterChild(Number($('whichRound').value));
+  if($('whichRound')) $('whichRound').onchange=guard(e=>{
+    if(e.target.value) enterChild(Number(e.target.value));
+  });
   click('refresh',refreshRun);
   click('allRuns',()=>{exitRun();return showRuns();});
 }
@@ -1284,7 +1332,7 @@ function init(){
   };
   for(const [id,fn] of Object.entries(handlers)) click(id,fn);
   $('mode').onchange=()=>{
-    epoch++;
+    builderEpoch++;
     $('intent').placeholder=$('mode').value==='local'?'Try “Add a human gate”':'Describe a workflow or change…';
     messages=[];proposal=null;thread();$('thread').hidden=true;
   };
