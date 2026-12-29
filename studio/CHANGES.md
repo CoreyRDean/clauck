@@ -1,5 +1,16 @@
 # Studio changes
 
+## 0.1.7 · Mac preview · build 8
+
+- Change your included-use reserve in **Settings** while an earlier Codex turn is on hold. Saving this preference keeps the earlier result unknown and leaves credits off. The composer shows **Review hold** in place of Send.
+- Compare the current account and balance with a saved reference separately. See which phase failed on new attempts. A comparison never verifies an earlier result.
+- A due model schedule that encounters a pending turn pauses. Resume it separately to accept future triggers. Local schedules continue.
+- Choose **Try safely** or **Try this step safely** to rehearse local steps without running a model, creating a run or granting access.
+- Find prefill values by name. See errors next to the question that needs a change. Selecting an answer keeps the row height steady.
+- Spot a missing search term on the affected graph in the library. Make a repair copy without changing the saved graph.
+- See what a new Cycle version changes for connected steps. Review local package updates without moving a pin.
+- The running Mac app draws its Dock icon in your selected accent.
+
 ## 0.1.6 · Mac preview · build 7
 
 - Use the dark orange theme or choose another appearance. Press Command-K to find commands and open **Try an Agent layout** for a local practice decision.

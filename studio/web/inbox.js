@@ -494,10 +494,10 @@ const Inbox = (() => {
     if(value===null) return '<small>No answer</small>';
     if(field.kind==='toggle') return value?'Yes':'No';
     if(field.kind==='choice'||field.kind==='multiple'){
-      return [value].flat().map(v=>{
+      return '<div class="answerLabels">'+[value].flat().map(v=>{
         const option=field.options.find(o=>o.value===v);
         return `<bdi class="questionText">${esc(option.label)}</bdi>`;
-      }).join(', ');
+      }).join(', ')+'</div>';
     }
     if(typeof value==='object') return showData(value);
     return `<span class="detail">${esc(String(value))}</span>`;

@@ -59,6 +59,7 @@ const context=vm.createContext({
 const timers=new Set();
 context.setTimeout=fn=>{timers.add(fn);return fn;};
 context.clearTimeout=fn=>timers.delete(fn);
+vm.runInContext(source.slice(source.indexOf('const exactAttributes='),source.indexOf('const exactFields=')),context);
 vm.runInContext(read('sources')+'\n'+source.slice(start,end),context);
 const inputs=[{id:'note',label:'Note',out:'text'},{id:'collection',label:'Collection',out:'object'}];
 for(const id of ['begin','step','error','modal']) control(id);

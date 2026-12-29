@@ -46,6 +46,7 @@ root.innerHTML='<dialog id="modal"><h2 id="heading"></h2><div id="content"></div
 const effects=[], data={graphs:[],graphSources:[],savedPins:[]};
 const env=vm.createContext({document,window:{addEventListener(){}},location:{},sessionStorage:{getItem(){}},
   Contracts:{route(){}},Steps:{documentNames(){}},RunInspector:{receive(){}},ArchiveReader:{open(){}},
+  CycleEditor:{active:()=>false,reset(){},refresh(){},remember(){}},
   data,effects,confirm:()=>false});
 const run=code=>vm.runInContext(code,env);
 run(read('library.js',process.argv[2]));
@@ -54,6 +55,7 @@ run(`
   saved=JSON.stringify(graph);
   api=async op=>{if(op!=='bootstrap')throw Error('Unexpected API '+op);return data;};
   updateComposer=()=>{};
+  const realLoad=loadGraph;
   loadGraph=g=>effects.push(['open',g]);
   addChild=(g,kind)=>effects.push([kind,g]);
   notify=message=>{throw Error(message);};
@@ -240,5 +242,105 @@ function add(g,pin,origin='saved'){
   await delayed;
   assert.ok(get('editing'),'A late response must preserve a newer dialog');
   assert.deepEqual(effects,[]);
+  // The legacy snapshot can be viewed, but saving it requires a real phrase.
+  const legacy=fixture('Old filter');
+  legacy.nodes.push({...legacy.nodes[0],id:'check',kind:'check',config:{op:'contains',arg:'\u001c\u0085'}});
+  legacy.edges.push({from:'item',to:'check',port:'text'});
+  const original=JSON.stringify(legacy),pin='d4'.repeat(32);
+  add(legacy,pin);
+  const secondBroken=JSON.parse(original);
+  secondBroken.name='Second filter';
+  Object.assign(secondBroken.nodes[1],{kind:'script',out:'boolean',label:'<Find>'});
+  add(secondBroken,'d5'.repeat(32));
+  const valid=fixture('Second filter','2.0.0');
+  add(valid,'d6'.repeat(32));
+  await run('libraryModal()');
+  search('Second filter');
+  assert.doesNotMatch(panel(),/Fill in Text to find/);
+  assert.doesNotMatch(get('graphStatus').textContent,/Needs search text/);
+  assert.match(panel(),/v1.0.0 · Needs search text/);
+  const versions=get('versionPick');
+  versions.value=versions.children[1].value;
+  versions.onchange({target:versions});
+  assert.match(panel(),/Fill in Text to find for “&lt;Find&gt;”/);
+  assert.match(get('graphStatus').textContent,/Second filter.*Needs search text/);
+  assert.equal(get('openSelected').disabled,false);
+  await get('openSelected').click();
+  assert.equal(effects.pop()[1],secondBroken);
+  assert.equal(get('modal').open,false);
+  await run("chooseChild('cycle')");
+  search(pin);
+  assert.equal(get('openSelected').disabled,true);
+  search('d6'.repeat(32));
+  assert.equal(get('openSelected').disabled,false);
+  assert.doesNotMatch(panel(),/Fill in Text to find/);
+  await run('libraryModal()');
+  search(pin);
+  assert.match(panel(),/Make a Copy to fix it/);
+  await get('copyListed').click();
+  assert.match(get('content').html,/Open unsaved copy/);
+  get('copyName').value='OLD FILTER';get('copyName').oninput();
+  assert.equal(get('makeCopy').disabled,true);
+  get('copyName').value='New filter';get('copyName').oninput();
+  for(const flag of ['snapshot','locked','saving','repair','inspectorDraft','preparingBuilder']){
+    run(flag+'=true');
+    await get('makeCopy').click();
+    run(flag+'=null');
+    assert.ok(get('modal').open,flag);
+    assert.deepEqual(effects,[]);
+  }
+  run('revision++');
+  await get('makeCopy').click();
+  assert.deepEqual(effects,[],'A stale copy dialog must leave the editor alone');
+  assert.match(get('nameNotice').textContent,/graph changed/);
+  await get('cancelCopy').click();
+  search(pin);
+  await get('copyListed').click();
+  for(const id of ['mode','thread','save','cfg-arg']){
+    const el=new Element('input');el.id=id;el.parentNode=root;root.children.push(el);
+  }
+  run(`
+    loadGraph=realLoad;
+    queueDraftCheck=fit=render=()=>{};
+    renderChrome=()=>{$("save").disabled=saving;};
+    notify=message=>effects.push(message);
+    api=async(op,payload)=>{
+      effects.push(op);
+      if(op==='copy-graph'){
+        if(payload.originalName!=='Old filter')throw Error('Missing original name');
+        if(payload.name===payload.originalName) throw Error('Name conflict');
+        if(!payload.graph.nodes[1].config.arg.includes('real'))throw Error('Needs a phrase');
+      }
+      return {digest:'f'.repeat(64)};
+    };
+  `);
+  await get('makeCopy').click();
+  assert.equal(effects.length,1);
+  assert.match(effects.pop(),/Unsaved copy/);
+  assert.equal(run('graph.name'),'Old filter copy');
+  assert.equal(run('dirty()&&!locked&&selection==="check"&&!past.length&&!future.length'),true);
+  assert.equal(document.activeElement,get('cfg-arg'));
+  assert.equal(document.body.dataset.savedDigest,'');
+  await assert.rejects(run('save()'),/Needs a phrase/);
+  assert.equal(run('dirty()'),true);
+  run("graph.nodes[1].config.arg='real';graph.name='Old filter'");
+  await assert.rejects(run('save()'),/Name conflict/);
+  assert.equal(document.body.dataset.savedDigest,'');
+  await run("graph.name='New filter';save()");
+  assert.equal(run('dirty()'),false);
+  assert.equal(document.body.dataset.savedDigest,'f'.repeat(64));
+  await run('save()');
+  assert.deepEqual(effects.filter(x=>['copy-graph','save'].includes(x)),['copy-graph','copy-graph','copy-graph','save']);
+  assert.equal(JSON.stringify(legacy),original);
+  run("graph.nodes[1].kind='script';graph.nodes[1].config.arg='';GraphLibrary.duplicate()");
+  assert.match(get('content').html,/Open unsaved copy/);
+  await get('cancelCopy').click();
+  run("graph.nodes[1].config.arg='\\ufeff';GraphLibrary.duplicate()");
+  assert.match(get('content').html,/Save &amp; open copy/);
+  effects.length=0;
+  run("api=async op=>{effects.push(op);throw Error('Disk full');}");
+  await get('makeCopy').click();
+  assert.deepEqual(effects,['copy-graph','Disk full']);
+  assert.ok(get('modal').open,'An ordinary write error cannot become a repair copy');
   console.log('Library picker passed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

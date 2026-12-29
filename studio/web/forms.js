@@ -264,6 +264,8 @@ ${esc(value)}</textarea>`:
   function design(n){
     const scope=epoch, rev=revision;
     const ports=graph.edges.filter(e=>e.to===n.id);
+    const inventory=typeof PrefillInventory==='undefined'?null:PrefillInventory.list(graph,ports);
+    const issues=typeof FormIssues==='undefined'?null:FormIssues;
     const draft=copy(n.config.form||{version:1,mode:'manual',instructions:'',fields:[]});
     const items=draft.fields;
     if(!items.length) items.push(blank('choice','choice'));
@@ -327,6 +329,7 @@ ${esc(value)}</textarea>`:
     }
     function checkSample(){
       clearCheck();
+      if(focusIssue()) return;
       const output=[];
       let first=null;
       for(const [i,f] of items.entries()){
@@ -408,9 +411,35 @@ ${esc(value)}</textarea>`:
         clearCheck();
       };
     }
+    function focusIssue(){
+      const problem=!isAdaptive()&&issues?.first(items,ports);
+      if(!problem) return false;
+      editField(problem.index,problem.control);
+      return true;
+    }
+    function explainField(){
+      const issue=!isAdaptive()&&issues?.at(items,index,ports);
+      $('fieldIssue').hidden=!issue;
+      $('fieldIssueText').textContent=issue?.message||'';
+      const use=$('useFieldName');
+      use.hidden=!issue?.suggestion;
+      use.textContent=issue?.suggestion?'Use '+issue.suggestion:'';
+      const controls=['fieldId','fieldSource',...items[index].options.map((_,i)=>'optionSource'+i)];
+      for(const id of controls){
+        const invalid=id===issue?.control;
+        $(id).setAttribute('aria-invalid',String(invalid));
+        if(invalid){
+          const box=$(id).closest?.('.prefillPicker');
+          if(box) box.before($('fieldIssue'));
+          else $('authorError').after?.($('fieldIssue'));
+        }
+        $(id).setAttribute('aria-describedby',id===issue?.control?'fieldIssueText':id==='fieldId'?'authorError':'');
+      }
+    }
     const onText=(id,obj,key)=>{
       $(id).oninput=()=>{
         obj[key]=$(id).value;
+        if(['label','id','source'].includes(key)) explainField();
         if(id==='fieldLabel') $('pickField').options[index].textContent=(index+1)+'. '+obj[key];
         preview();
       };
@@ -432,6 +461,10 @@ ${esc(value)}</textarea>`:
         ${field('fieldLabel','Question',f.label)}
         <div class="pair">${pick('fieldKind','Answer type',kinds,f.kind)}${field('fieldId','Output name',f.id)}</div>
         <p class="bad sampleError" id="authorError" role="alert" hidden></p>
+        <div id="fieldIssue" hidden>
+          <span id="fieldIssueText" role="status"></span>
+          <button type="button" class="raised" id="useFieldName" hidden></button>
+        </div>
         <label><input type="checkbox" id="fieldRequired" ${f.required?'checked':''}>Required</label>
         ${field('fieldHelp','Help text · optional',f.help,2)}
         ${field('fieldSource','Initial value from input · optional',f.source)}
@@ -445,9 +478,21 @@ ${esc(value)}</textarea>`:
           ${field('optionDetail'+i,'Description',o.detail,2)}${field('optionSource'+i,'Show original from input',o.source)}
           ${button('removeOption'+i,'Remove option','quiet')}</section>`).join('')}${button('addOption','+ Option')}`:''}
         <hr>${button('deleteField','Remove field','danger')}`;
-      const hint=el=>{el.setAttribute('list','portNames');el.placeholder=ports.length?'/'+ports[0].port:'/input';};
-      hint($('fieldSource'));
-      $('fieldId').setAttribute('aria-describedby','authorError');
+      function hint(el,label,kind=''){
+        el.placeholder=ports.length?'/'+ports[0].port:'/input';
+        if(inventory&&typeof PrefillPicker!=='undefined') PrefillPicker.mount(el,inventory,{label,kind});
+        else el.setAttribute('list','portNames');
+      }
+      const use=$('useFieldName');
+      click('useFieldName',()=>{
+        if(!use.isConnected||$('useFieldName')!==use||items[index]!==f||isAdaptive()) return;
+        const suggestion=issues?.at(items,index,ports)?.suggestion;
+        if(!suggestion||use.textContent!=='Use '+suggestion) return;
+        const input=$('fieldId');
+        input.value=suggestion;
+        input.oninput();
+        input.focus();
+      });
       click('tryField',()=>tryField(index));
       $('pickField').onchange=e=>{index=Number(e.target.value);refresh('pickField');};
       $('up').setAttribute('aria-label','Move question up');
@@ -487,7 +532,7 @@ ${esc(value)}</textarea>`:
         f.options.forEach((o,i)=>{
           for(const k of ['Label','Value','Detail','Source']) onText('option'+k+i,o,k.toLowerCase());
           $('optionValue'+i).setAttribute('aria-describedby','choiceHelp');
-          hint($('optionSource'+i));
+          hint($('optionSource'+i),'Original for option '+(i+1));
           $('removeOption'+i).disabled=f.options.length<=2;
           click('removeOption'+i,()=>{
             const sample=samples.get(f);
@@ -498,8 +543,18 @@ ${esc(value)}</textarea>`:
           });
         });
       }
+      hint($('fieldSource'),'Initial value (optional)',kindLabel(f.kind));
+      explainField();
       if(!keepPreview) preview();
-      if(focus) $(focus).focus();
+      if(focus){
+        const input=$(focus);
+        const manual=input.closest?.('.prefillManual');
+        if(manual){
+          manual.closest('.prefillPicker').open=true;
+          manual.open=true;
+        }
+        input.focus();
+      }
     }
     $('gatePrompt').oninput=preview;
     $('guidanceText').oninput=e=>draft.instructions=e.target.value;
@@ -508,6 +563,7 @@ ${esc(value)}</textarea>`:
     click('saveForm',async()=>{
       const prompt=$('gatePrompt').value;
       if(!prompt.trim()) throw Error('Enter text in the Instructions field.');
+      if(focusIssue()) return;
       if(isAdaptive()&&(n.config.form?.fields.length||!same(original.fields,items))&&
          !confirm('Agent questions replace your authored fields. Apply this change?')) return;
       const payload={...draft,fields:isAdaptive()?[]:items,instructions:draft.mode==='manual'?'':draft.instructions};

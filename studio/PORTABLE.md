@@ -18,6 +18,25 @@ Use zero arguments for the sample. The shell wrapper rejects empty filenames and
 
 For a nested object and a list, try [Count seedlings from a tray record](../examples/portable/trays/README.md). Follow the examples to change the list and correct a type error.
 
+## Rehearse one step or the whole Cycle
+
+Try the headline and its prerequisites without starting a run.
+
+```sh
+python3 -B studio/cli.py rehearse --graph examples/portable/title.json --input examples/portable/inputs.json --target headline --summary
+```
+
+Omit `--target headline` to try all steps. Supply a top-level step ID for a partial rehearsal.
+With `--graph`, the input file contains typed values keyed by input ID. Use `{}` for no inputs.
+Without `--graph`, pass the entire request in one file with `rehearse --input request.json`.
+Use `--input -` to read from standard input. The MCP tool `studio_rehearse` takes the same full request.
+
+- Supply `graph` and exactly one of `inputs` (typed values) or `rawInputs` (strings from input fields).
+- Optionally include `target` and either `samples` (typed example agent outputs) or `rawSamples` (JSON text for each output). Key each sample by agent step ID.
+- A rehearsal never contacts a provider, answers a decision or saves a journal, even with `--home`.
+- Exit 0 means a report is available. Check `status` for blocked, skipped, failed or simulated work. Check `simulated` before trusting a result. A sample cannot verify model behavior.
+- The summary lists step IDs and statuses. Full CLI and MCP reports can include private intermediate values, even when you target a single step. A large output can have `outputOmitted` set.
+
 ## Use your own Cycle
 
 Save the complete Studio graph as JSON, including its pinned packages.

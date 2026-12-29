@@ -66,7 +66,8 @@ const exactText=Object.entries(exactAttributes).map(([key,value])=>' '+key+'="'+
 const exactFields=new Set([
   'id','port','version','copyVersion','cfg-fields','cfg-until','source','schemaJSON','stepRaw',
   'fieldId','fieldSource','sc-id','sc-path','sc-glob','sc-process','sc-zone','sc-cron',
-  'catNamespace','catRepo','catLogin','catPackage','catReceiptId'
+  'cfg-limit','cfg-expiresAfter','callLimit','extraAttempts','sc-quiet','sc-limit',
+  'catNamespace','catRepo','catRepoId','catLogin','catUserId','catPackage','catReceiptId'
 ]);
 const exactField=id=>exactFields.has(id)||/^(key|optionSource|optionValue)\d+$/.test(id);
 const field = (id,label,value,choices,exact=exactField(id)) => `<label>${esc(label)}${Array.isArray(choices)
@@ -272,7 +273,7 @@ function notify(message){
 }
 let pendingWrites=0;
 async function api(op,body){
-  const write=body!==undefined&&!['inbox','read','updates','update-readiness','status','validate','build-check'].includes(op);
+  const write=body!==undefined&&!['inbox','read','updates','update-readiness','status','validate','rehearse','build-check'].includes(op);
   if(write) pendingWrites++;
   try{return await requestStudio(op,body);}
   finally{if(write) pendingWrites--;}
@@ -421,6 +422,7 @@ function renderChrome(){
   $('save').disabled=locked||saving||!!repair;
   $('saveAs').disabled=locked||saving||!!parents.length||!!repair;
   $('start').disabled=locked||!!parents.length||!!repair;
+  if($('trySafely')) $('trySafely').disabled=!globalThis.Rehearsal?.available();
   $('library').disabled=!!parents.length||!!snapshot;
   $('compose').hidden=locked;
   $('canvasTab').classList.toggle('active',!outline);
@@ -945,6 +947,7 @@ function inspectNode(n){
   const options={prompt:5,fields:3,criteria:4};
   const free=k==='input'||(k==='script'&&['field','program'].includes(c.op));
   $('panel').innerHTML=`<div class="row ${esc(k)}">${tile(k)}<div class="cut"><div class="kicker">${esc(Steps.label(n))}</div><h2 class="cut" id="nodeTitle">${esc(n.label)}</h2></div></div>
+    ${globalThis.Rehearsal?.available()?button('tryStep','Try this step safely','raised tryStepButton'):''}
     ${CycleEditor.summary(n)}
     ${field('label','Label',n.label)}${field('id','Node ID',n.id)}
     ${field('out','Output type',n.out,types)}
@@ -963,6 +966,7 @@ function inspectNode(n){
     ${links.map(({e,i})=>button('link'+i,(e.from===n.id?'→ '+e.to:'← '+e.from)+(e.outlet?' · '+e.outlet+' → ':' · ')+CycleEditor.inputLabel(e),CycleEditor.issuesFor(e)?'item bad':'item')).join('')}
     ${locked?'':button('extractCycle','Package branch…','item edit extractLink')}
     ${locked?'':'<div class="row wrap">'+button('connect','Connect…','raised edit')+button('remove','Delete node','danger edit')+'</div>'}`;
+  if($('tryStep')) click('tryStep',()=>Rehearsal.open(n.id));
   CycleEditor.mount(n);
   Steps.mount(n);
   $('out').disabled=!free;
@@ -1128,6 +1132,8 @@ function pickFile(fn,valid=()=>true){
 // Each open graph owns its undo history. Its JSON scratch follows that history
 // through child graphs and snapshots, independently of graph saves and undo.
 const jsonDrafts=new WeakMap();
+// A repair copy has no snapshot yet. Bind its first save to this editor's history.
+const pendingCopyNames=new WeakMap();
 function hasJsonDraft(){
   const root=snapshot||{past,parents};
   return [root,...root.parents].some(item=>jsonDrafts.has(item.past));
@@ -1252,7 +1258,7 @@ async function bootstrap(){
   tutorialGraph=data.graphs.find((g,i)=>data.graphSources?.[i]?.origin==='example'&&g.name==='Clean text');
   Steps.documentNames(data.documentNames);
   GraphLibrary.receive(data.graphSources);
-  providerChoice=data.provider||{};
+  providerChoice={...data.provider,hold:data.providerHold};
   if(!providerDefault) providerDefault=providerChoice.configured?'codex':'local';
   library=data.graphs;savedPins=data.savedPins||[];RunInspector.receive(data);adapter=providerChoice.label||data.codex;
   updateComposer();
@@ -1273,7 +1279,11 @@ async function save(){
   $('save').disabled=true;
   try{
     const prior=edition, parent=parents.at(-1);
-    const {digest}=prior?await api('version-save',{graph,previous:prior}):await api('save',{graph});
+    const history=past,originalName=pendingCopyNames.get(history);
+    const {digest}=prior?await api('version-save',{graph,previous:prior}):
+      originalName!==undefined?await api('copy-graph',{graph,name:graph.name,version:graph.version,originalName}):
+      await api('save',{graph});
+    pendingCopyNames.delete(history);
     if(epoch===scope){
       saved=value;
       if(prior){
@@ -1412,11 +1422,16 @@ function updateComposer(recheck=true){
   const use=$('mode').value==='codex',btn=$('send');
   if(!use&&(builderUpdate||pendingQuestion())) endContinuation();
   if(recheck) queueDraftCheck();
-  $('providerLine').hidden=$('reviewSend').hidden=!use;
+  const held=use&&['prior_attempt','trial_stopped','trial_storage'].includes(providerChoice.hold);
+  $('providerLine').hidden=!use;
+  btn.hidden=held;
+  $('reviewSend').hidden=!use||held;
+  $('providerSettings').textContent=held?'Review hold':'Settings';
   $('intent').placeholder=use?'Describe a workflow or change…':'Try “Add a human gate”';
   btn.title=use?'Send one turn to Codex':'Propose a local revision';
   btn.setAttribute('aria-label',btn.title);
-  $('sendScope').textContent=providerChoice.reason?explain(providerChoice.reason):
+  $('sendScope').textContent=held?'Codex on hold · '+(providerChoice.credits?'Credits allowed':(providerChoice.reserve||0)+'% reserve · Credits off'):
+    providerChoice.reason?explain(providerChoice.reason):
     providerChoice.credits?'Codex credits allowed after included usage':
     providerChoice.reserve?'Included usage · Keep '+providerChoice.reserve+'% available':'Included usage';
   if(typeof EmptyCanvas!=='undefined') EmptyCanvas.render();
@@ -1464,7 +1479,7 @@ function providerSettings(){
       <span class="grow"></span>${p.configured?button('testCodex','Check access'):''}
       ${changeable?button('chooseCodex','Save settings','primary'):''}
     </div></div>`);
-  window.ProviderHold.mount($('providerReview'));
+  let review=null;
   const status=$('providerStatus'),field=$('reserveValue'),slider=$('reserveRange'),credit=$('creditChoice');
   const saveButton=$('chooseCodex'),form=$('usagePolicy');
   function update(){
@@ -1474,8 +1489,18 @@ function providerSettings(){
     $('usageNote').textContent=credit.checked?
       'This choice applies to the builder and new runs. Earlier runs keep their original permissions.':
       'Studio checks before each turn. A turn already in progress or shared usage can still cross the limit and use credits.';
+    const held=review?.status==='pending';
+    const stale=held&&p.remembered&&review.revision!==undefined&&review.revision!==p.revision;
+    const local=held&&!stale&&review.canSetReserve===true&&p.remembered&&!p.credits;
+    const locked=!review||review.status!=='clear';
+    credit.disabled=locked;
+    if($('forgetChoice')) $('forgetChoice').disabled=locked;
+    if($('testCodex')) $('testCodex').disabled=locked;
+    if(stale) $('usageNote').textContent='These settings changed in another window. Reopen Studio to load them.';
+    else if(local) $('usageNote').textContent='Save a reserve for future turns, including scheduled and resumed runs. Sending stays on hold. Credit use stays off. Shared usage can still change while a turn runs.';
+    else if(locked) $('usageNote').textContent=review?'Review the previous turn before changing provider or credit settings.':'Reading the local turn record…';
     if(saveButton){
-      saveButton.disabled=!credit.checked&&!field.validity.valid;
+      saveButton.disabled=(!credit.checked&&!field.validity.valid)||(locked&&!local);
       saveButton.textContent=credit.checked&&!p.credits?'Allow credit use':p.remembered?'Save settings':'Use Codex';
     }
   }
@@ -1485,18 +1510,39 @@ function providerSettings(){
     update();
   };
   update();
+  function syncHold(){
+    p.hold=review?.status==='pending'?'prior_attempt':review?.status==='stopped'?'trial_stopped':review?.reason;
+    if(typeof updateComposer==='function') updateComposer(false);
+    update();
+  }
+  const reviewed=()=>{review={status:'clear'};syncHold();};
+  window.ProviderHold.mount($('providerReview'),reviewed).then(state=>{
+    if(!status.isConnected) return;
+    review=state;
+    syncHold();
+  });
   function connect(id,choice){
     if(!$(id)) return;
     click(id,async()=>{
       const sender=$(id);
       if(sender.disabled||form.getAttribute('aria-busy')==='true') return;
       const credits=credit.checked,reserve=credits?0:field.valueAsNumber;
+      const local=choice==='codex'&&review?.canSetReserve===true&&!credits&&p.remembered&&!p.credits;
       const controls=[...$('providerState').querySelectorAll('button')];
       controls.forEach(b=>b.disabled=true);
       form.setAttribute('aria-busy','true');form.disabled=true;
-      status.textContent=choice==='forget'?'Removing choice…':'Checking your account without sending a prompt…';
+      status.textContent=local?'Saving your reserve on this Mac…':choice==='forget'?'Removing choice…':'Checking your account without sending a prompt…';
       try{
-        if(choice){
+        if(local){
+          const picked=await api('provider-reserve',{ticket:review.ticket,revision:p.revision,reserve});
+          providerChoice={...picked,hold:'prior_attempt'};
+          adapter=picked.label;
+          updateComposer();
+          if(!sender.isConnected||!$('modal').open) return;
+          closeModal();
+          notify('Saved '+reserve+'% reserve for future turns. Credits are off. The earlier turn stays on hold.');
+          $('intent').focus();
+        }else if(choice){
           await chooseProvider(choice,{credits,reserve});
           $('mode').value=providerDefault;updateComposer();
           if(!sender.isConnected||!$('modal').open) return;
@@ -1716,6 +1762,7 @@ async function build(e,review=false,retry=null){
   if(preparingBuilder) return;
   const intent=$('intent').value;
   if(!intent.trim()||locked||$('send').disabled) return;
+  if($('mode').value==='codex'&&$('send').hidden) return providerSettings();
   const scope=epoch,rev=revision;
   const mode=$('mode').value,generation=builderEpoch,typed=textRevision;
   const payload=builderRequest(intent,mode,retry),request=payload.intent;
@@ -1751,6 +1798,10 @@ async function build(e,review=false,retry=null){
       if(scope===epoch&&generation===builderEpoch){
         const restore=typed===textRevision&&!$('intent').value;
         if(restore) $('intent').value=intent;
+        if(mode==='codex'&&['prior_attempt','trial_stopped','trial_storage'].includes(error.code)){
+          providerChoice.hold=error.code;
+          updateComposer(false);
+        }
         if(restore&&rev===revision){
           builderUpdate=payload.update||null;
           const issue={revision:rev,typed,text:intent,request,category:error.repair,update:builderUpdate,question};
@@ -1814,7 +1865,7 @@ async function build(e,review=false,retry=null){
 // Preserve the exact submitted text until the server has checked duplicate keys.
 function inputFields(inputs,collections,value){
   return inputs.map((n,i)=>Sources.controls(n,i,collections)+
-    '<div id="fileInput'+i+'">'+field('value'+i,n.label+' · '+n.out+
+    '<div id="fileInput'+i+'">'+field('value'+i,n.label+' · '+({boolean:'Yes or no',number:'Number'}[n.out]||n.out)+
       (n.out==='text'?(n.config?.required===true?' · Required':' · Optional'):''),value(n),n.out==='text'?3:2,n.out!=='text')+
     (n.out==='text'&&n.config?.required===true?'<p id="requiredError'+i+'" class="bad" hidden></p>':'')+
     '<label class="loadFile">Load from a local file<input id="file'+i+'" type="file" accept=".txt,.md,.json"></label>'+
@@ -1829,7 +1880,8 @@ function attachInputs(inputs,refresh){
   const bindings=inputs.map((entry,i)=>{
     const field=$('value'+i);
     const editor=['array','object'].includes(entry.out)?
-      ValueEditor.mount(field,{type:entry.out,label:entry.label}):null;
+      ValueEditor.mount(field,{type:entry.out,label:entry.label}):
+      ['number','boolean'].includes(entry.out)?globalThis.ValueEditor?.mountScalar?.(field,{type:entry.out,label:entry.label}):null;
     const file=bindLocalFile(entry,i,fields,blocked,update,editor);
     const source=$('capture'+i)?Sources.bind(i,fields,update,file):null;
     const warning=entry.out==='text'&&entry.config?.required===true?$('requiredError'+i):null;
@@ -1842,6 +1894,7 @@ function attachInputs(inputs,refresh){
     const focus=()=>{
       if(source?.active()) return source.focus();
       if(!field.hidden) return field.focus();
+      if(editor?.focus) return editor.focus();
       $('fileInput'+i).querySelector('[aria-invalid=true],.ve-toolbar button:not(:disabled)')?.focus();
     };
     function problem(){
@@ -1855,6 +1908,7 @@ function attachInputs(inputs,refresh){
       try{ parsed=JSON.parse(text); }
       catch{ return 'Enter valid JSON for this '+entry.out+'.'; }
       const kind=Array.isArray(parsed)?'array':parsed===null?'null':typeof parsed;
+      if(kind==='number'&&!Number.isFinite(parsed)) return 'Enter a finite number.';
       if(kind!==entry.out) return 'Expected '+entry.out+' but found '+kind+'.';
       return '';
     }
@@ -1950,7 +2004,8 @@ function bindLocalFile(entry,i,fields,blocked,update,editor){
       if(active()) status('Cannot read '+entry.label+'. Choose a UTF-8 file up to 2 MB or edit the value to continue.');
       return;
     }
-    if((field.value||editor?.problem())&&!confirm('Replace the current value with this file?')){
+    const pending=['object','array'].includes(entry.out)&&editor?.problem();
+    if((field.value||pending)&&!confirm('Replace the current value with this file?')){
       if(active()) cancel();
       return;
     }
@@ -2339,16 +2394,22 @@ function seekRun(path){
 }
 async function openRun(id,mayOpen=()=>true){
   const seq=++readSequence;
-  const data=await api('read',{id,display:true});
-  if(seq!==readSequence||!mayOpen(data)) return;
-  if(!snapshot) snapshot={...context(),parents};
-  run=data;
-  readFailures=0;
-  RunInspector.start();
-  runNode=RunInspector.focus(data);
-  if(runNode) RunInspector.move(runNode);
-  else{parents=[];loadGraph(run.graph,true);}
-  schedule();
+  // An old run's timer must not invalidate this navigation.
+  clearTimeout(polling);polling=null;
+  try{
+    const data=await api('read',{id,display:true});
+    if(seq!==readSequence||!mayOpen(data)) return;
+    if(!snapshot) snapshot={...context(),parents};
+    run=data;
+    readFailures=0;
+    RunInspector.start();
+    runNode=RunInspector.focus(data);
+    if(runNode) RunInspector.move(runNode);
+    else{parents=[];loadGraph(run.graph,true);}
+  }finally{
+    // A refused or failed open leaves the previous run visible.
+    if(seq===readSequence) schedule();
+  }
 }
 let readFailures=0;
 function schedule(force=false){
@@ -2361,7 +2422,7 @@ function schedule(force=false){
       polling=null;
       if(acting){schedule(force);return;}
       const expected=readSequence+1;
-      try{await refreshRun();readFailures=0;}
+      try{await refreshRun();if(expected===readSequence) readFailures=0;}
       catch(err){
         if(run?.id!==id||expected!==readSequence) return;
         if($('liveAlert')) $('liveAlert').textContent='Last known state · reconnecting…';
@@ -2375,7 +2436,13 @@ function schedule(force=false){
 async function refreshRun(){
   if(!run) return;
   const seq=++readSequence;
-  const data=await api('read',{id:run.id,display:true,since:run.frame});
+  let data;
+  try{data=await api('read',{id:run.id,display:true,since:run.frame});}
+  catch(error){
+    // A manual refresh may have superseded the only pending poll.
+    if(seq===readSequence) schedule();
+    throw error;
+  }
   if(seq!==readSequence) return;
   if($('liveAlert')) $('liveAlert').textContent='';
   if(!data.unchanged&&!same(run,data)){
@@ -2444,6 +2511,9 @@ function commandButton(cmd){
 function actionDialog(command,atNode){
   const id=run.id,target=atNode?runNode:'',state=run.states[target];
   const token=command==='extend'?run.callHold.token:state?.token||'';
+  const needsNote=command==='retry'&&(state?.status==='uncertain'||
+    (state?.status==='failed'&&['trial_stopped','prior_attempt'].includes(state.error)&&
+      run.events.some(e=>e.node===target&&e.status==='uncertain')));
   const expected=['step','resume','retry','continue'].includes(command)?run.events.at(-1).seq:undefined;
   const confirmAction=['cancel','approve','revise','reject','retry','extend'].includes(command);
   if(command==='extend'){
@@ -2469,7 +2539,7 @@ function actionDialog(command,atNode){
       (command==='retry'?'<p>Retrying can repeat previous effects. Check the evidence first.</p>':'')+
       (state?(state.reviews?assessments(state.reviews):showData(state)):'')+
       field('note',command==='revise'?'Revision instructions':
-        command==='retry'&&state?.status==='uncertain'?'Acknowledgment of possible duplicate cost (required)':'Note (optional)','',3)+
+        needsNote?'Acknowledgment of possible duplicate cost (required)':'Note (optional)','',3)+
       button('confirmAction','Confirm '+command,'primary'));
     click('confirmAction',()=>submit($('note').value));
     return;
@@ -2478,7 +2548,7 @@ function actionDialog(command,atNode){
   async function submit(note,add){
     if(acting||id!==run?.id) return;
     if(command==='revise'&&!note.trim()) throw Error('Describe the revision.');
-    if(command==='retry'&&state?.status==='uncertain'&&!note.trim()) throw Error('Explain how you checked for previous effects and accept the risk of a repeated call.');
+    if(needsNote&&!note.trim()) throw Error('Explain how you checked for previous effects and accept the risk of a repeated call.');
     const original=$('confirmAction');
     acting=true;
     clearTimeout(polling);
@@ -2492,7 +2562,7 @@ function actionDialog(command,atNode){
         if(['step','resume','continue'].includes(command)) RunInspector.start();
         await refreshRun();
         if(['retry','resume','continue','revise','extend'].includes(command)) Inbox.follow(id);
-        if(!['ready','running'].includes(run?.status)) polling=setTimeout(guard(refreshRun),800);
+        if(!['ready','running'].includes(run?.status)) schedule(true);
       }
     }catch(error){
       if(run?.id===id) schedule(true);
@@ -2592,11 +2662,12 @@ function runPanel(){
   const canReplay=['failed','cancelled','rejected','completed'].includes(run.status);
   const hold=canReplay?replayProblem(run):'';
   const draining=run.status==='paused'&&Object.values(run.states).some(s=>s.status==='running');
+  const heading=run.needsRecovery?'interrupted':run.needsBaseline?'unverified':draining?'pausing':run.status;
   const controls=run.needsBaseline||run.needsRecovery?[]:draining?['cancel']:commands(run.status);
   const actions=run.needsBaseline||run.needsRecovery||['completed','cancelled','rejected'].includes(run.status)?[]:decisions(state);
   const ids=Object.keys(run.states).sort((a,b)=>run.trace[a].order-run.trace[b].order);
   const setup=!run.needsBaseline&&!run.needsRecovery&&canReport(state)?button('report','Attach independent report'):'';
-  $('panel').innerHTML=`<div class="row"><h2 class="cut">${esc(run.graph.name)}</h2>${badge(run.status)}</div>
+  $('panel').innerHTML=`<div class="row"><h2 class="cut">${esc(run.graph.name)}</h2>${badge(heading)}</div>
     <p class="mono runID">${esc(run.id)}</p>${RunInspector.progress()}${budgetSummary()}
     ${run.needsBaseline?'<section role="alert"><h3>Check this older run</h3><p>This journal has no freshness record. Read the events and compare any prior calls or exports with your records. If an effect is unclear, leave this run on hold.</p><p class="mono">'+esc(run.needsBaseline)+'</p>'+button('baseline','Record my check')+'</section>':''}
     ${run.needsRecovery?'<section role="alert"><h3>Interrupted run</h3><p>The worker stopped. Check the log, then mark unfinished work for recovery. An uncertain model call needs a separate decision.</p>'+button('recover','Recover checkpoint')+'</section>':''}
@@ -2785,6 +2856,7 @@ function openCommands(){
     add('Edit','Arrange graph',arrangeGraph,$('arrange').disabled,'Align nodes by dependency');
     add('Edit','Fit graph',fit,false,'','F');
     add('Graph','Validate',validate);
+    if(globalThis.Rehearsal) add('Graph','Try safely',()=>Rehearsal.open(),!Rehearsal.available(),'Local rehearsal without starting a run');
     add('Graph','Run',startDialog,$('start').disabled,'Review inputs and permissions');
     add('Graph','Save',save,$('save').disabled,'','⌘S');
     add('Workspace','Show runs',showRuns);
@@ -2816,6 +2888,7 @@ function init(){
     el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon));
     if(el.title) el.setAttribute('aria-label',el.title);
   });
+  if($('trySafely')) click('trySafely',()=>Rehearsal.open());
   const handlers={
     commands:openCommands,arrange:arrangeGraph,
     save,saveAs:()=>GraphLibrary.duplicate(),validate,library:libraryModal,start:startDialog,json:jsonModal,keys:shortcuts,fit,

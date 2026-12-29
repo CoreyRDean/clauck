@@ -17,6 +17,9 @@ const field=run('field');
 for(const id of ['id','port','cfg-fields','fieldId','fieldSource','key12','optionSource7','sc-path','sc-glob','sc-id','source','schemaJSON','stepRaw']){
   check(field(id,id,'someCamelCase'));
 }
+for(const id of ['catRepoId','catUserId','sc-quiet','sc-limit','cfg-limit','cfg-expiresAfter','callLimit','extraAttempts']){
+  check(field(id,id,'123'));
+}
 for(const id of ['label','cfg-prompt','cfg-criteria','gatePrompt','note','fieldHelp','optionLabel12']){
   check(field(id,id,'Ordinary sentence.',3),false);
 }

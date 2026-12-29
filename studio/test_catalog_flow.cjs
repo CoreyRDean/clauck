@@ -33,6 +33,7 @@ let graphVisits=0;
 const remembered=[];
 const replies=[];
 Object.assign(global,{
+  exactText:' autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off"',
   window:{},document:{createElement:()=>new Element("row")},icon:()=>"",$:node,esc:s=>String(s??'').replaceAll('<','&lt;'),
   showData:s=>esc(JSON.stringify(s)),copy:structuredClone,same:(a,b)=>JSON.stringify(a)===JSON.stringify(b),
   button:(id,label)=>'<button id="'+id+'">'+label+'</button>',
@@ -76,6 +77,9 @@ async function start(changes={}){
   await press('Preview');
 }
 function authorize(){
+  assert.ok(page().includes('<input id="catPhrase"'+global.exactText+'>'));
+  node('catPhrase').value=preview.confirm.toUpperCase();
+  node('catPhrase').oninput();
   assert.ok(node('catSubmit').disabled);
   node('catRights').checked=true;
   node('catRights').onchange();
@@ -86,7 +90,11 @@ function authorize(){
 }
 async function library(){
   const item={source:'public',name:'copy',title:'Copy',summary:'Check text',version:'1.0.0',sha256:'a'.repeat(64),effects:[]};
-  const bundled={source:'public',items:[item,{...item,name:'other',title:'<other>',revoked:true}]};
+  const bundled={source:'public',items:[
+    {...item,installedPin:item.sha256,newerVersion:'2.0.0'},
+    {...item,name:'other',title:'<other>',revoked:true,updateWarning:'<warning>'},
+    {...item,installedPin:item.sha256,newerVersion:'<invalid>'}
+  ]};
   const fallback={bundled,suggestions:{source:'public',items:[item]},
     inspection:{...item,graph:{name:item.title,version:item.version,nodes:[]},pin:item.sha256,
       destination:'Local workspace',preview:'f'.repeat(64),license:'Example terms',dependencies:[],inputs:{},outputs:{}}};
@@ -102,6 +110,13 @@ async function library(){
   assert.doesNotMatch(notice(),/Private detail/);
   await press('Reload');
   assert.equal(rows().length,list.items.length);
+  assert.deepEqual(calls.at(-1),['catalog-search',{source:'public',query:'',includeUpdates:true}]);
+  if(list===bundled){
+    assert.match(rows()[0].html,/Newer version available/);
+    assert.match(node('catDetail').html,/v2\.0\.0/);
+    assert.match(node('catDetail').html,/Compatibility has not been checked/);
+    assert.doesNotMatch(rows()[2].html,/Newer version available|invalid/);
+  }
   assert.match(page(),/Public starters · Offline/);
   assert.match(page(),/MCP tools/);
   await press('Local');
@@ -110,6 +125,10 @@ async function library(){
   rows()[0].onkeydown({key:'ArrowDown',preventDefault(){}});
   assert.equal(rows()[1].tabIndex,0);
   assert.doesNotMatch(node('catDetail').html,/<other>/);
+  if(list===bundled){
+    assert.match(node('catDetail').html,/Update status unavailable/);
+    assert.doesNotMatch(node('catDetail').html,/warning/);
+  }
   query('not-a-real-match');
   assert.equal(rows().length,0);
   assert.equal(node('catRefresh').hidden,false);
@@ -118,6 +137,7 @@ async function library(){
   query('copy');
   replies.push(suggestions);
   await press('Suggest');
+  assert.deepEqual(calls.at(-1),['catalog-suggest',{source:'public',query:'copy'}]);
   assert.match(node('catDetail').html,/Review suggestion/);
   assert.equal(node('catInstall'),undefined);
   replies.push({...inspection,destination:'Elsewhere'},inspection);
@@ -226,14 +246,18 @@ async function library(){
   query('STRASSE');
   replies.push({source:'sample',items:[{...item,source:'sample',title:'Straße'}]});
   await press('Suggest');
+  assert.deepEqual(calls.at(-1),['catalog-suggest',{source:'sample',online:true,query:'STRASSE'}]);
   assert.equal(rows().length,1);
   const reads=calls.length;
   query('other');
   assert.equal(rows().length,0);
   assert.equal(calls.length,reads);
-  replies.push({source:'sample',items:[{...item,source:'sample',title:'Straße'},{...item,source:'sample',title:'Other'}]});
+  replies.push({source:'sample',items:[{...item,source:'sample',title:'Straße',installedPin:item.sha256},{...item,source:'sample',title:'Other'}]});
   query('');
   await press('Refresh');
+  assert.deepEqual(calls.at(-1),['catalog-search',{source:'sample',online:true,query:'',includeUpdates:true}]);
+  assert.match(rows()[0].html,/Installed/);
+  assert.doesNotMatch(rows()[0].html,/Newer version/);
   const beforeFilter=calls.length;
   rows()[0].onkeydown({key:'End',preventDefault(){}});
   assert.equal(rows()[1].tabIndex,0);

@@ -41,12 +41,20 @@ const GraphLibrary=(()=>{
     return entry.origin==='saved'&&contentID(entry)&&Number.isSafeInteger(t)&&Math.abs(t)<=8640000000000000?
       t:unknownTime;
   }
+  function missingSearch(g){
+    // Match saved_graphs' narrow legacy exception and Python str.strip().
+    // A failed write or a different validation error must never open a draft.
+    return g.nodes.find(n=>
+      ['script','check'].includes(n.kind)&&n.config?.op==='contains'&&
+      typeof n.config.arg==='string'&&!/[^\p{White_Space}\u001c-\u001f]/u.test(n.config.arg));
+  }
   function index(kind){
     const unique=new Map();
     function add(g,info,i){
       if(unique.has(info.pin)) return;
       const ins=inputs(g),outs=outputs(g),same=ins.length===1&&outs.length===1&&ins[0].out===outs[0].out;
-      const entry={...info,g,i,ins,outs,same,stats:features(g)};
+      const missing=missingSearch(g);
+      const entry={...info,g,i,ins,outs,same,missing,stats:features(g)+(missing?' · Needs search text':'')};
       entry.text=key([g.name,g.version,'v'+g.version,contentID(entry),titles[entry.origin],info.origin==='example'?info.sample?.summary:'',
         ...g.nodes.flatMap(n=>[n.id,n.label,n.kind,n.out])].join(' '));
       unique.set(info.pin,entry);
@@ -175,7 +183,7 @@ const GraphLibrary=(()=>{
     const id=contentID(entry),date=modifiedLabel(entry);
     const version=group.length>1?
       `<label>Choose a snapshot<select id="versionPick">${group.map(it=>
-        `<option value="${esc(it.i)}" ${it===entry?'selected':''}>v${esc(it.g.version)} · ${esc([modifiedLabel(it)?stamp(it.modified):'',sourceLabel(it)].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>`:
+        `<option value="${esc(it.i)}" ${it===entry?'selected':''}>v${esc(it.g.version)}${it.missing?' · Needs search text':''} · ${esc([modifiedLabel(it)?stamp(it.modified):'',sourceLabel(it)].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>`:
       `<div class="singleVer"><strong>v${esc(entry.g.version)}</strong><small>${esc(sourceLabel(entry))}</small></div>`;
     return version+(date?`<small>${esc(date)}</small>`:'')+
       comparison(entry,entries)+
@@ -238,7 +246,7 @@ const GraphLibrary=(()=>{
       $('openSelected').disabled=!chosen;
       if($('copyListed')) $('copyListed').disabled=!chosen;
       if(!chosen){preview.innerHTML='';return;}
-      const {g,stats,ins,outs,origin}=chosen;
+      const {g,stats,ins,outs,origin,missing}=chosen;
       const row=list.querySelectorAll('button[role=option]')[active];
       row.querySelector('.entryStats').textContent=stats;
       row.querySelector('.entryOrigin').textContent=sourceLabel(chosen);
@@ -248,15 +256,17 @@ const GraphLibrary=(()=>{
       badge.innerHTML=icon(origin==='pinned'?'cycle':'graph',17);
       const self=!!kind&&g.name===graph.name;
       status.textContent=singular(groups.length,'result')+'. Selected '+g.name+' v'+g.version+
-        ', '+sourceLabel(chosen)+(self?'. Choose a different graph name.':'');
+        ', '+sourceLabel(chosen)+(missing?'. Needs search text.':'')+(self?'. Choose a different graph name.':'');
       preview.innerHTML=`<h3>${esc(g.name)}</h3><p>${esc(stats)}</p>
         ${origin==='example'&&chosen.sample?.summary?`<p class="sampleSummary">${esc(chosen.sample.summary)}</p>`:''}
+        ${missing?`<p class="bad">Fill in Text to find for “${esc(missing.label)}” before running.
+          ${kind?'Open Graphs to repair this version before adding it.':'Choose Make a Copy to fix it without changing the original.'}</p>`:''}
         ${chart(g)}
         ${provenance(chosen,group,entries)}
         ${ports('In',ins)}${ports('Out',outs)}
         ${self?'<p class="bad">This name matches the open graph. Choose another graph or make a copy with a different name.</p>':
           kind?'<small>This version stays pinned until you choose to update it.</small>':''}`;
-      $('openSelected').disabled=self;
+      $('openSelected').disabled=self||!!(kind&&missing);
       if($('versionPick')) $('versionPick').onchange=e=>{
         chosen=group.find(it=>it.i===Number(e.target.value));
         selections.set(key(chosen.g.name),chosen.pin);
@@ -369,9 +379,11 @@ const GraphLibrary=(()=>{
   }
 
   function duplicate(source=graph,listed=false,fromProposal=false){
-    if(snapshot||parents.length||locked||saving||repair) return;
+    const blocked=()=>snapshot||parents.length||locked||saving||repair||inspectorDraft||CycleEditor.active();
+    if(blocked()) return;
     if(preparingBuilder||$('send').disabled) throw Error('Wait for the proposal before making a copy.');
     const scope=epoch,rev=revision;
+    const missing=!fromProposal&&missingSearch(source);
     const sourcePin=listed?contentID(sourceAt(library.indexOf(source))):null;
     const original=source.name, occupied=new Set(library.map(g=>key(g.name)));
     occupied.add(key(graph.name));
@@ -388,14 +400,16 @@ const GraphLibrary=(()=>{
     const initial=candidate?source.version:'1.0.0';
     const message=fromProposal?'Save the proposed changes in a new graph.':proposal&&!listed?
       'Your proposal will use the new name and version. You can review it on the copy.':'Create an independent, editable graph.';
-    modal('Make a Copy',`<p>${message} Your original stays unchanged.</p>
+    const action=missing?'Open unsaved copy':'Save & open copy';
+    const guidance=missing?'This graph needs a search phrase. Enter text in each empty Contains text step before saving the copy.':message;
+    modal(missing?'Repair a Copy':'Make a Copy',`<p>${guidance} Your original stays unchanged.</p>
       <div class="copySource"><span class="rowBadge saved">${icon('graph',19)}</span>
         <div class="grow"><strong>${esc(graph.name===original||listed?original:graph.name)}</strong>
         <small>v${esc(source.version)}${sourcePin?' · ID '+esc(sourcePin.slice(0,12)):''}</small>
         <small>${esc(features(source))}${Object.keys(source.packages).length?' · Keeps all Cycle pins':''}</small></div></div>
       ${field('copyName','New graph name',name)}${field('copyVersion','Starting version',initial)}
       <p class="bad" id="nameNotice" role="status" hidden></p>
-      <div class="row"><span class="grow"></span>${button('cancelCopy','Cancel','quiet')}${button('makeCopy','Save & open copy','primary')}</div>`);
+      <div class="row"><span class="grow"></span>${button('cancelCopy','Cancel','quiet')}${button('makeCopy',action,'primary')}</div>`);
     const title=$('copyName'),version=$('copyVersion'),btn=$('makeCopy'),warning=$('nameNotice');
     title.setAttribute('aria-describedby','nameNotice');
     version.setAttribute('aria-describedby','nameNotice');
@@ -417,7 +431,15 @@ const GraphLibrary=(()=>{
     };
     click('cancelCopy',()=>listed?show():closeModal());
     click('makeCopy',async()=>{
-      if(btn.disabled||scope!==epoch||rev!==revision) return;
+      if(btn.disabled||!btn.isConnected||!$('modal').open||blocked()||preparingBuilder||$('send').disabled) return;
+      if(scope!==epoch||rev!==revision||
+          listed&&(!library.includes(source)||sourcePin!==contentID(sourceAt(library.indexOf(source))))){
+        warning.textContent='The graph changed. Cancel and choose Make a Copy again.';
+        warning.hidden=false;
+        return;
+      }
+      update();
+      if(btn.disabled) return;
       if((listed||fromProposal)&&dirty()&&!confirm('Open the copy and close the current unsaved draft?')) return;
       if(listed&&(proposal||$('intent').value.trim())&&!confirm('Close the current builder draft to open the copy?')) return;
       const text=listed?'':$('intent').value,previous=listed||fromProposal?null:proposal;
@@ -425,15 +447,25 @@ const GraphLibrary=(()=>{
       if(fromProposal) payload.originalName=graph.name;
       saving=btn.disabled=title.disabled=version.disabled=$('cancelCopy').disabled=true;
       try{
-        const result=await api('copy-graph',payload);
-        const chosen=result.graph;
-        CycleEditor.remember(chosen,result.digest);
-        if(!btn.isConnected||!$('modal').open||scope!==epoch||rev!==revision){
-          notify('Saved the copy in Graphs. The open editor has not changed.');
-          return;
+        let chosen;
+        if(missing){
+          chosen={...payload.graph,name:payload.name,version:payload.version};
+          closeModal();
+          loadGraph(chosen,false,false);
+          pendingCopyNames.set(past,original);
+          select(missing.id);
+          $('cfg-arg')?.focus();
+        }else{
+          const result=await api('copy-graph',payload);
+          chosen=result.graph;
+          CycleEditor.remember(chosen,result.digest);
+          if(!btn.isConnected||!$('modal').open||scope!==epoch||rev!==revision){
+            notify('Saved the copy in Graphs. The open editor has not changed.');
+            return;
+          }
+          closeModal();
+          loadGraph(library[savedPins.indexOf(result.digest)]);
         }
-        closeModal();
-        loadGraph(library[savedPins.indexOf(result.digest)]);
         $('intent').value=text;
         if(previous){
           proposal=copy(previous);
@@ -442,7 +474,7 @@ const GraphLibrary=(()=>{
           messages=[['Studio','The proposal now uses the name and version of this copy. Review the changes before applying.']];
           thread();$('thread').hidden=false;
         }
-        notify('Saved and opened '+chosen.name+' v'+chosen.version+'. Your original is unchanged.');
+        notify(missing?'Unsaved copy. Fill in Text to find, then save.':'Saved and opened '+chosen.name+' v'+chosen.version+'. Your original is unchanged.');
       }finally{
         saving=false;
         if(btn.isConnected){title.disabled=version.disabled=$('cancelCopy').disabled=false;update();}

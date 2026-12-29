@@ -191,6 +191,7 @@ def _trace(run, plan):
               'Wrong run request')
     if 'reference' in run:
         check('inference' in expected, 'Reference without inference')
+    engine.check_failure_events(run, plan)
     reference_trace(run, plan)
     # An invalidation holds the previous state, including its exact output. The
     # last state of each node resides in the current snapshot.

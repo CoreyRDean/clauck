@@ -152,6 +152,11 @@ def timeline(events):
     for event in events:
         row = {k:event[k] for k in ('seq','time','event','node','attempt','status','version','maximum',
                                    'criterion','previousLimit','add') if k in event}
+        if event['event'] == 'error' and ('failure' in event or 'failureDigest' in event):
+            try:
+                row['failure'] = engine.failure_details(events[0].get('occurrence'), event)
+            except ValueError:
+                row['failureUnavailable'] = True
         if event['event']=='assessed':
             a = event['assessment']
             row.update(attempt=a['attempt'], passed=a['pass'], version=a['version'])

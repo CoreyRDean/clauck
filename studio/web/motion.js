@@ -2,7 +2,7 @@
 // Animate changes between accepted run reads. Canvas redraws alone carry no evidence.
 const StudioMotion=(()=>{
   const root=document.documentElement;
-  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+  const allowed=matchMedia('(prefers-reduced-motion: no-preference) and (forced-colors: none)');
   const recent=new Map(), effects=[];
   let timer,disposed=false;
 
@@ -68,7 +68,7 @@ const StudioMotion=(()=>{
     recent.set(run.id,seq);
     if(recent.size>16) recent.delete(recent.keys().next().value);
     clear();
-    if(skip||document.hidden||reduce.matches||root.hasAttribute('data-reduce-motion')||
+    if(skip||document.hidden||!allowed.matches||root.hasAttribute('data-reduce-motion')||
        document.querySelector('dialog[open]')||run.needsBaseline||run.needsRecovery||
        run.providerHold||run.workerWarning||run.callHold||!run.trace||
        !['running','waiting','completed'].includes(run.status)) return;
@@ -109,7 +109,7 @@ const StudioMotion=(()=>{
   observer.observe(root,{attributes:true,attributeFilter:['data-reduce-motion']});
   document.addEventListener('visibilitychange',clear);
   document.addEventListener('pointerdown',clear,true);
-  reduce.addEventListener('change',clear);
+  allowed.addEventListener('change',clear);
   window.addEventListener('pagehide',hide);
   function hide(event){
     clear();
@@ -122,7 +122,7 @@ const StudioMotion=(()=>{
     observer.disconnect();
     document.removeEventListener('visibilitychange',clear);
     document.removeEventListener('pointerdown',clear,true);
-    reduce.removeEventListener('change',clear);
+    allowed.removeEventListener('change',clear);
     window.removeEventListener('pagehide',hide);
   }
   return {frame,clear,destroy};

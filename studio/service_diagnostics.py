@@ -97,3 +97,34 @@ def service_message(code):
     if type(code) is str and code in SERVICE_CODES:
         return SERVICE_MESSAGES[code]
     return SERVICE_MESSAGES["service_error"]
+
+
+def transport_class(error):
+    """Never persist numeric provider codes, URLs, message text or request IDs."""
+    info = error.get('codexErrorInfo') if type(error) is dict else None
+    if type(info) is not dict or len(info) != 1:
+        return None
+    name, detail = next(iter(info.items()))
+    if name not in _TRANSPORT or type(detail) is not dict:
+        return None
+    number = detail.get('httpStatusCode')
+    if type(number) is int and 400 <= number < 600:
+        return '4xx' if number < 500 else '5xx'
+    return None
+
+
+def failure_proof(code, phase, attempted, audit, http_class):
+    """A hint is never permission to repeat a turn."""
+    if code in ('service_policy', 'service_hook', 'service_forbidden', 'service_sandbox',
+                'account', 'balance_changed', 'trial_storage', 'provider_changed'):
+        retry = 'stop'
+    elif attempted or code in ('prior_attempt', 'trial_stopped'):
+        retry = 'review'
+    elif code in ('busy', 'reserve', 'allowance', 'service_busy'):
+        retry = 'wait'
+    else:
+        retry = 'unknown'
+    proof = dict(phase=phase, audit=audit, retry=retry)
+    if http_class in ('4xx', '5xx'):
+        proof['httpClass'] = http_class
+    return proof

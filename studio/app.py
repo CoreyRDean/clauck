@@ -10,6 +10,7 @@ import packet
 import privacy
 import provider
 import trial_state
+import rehearsal
 import ref_grants
 import ref_tools
 import service_diagnostics as diagnostics
@@ -178,7 +179,7 @@ class Studio:
                         if n['kind'] in ('check', 'script') and n['config'].get('op')=='contains' and not graph.string(n['config'].get('arg')):
                             n['config']['arg'] = 'Needs a search term'
                     graph.validate(check)
-                    warnings.append(g['name']+' needs a search term. Open its Contains text step before running.')
+                    # The picker marks this snapshot for repair. Keep unrelated graphs quiet.
                 graph.require(graph.digest(g) == path.stem, 'Changed snapshot')
                 if modified is not None:
                     modified[path.stem] = info.st_mtime_ns // 1_000_000
@@ -217,7 +218,7 @@ class Studio:
         if not configured and route is not codex_adapter.invoke:
             label = 'Custom adapter · Status unavailable'
         return dict(remembered=selected, configured=configured, canSelect=enabled,
-                    revision=graph.digest(route.choice) if selected else None,
+                    revision=route.revision if selected else None,
                     reason=self.provider_error, reserve=reserve, credits=credits, label=label)
 
     def select_provider(self, data):
@@ -235,11 +236,11 @@ class Studio:
             self.selecting = True
         try:
             if choice == 'forget':
-                provider.forget(self.home, previous)
+                provider.forget(self.home, previous, data['revision'])
                 route = codex_adapter.invoke
             else:
                 route = provider.remember(self.home, reserve=data['reserve'],
-                                          credits=data['credits'], previous=previous)
+                                          credits=data['credits'], previous=previous, revision=data['revision'])
             with self.mutex:
                 self.invoke = route
                 self.previews.clear()
@@ -272,6 +273,7 @@ class Studio:
         return dict(appearance=appearance.read(self.home), graphs=items, documentNames=packet.DOCUMENT_NAMES, provider=self.provider_info(), route=self.route_description(),
                     savedPins=[key if key in times else None for key in keys], graphSources=sources,
                     runs=runs, warnings=warnings, openInbox=self.open_inbox,
+                    providerHold=provider_review.reason(self),
                     codex=self.provider_info()['label'])
 
     def save_graph(self, g, *, original=None):
@@ -396,9 +398,11 @@ class Studio:
             graph.require(event['seq'] == seq and note is not None, 'This note is unavailable.')
             privacy.screen(note)
             return dict(note=note)
+        if op == 'rehearse':
+            return rehearsal.request(data)
         if op == 'reference-preview':
             return self.picker.preview(data, ref_grants.Store(self.home))
-        if op in ('provider-hold', 'provider-ack'):
+        if op in ('provider-hold', 'provider-ack', 'provider-compare', 'provider-reserve'):
             return provider_review.request(self, op, data)
         if op == 'save-appearance':
             with self.mutex:
@@ -858,36 +862,10 @@ def adapter_failure(err):
                 guidance=message, attempted=err.attempted)
 
 
-def reconcile_trial(native):
-    # Do not hold the file lock across an operator interaction. Opening the
-    # ledger again below checks the exact occurrence, even with two windows.
-    with trial_state.locked() as journal:
-        pending = journal.pending()
-    if pending is None:
-        return True
-    when = time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(pending['at']))
-    marker = pending['id'][:10]
-    message = ('An earlier Codex attempt on this Mac may have used allowance or credits. '
-               'Check the run and account history for ' + when + '. If the outcome is unclear, stop here. '
-               'To acknowledge your check for this attempt only, type ' + marker + '. '
-               'This will not retry the request, approve work or mark it successful.')
-    if native:
-        script = '''on run argv
-        set answer to display dialog (item 1 of argv) default answer "" buttons {"Cancel", "Acknowledge check"} default button "Cancel" cancel button "Cancel" with title "Check previous Codex use"
-        return text returned of answer
-        end run'''
-        try:
-            response = subprocess.run(['/usr/bin/osascript','-e',script,message], stdin=subprocess.DEVNULL,
-                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120)
-        except (OSError,subprocess.TimeoutExpired):
-            return False
-        if response.returncode or response.stdout != (marker+'\n').encode():
-            return False
-    elif not sys.stdin.isatty() or input(message+' ') != marker:
-        return False
-    with trial_state.locked() as journal:
-        journal.acknowledge(pending)
-    return True
+def trial_start_allowed():
+    # A fresh trial has no saved binding to the uncertain turn. Do not
+    # acknowledge a previous attempt by asking for its displayed ID.
+    return trial_state.inspect_pending() is None
 
 
 def confirm_native_trial():
@@ -951,8 +929,9 @@ def main():
         route = codex_adapter.GuardedTrial(reserve=reserve)
     if route is not None:
         try:
-            if not reconcile_trial(args.native_trial):
-                return
+            if not trial_start_allowed():
+                parser.error('An earlier turn is on hold. Reopen Studio with saved settings and '
+                             'choose Review hold. Leave it pending if the outcome is unknown.')
         except trial_state.StateError as err:
             parser.error('Guarded session unavailable · ' + str(err) +
                          '. Check active sessions and the private store.')

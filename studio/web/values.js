@@ -285,6 +285,16 @@ globalThis.ValueEditor = (() => {
       return el;
     }
 
+    // Guided JSON fields must preserve the same spelling as the raw JSON.
+    function literal(tag) {
+      const control = element(tag);
+      control.setAttribute('autocorrect', 'off');
+      control.setAttribute('autocapitalize', 'off');
+      control.setAttribute('spellcheck', 'false');
+      control.setAttribute('autocomplete', 'off');
+      return control;
+    }
+
     function select(choices) {
       const control = element('select');
       for (const [value, title] of choices) {
@@ -325,19 +335,18 @@ globalThis.ValueEditor = (() => {
       }
 
       if (parent?.type === 'object') {
-        const key = element('textarea');
+        const key = literal('textarea');
         key.rows = 1;
-        key.spellcheck = false;
         field('key', 'Field name', key, node.key, 'oninput');
       }
       if (parent) field('type', 'Type', select(types), node.type, 'onchange');
       if (node.type === 'string') {
-        const text = element('textarea');
+        const text = literal('textarea');
         text.rows = 2;
         field('value', 'Text', text, node.value, 'oninput');
       } else if (node.type === 'number') {
         // Preserve intermediate input such as "-" and "1e" for validation.
-        const number = element('input');
+        const number = literal('input');
         number.type = 'text';
         number.inputMode = 'decimal';
         field('value', 'Number', number, node.value, 'oninput');
@@ -580,5 +589,91 @@ globalThis.ValueEditor = (() => {
     read();
     return api;
   }
-  return {mount};
+  // Keep raw input authoritative, including whitespace and the original number spelling.
+  function mountScalar(textarea, {type, label}) {
+    const boolean = type === 'boolean';
+    if (!boolean && type !== 'number') return null;
+    mounted.get(textarea)?.destroy();
+    const originalHidden = textarea.hidden;
+    const panel = document.createElement('div');
+    panel.className = 've-editor';
+    const control = document.createElement(boolean ? 'select' : 'input');
+    control.dataset.veAction = 'scalar';
+    control.id = textarea.id + '-scalar';
+    control.setAttribute('aria-label', label + (boolean ? ' · Yes or no' : ' · Number'));
+    if (boolean) {
+      for (const [value, text] of [['','Choose yes or no'],['true','Yes'],['false','No']]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = text;
+        control.append(option);
+      }
+    } else {
+      control.type = 'text';
+      control.inputMode = 'decimal';
+      control.placeholder = 'Enter a number';
+      control.setAttribute('autocorrect','off');
+      control.setAttribute('autocapitalize','off');
+      control.setAttribute('spellcheck','false');
+      control.setAttribute('autocomplete','off');
+    }
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.dataset.veAction = 'raw';
+    const tip = document.createElement('small');
+    tip.setAttribute('role','status');
+    panel.append(control, toggle, tip);
+    (textarea.closest('label') || textarea).after(panel);
+    let guided = true, raw, issue, destroyed = false;
+    function sync() {
+      if (destroyed) return;
+      const changed = raw !== textarea.value;
+      raw = textarea.value;
+      let token = '';
+      issue = '';
+      if (raw === '') issue = boolean ? 'Choose yes or no.' : 'Enter a number.';
+      else {
+        try { token = parseValue(raw, type).value; }
+        catch {
+          issue = boolean ? 'Choose yes or no, or enter true or false.' : 'Enter a finite number, such as 12 or -0.5.';
+          if (changed) guided = false;
+        }
+      }
+      if (changed || !guided) control.value = token;
+      panel.hidden = textarea.disabled || textarea.readOnly;
+      textarea.hidden = guided && !panel.hidden;
+      control.hidden = !guided;
+      toggle.disabled = !guided && raw !== '' && !!issue;
+      tip.textContent = toggle.disabled ? 'Correct or clear this value to return to the guided field.' : '';
+      toggle.textContent = guided ? 'Edit JSON' : boolean ? 'Choose yes or no' : 'Edit number';
+      control.setAttribute('aria-invalid', String(!!issue && !!raw));
+    }
+    toggle.onclick = () => {
+      if (destroyed || toggle.disabled || panel.hidden) return;
+      guided = !guided;
+      sync();
+      (guided ? control : textarea).focus();
+    };
+    control[boolean ? 'onchange' : 'oninput'] = () => {
+      if (destroyed || !guided || textarea.disabled || textarea.readOnly || textarea.value !== raw) return sync();
+      raw = textarea.value = control.value;
+      sync();
+      textarea.dispatchEvent(new Event('input', {bubbles:true}));
+    };
+    for (const name of ['input','change']) panel.addEventListener(name, event => event.stopPropagation());
+    function destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      textarea.removeEventListener('input', sync);
+      textarea.hidden = originalHidden;
+      panel.remove();
+      mounted.delete(textarea);
+    }
+    const api = {sync, destroy, controlId:control.id, problem:()=>issue, focus:()=>control.focus()};
+    mounted.set(textarea, api);
+    textarea.addEventListener('input', sync);
+    sync();
+    return api;
+  }
+  return {mount, mountScalar};
 })();

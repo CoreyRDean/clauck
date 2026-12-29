@@ -46,6 +46,8 @@ function showSchedules(){
   }));
   const outcome=s=>outcomes.get(s.status)||'Status unknown';
   function recovery(s){
+    if(s.paused&&!s.retired&&s.events.at(-1)?.reason==='provider_hold')
+      return '<div class="sc-recovery"><p>Studio paused this schedule because it could not confirm the previous Codex request. Check the request in Settings. Choose Resume to allow future triggers. Missed triggers are skipped.</p></div>';
     if(!s.running) return '';
     const advice={
       failed:'Review the failed step. To change the inputs, stop the run first.',
@@ -360,13 +362,17 @@ function showSchedules(){
         </label>
       </div>
       <hr><h3>Fixed inputs</h3><p>Studio stores these values locally in plaintext and reuses them for every run.</p>
-      ${inputs.map((n,i)=>field('sc-in'+i,n.label+' ('+n.id+') · '+(n.out==='text'?'text':'JSON '+n.out),'',2,true)).join('')||'<p>No inputs required.</p>'}
+      ${inputs.map((n,i)=>field('sc-in'+i,n.label+' ('+n.id+') · '+({boolean:'Yes or no',number:'Number',text:'text',object:'Object',array:'List'}[n.out]||n.out),'',2,true)).join('')||'<p>No inputs required.</p>'}
       ${grants.includes('inference')?field('sc-limit','Maximum model attempts per run',String(s?.callLimit??plan.turns)):''}
       <label><input type="checkbox" id="sc-step" ${s?.step?'checked':''}>Pause after the first step</label>
       <div class="row wrap">${control('cancel','Cancel')}${control('review','Review schedule','primary')}</div>
     </div><div id="sc-reviewView" hidden></div>`);
-    const editors=inputs.map((n,i)=>['object','array'].includes(n.out)
-      ?window.ValueEditor?.mount($('sc-in'+i),{type:n.out,label:n.label+' ('+n.id+')'}):null);
+    const editors=inputs.map((n,i)=>{
+      const field=$('sc-in'+i), options={type:n.out,label:n.label+' ('+n.id+')'};
+      if(['object','array'].includes(n.out)) return window.ValueEditor?.mount(field,options);
+      if(['number','boolean'].includes(n.out)) return window.ValueEditor?.mountScalar?.(field,options);
+      return null;
+    });
     bindTrigger();
     action('cancel',()=>s?detail(s):list());
     function collect(){
@@ -377,12 +383,14 @@ function showSchedules(){
         const field=$('sc-in'+i),editor=editors[i];
         editor?.sync();
         const problem=field.hidden&&editor?.problem();
+        if(problem&&editor.controlId) throw Object.assign(Error(n.label+' · '+problem),{field:editor.controlId});
         if(problem) throw Error(n.label+' · '+problem);
         const raw=field.value;
         if(n.out!=='text'){
           let parsed;
           try{parsed=JSON.parse(raw);}catch{invalid('in'+i,'Enter valid JSON for '+n.label+'.');}
           const type=Array.isArray(parsed)?'array':typeof parsed;
+          if(type==='number'&&!Number.isFinite(parsed)) invalid('in'+i,'Enter a finite number for '+n.label+'.');
           if(parsed===null||type!==n.out) invalid('in'+i,n.label+' requires a JSON '+n.out+'.');
         }
         return [n.id,raw];
@@ -411,7 +419,13 @@ function showSchedules(){
         ${rule.type==='upstream'?'<p>If the upstream revision changes, amend this schedule to follow it.</p>':''}
         ${next?'<div class="sc-strip">'+next+'</div>':''}
 
-        <h3>Inputs for every run</h3>${showData(payload.rawInputs)}
+        <h3>Inputs for every run</h3>
+        ${inputs.map(n=>{
+          const raw=payload.rawInputs[n.id];
+          const display=n.out==='boolean'?(raw.trim()==='true'?'Yes':'No'):raw;
+          return `<p><strong>${esc(n.label)}</strong> · ${esc(n.id)}</p><pre dir="auto">${esc(display)}</pre>`;
+        }).join('')||'<p>No inputs required.</p>'}
+        ${inputs.length?'<details><summary>Exact input text</summary>'+showData(payload.rawInputs)+'</details>':''}
         <details><summary>Exact trigger and graph</summary>${showData({rule,automatic:payload.automatic,digest,graph:snapshot})}</details>
         <p>${payload.step?'Pause after the first step.':'Run until a gate or completion.'}
           ${grants.length?'Model attempts per run · '+payload.callLimit+'.':'Local steps only.'}</p>

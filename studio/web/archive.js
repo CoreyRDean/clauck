@@ -6,7 +6,7 @@ const ArchiveReader=(()=>{
     if($('modal').open&&!$('inspectGraphArchive')) return;
     modal('Open evidence ZIP',`<p>Check a completed run on this Mac. The file includes earlier responses and private notes. Opening it will not import work, repeat calls or grant permission.</p>
       <label>Private evidence ZIP · up to 3 MB<input type="file" accept=".zip,application/zip" id="archiveFile"></label>
-      <label>Expected SHA-256 · optional<input id="archiveDigest" autocomplete="off" spellcheck="false" placeholder="Paste the digest you saved separately"></label>
+      <label>Expected SHA-256 · optional<input id="archiveDigest"${exactText} placeholder="Paste the digest you saved separately"></label>
       <p>Without a separate digest, the file can only be checked for internal consistency. Use the command-line verifier for larger archives.</p>
       <div class="row archiveActions"><span class="grow" role="status" id="archiveStatus"></span>${button('verifyArchive','Check contents','primary')}</div>`);
     const file=$('archiveFile'), digest=$('archiveDigest'), verify=$('verifyArchive'), status=$('archiveStatus');

@@ -190,12 +190,91 @@ def _dependencies(g):
     return list(found.values())
 
 
+def _review(studio, item, raw, identity, head):
+    g = registry.compatible(raw, item['version'])
+    inputs, outputs = graph.interface(g)
+    review = dict(item, graph=g, title=g['name'], effects=graph.effects(g), pin=graph.digest(g),
+                  dependencies=_dependencies(g), identity=identity, head=head, untrusted=True,
+                  inputs=inputs, outputs=outputs, destination='Local workspace')
+    review['preview'] = graph.digest([str(studio.home.resolve()), review])
+    return review
+
+
+def _copy_key(item, identity):
+    return graph.digest([item['source'], identity, item['name'], item['version']])
+
+
+def _installed_pin(studio, identity, item):
+    store = studio.home / 'catalog'
+    key = _copy_key(item, identity)
+    if not os.path.lexists(store):
+        return None
+    _private(store)
+    folder = store / key
+    if not os.path.lexists(folder):
+        return None
+    _private(folder)
+    notice = registry.read_file(folder / 'source.json')
+    head = registry.decode(notice)['head']
+    if identity is None:
+        require(head is None, 'Unexpected starter source.')
+    else:
+        registry.match(registry.COMMIT, head)
+    raw = registry.graph(registry.read_file(folder / 'graph.json'), item['sha256'])
+    receipt = _review(studio, item, raw, identity, head)
+    receipt.pop('graph')
+    require(graph.encode(receipt) == notice, 'The original review changed.')
+    # Installation writes both receipt files before attempting to save the Cycle.
+    _private(studio.versions.library)
+    studio.versions.read(receipt['pin'])
+    return receipt['pin']
+
+
+def installed_updates(studio, source, items, state=None):
+    """Compare one already verified catalog snapshot with local copies. Never fetch or repin."""
+    import cycles
+    identity, pinned = None, {}
+    if source != 'public':
+        registry.validate(state, source)
+        require(not state['revoked'], 'This catalog is disconnected.')
+        identity = state['source']
+        for history in state['pins'].values():
+            for record in history:
+                package = record['package']
+                pinned[package['name'], package['version']] = package
+    else:
+        require(state is None, 'Unexpected starter subscription.')
+    result, latest = {}, {}
+    for key, item in items.items():
+        name, version = key
+        require(item['source'] == source and (item['name'], item['version']) == key,
+                'Check the selected library source.')
+        if item['revoked']:
+            continue
+        try:
+            number = cycles._version(item)
+            if key in pinned:
+                require(all(item[k] == v for k, v in pinned[key].items()), 'A pinned version changed.')
+            pin = _installed_pin(studio, identity, item)
+        except (OSError, KeyError, TypeError, ValueError, RecursionError, registry.RegistryError):
+            result[key] = dict(updateWarning='Cannot verify this version. Check its source and saved copy.')
+            continue
+        if pin:
+            result[key] = dict(installedPin=pin)
+        if name not in latest or number > latest[name][0]:
+            latest[name] = number, version
+    for (name, version), status in result.items():
+        if 'installedPin' in status and latest[name][1] != version:
+            status['newerVersion'] = latest[name][1]
+    return result
+
+
 def _install(studio, review, raw):
     # Preserve the exact source bytes (including whitespace) and review first.
     # A retry can finish a failed save without replacing a different version.
     store = studio.home / 'catalog'
     registry.private_dir(store)
-    key = graph.digest([review['source'], review['identity'], review['name'], review['version']])
+    key = _copy_key(review, review['identity'])
     receipt = {k: v for k, v in review.items() if k != 'graph'}
     with registry.locked(store):
         destination = store / key
@@ -261,16 +340,16 @@ def _request(studio, op, data, root):
             require(_subscription(root, source) == state, 'The subscription changed. Review again.')
 
     if not key:
+        result = _search(source, items, query, op == 'catalog-suggest')
+        if op == 'catalog-search' and data.get('includeUpdates') is True:
+            status = installed_updates(studio, source, items, state if private else None)
+            result['items'] = [dict(row, **status.get((row['name'], row['version']), {}))
+                               for row in result['items']]
         confirm_source()
-        return _search(source, items, query, op == 'catalog-suggest')
+        return result
     require(key in items and raw, 'Choose an available package and exact version.')
     item = items[key]
-    g = registry.compatible(raw, item['version'])
-    inputs, outputs = graph.interface(g)
-    review = dict(item, graph=g, title=g['name'], effects=graph.effects(g), pin=graph.digest(g),
-                  dependencies=_dependencies(g), identity=identity, head=head, untrusted=True,
-                  inputs=inputs, outputs=outputs, destination='Local workspace')
-    review['preview'] = graph.digest([str(studio.home.resolve()), review])
+    review = _review(studio, item, raw, identity, head)
     if op == 'catalog-review':
         confirm_source()
         return review

@@ -59,6 +59,31 @@ Even with included usage selected, a turn in progress or other clients can
 exhaust the allowance and spend credits. The CLI has no per-turn billing
 lock. If you need a guarantee of zero charges, keep live use off.
 
+### Change a reserve during a hold
+
+If you already saved an included-only account, you can edit **Keep available**
+and choose **Save settings**. Zero means no reserve. This local edit makes no
+account request. It changes the threshold for future turns on this account,
+including later steps of resumed or scheduled work. It leaves credits off and
+preserves the previous result, marker, attempt count and account reference.
+
+The private file `codex-reserve.json` ties the preference to the exact
+`codex-choice.json` record. An older app that does not read this file shows
+the earlier threshold. A new account selection does not inherit it. Reopen
+Settings if another window changed the value.
+
+**Compare account now** is a separate action. When the saved reference
+predates the pending turn, Studio can compare the current account and balance
+against it. The reference is a salted fingerprint of the saved account and
+balance. It is not a balance statement for the time of the turn. A match
+cannot show whether the earlier turn ran, completed or spent credits.
+Leave the hold in place if the result or the charge remains uncertain.
+
+A due model schedule that sees a pending marker pauses before reserving
+the occurrence. After a separate review, **Resume** skips missed triggers
+and starts a new baseline. A schedule that did not see the hold can still
+have a missed trigger. Check automatic schedules before any recovery.
+
 ### What Studio verifies
 
 The account must report a weekly window or both a five-hour and a weekly
@@ -107,10 +132,10 @@ Other clients, older builds and other users or machines do not share the lock.
 
 If a turn might have started, check the run history, service usage and any
 result before continuing. If the outcome is unknown or credits changed, stop.
-To acknowledge your check, open a fresh guarded session and enter the
-reference shown in the separate prompt. The reference applies to that one
-attempt. This records your acknowledgment only. It cannot refund a charge,
-prove the result or start a retry. An unreadable marker holds the route.
+Open the original workspace and choose **Review hold**. A fresh trial cannot
+clear an earlier marker. Compare accounts separately where available.
+Record a review only after independently verifying the exact result and
+its use of allowance or credits. An unreadable marker holds the route.
 Preserve the record with the workspace. Never delete it to continue.
 A person with control over the entire store could replace or erase all its
 files. It provides local recovery, without independent identity assurance.

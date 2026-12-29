@@ -24,6 +24,7 @@ Commands
   OP                   Call an operation with a JSON object. Default is {}.
   session              Exchange one JSON request and response per line.
   mcp                  Serve Studio tools on standard input and output.
+  rehearse             Try a Cycle or one step without saving a run.
   run                  Run an offline Cycle and wait for its result.
   ask                  Preview a Codex proposal request locally.
 
@@ -34,10 +35,20 @@ Examples
   clauck studio describe handoff-submit --summary
   clauck studio handoff-submit --input suggestion.json --summary
   clauck studio validate --graph cycle.json
+  clauck studio rehearse --summary --graph cycle.json --input inputs.json
+  clauck studio rehearse --graph cycle.json --input - --target title
   clauck studio run --graph cycle.json --input inputs.json
   clauck studio --json graph-edit --input edit.json
   clauck studio ask --graph cycle.json < request.txt
   clauck studio ask --send-codex --graph cycle.json < request.txt
+
+For rehearse with --graph, pass typed values keyed by input ID with --input.
+Use {} for no inputs. --target includes the selected step and its prerequisites.
+Without --graph, supply a full request via --input or stdin. See describe rehearse.
+For example, {"graph": ..., "inputs": {}, "samples": {"draft": "example"}}.
+Rehearsal never calls a model, opens a workspace or grants approval. A valid
+report exits with 0 even if a step failed. Check status and simulated.
+Use --summary to hide values. Full reports can include private inputs.
 
 For run, supply a graph file and a JSON object keyed by input node ID.
 Use --input - for a pipe. Use --home to retain journals, including inputs.
@@ -67,6 +78,7 @@ REPAIRS = {
     'invalid_utf8': 'Save the input as UTF-8.',
     'invalid_json': 'Supply one UTF-8 JSON object with unique keys and finite numbers. Check the nesting depth.',
     'request_too_large': 'Reduce the request to 4,100,000 bytes or less.',
+    'rehearsal_rejected': 'Check the graph, input IDs, sample types and target. Use clauck studio describe rehearse.',
     'offline_rejected': 'Check the Cycle, input node IDs, input types, limits and journal directory.',
     'request_rejected': 'Use clauck studio commands to check the operation. Check for effects before you retry.',
 }
@@ -82,6 +94,13 @@ class Parser(argparse.ArgumentParser):
     def error(self, message):
         # argparse can include sensitive argument values in diagnostics.
         raise ValueError('Check the command options. Use clauck studio --help.')
+
+
+class FileOrTarget(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            namespace.repeated = True
+        setattr(namespace, self.dest, values)
 
 
 def home_path(value):
@@ -102,12 +121,14 @@ def parser():
     p.add_argument('--next', action='store_true',
                    help='Wrap one operation in JSON with result and optional read-only nextSteps.')
     p.add_argument('--summary', action='store_true',
-                   help='Show a short report for validate, run, describe, provider, '
+                   help='Show a short report for validate, rehearse, run, describe, provider, '
                         'handoff-submit, handoff-list or handoff-open.')
     p.add_argument('--stable', action='store_true',
                    help='Sort run report keys and omit the unique run ID for comparisons.')
-    p.add_argument('--input', '-i', metavar='FILE', help='Read FILE or - for standard input.')
-    p.add_argument('--graph', type=Path, metavar='FILE', help='Supply a Cycle from a JSON file.')
+    p.add_argument('--input', '-i', action=FileOrTarget, metavar='FILE', help='Read FILE or - for standard input.')
+    p.add_argument('--graph', action=FileOrTarget, type=Path, metavar='FILE', help='Supply a Cycle from a JSON file.')
+    p.add_argument('--target', action=FileOrTarget, metavar='ID',
+                   help='Rehearse one top-level step and its prerequisites with --graph.')
     p.add_argument('--max-nodes', type=int, metavar='N',
                    help='Limit expanded nodes for run (1 to 256, default 256).')
     p.add_argument('--call-limit', type=int, metavar='0',
@@ -119,6 +140,13 @@ def parser():
 
 
 def check_options(args):
+    if args.target is not None and (args.command != 'rehearse' or args.graph is None or not args.target.strip()):
+        raise ValueError('Use --target ID with rehearse --graph FILE.')
+    if args.command == 'rehearse':
+        if getattr(args, 'repeated', False):
+            raise ValueError('Supply each rehearsal option only once.')
+        if args.graph is not None and (args.graph == Path('-') or args.input is None):
+            raise ValueError('Use rehearse --graph cycle.json --input inputs.json or --input - for a pipe.')
     if args.next and args.command in ('commands', 'describe', 'session', 'mcp', 'run', 'ask'):
         raise ValueError('Use --next with one operation from clauck studio commands.')
     if args.summary and (args.json or args.stable or
@@ -179,6 +207,11 @@ def arguments(args):
     else:
         data = object_input(raw)
     if args.graph is not None:
+        if args.command == 'rehearse':
+            # All input IDs, including graph, target and samples, are ordinary keys.
+            data = dict(inputs=data)
+            if args.target is not None:
+                data['target'] = args.target
         if 'graph' in data:
             raise ValueError('Supply the graph only once.')
         data['graph'] = object_input(read_input(args.graph))
@@ -338,6 +371,8 @@ def main(argv=None):
         except RuntimeError:
             raise ValueError('Cannot resolve the workspace directory. Use an absolute path.') from None
         phase = 'offline_rejected' if args.command == 'run' else 'request_rejected'
+        if args.command == 'rehearse':
+            phase = 'rehearsal_rejected'
         if args.command == 'run':
             if threading.current_thread() is not threading.main_thread():
                 return offline(args, home)
@@ -370,6 +405,12 @@ def main(argv=None):
         return 130
     except (OSError, ValueError, RecursionError) as error:
         message = diagnostic(error)
+        if phase == 'rehearsal_rejected' and not isinstance(error, (OSError, RequestError)):
+            # Graph validators can quote untrusted identifiers in rejection messages.
+            if args.summary:
+                message = REPAIRS[phase]
+            elif not args.json:
+                message = json.dumps(message, ensure_ascii=True)[1:-1]
         if '--json-errors' in flags:
             code = 'file_access' if isinstance(error, OSError) else phase
             if isinstance(error, RequestError):

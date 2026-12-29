@@ -11,6 +11,7 @@ import edits
 import examples
 import graph
 import legacy_import
+import provider_review
 import publish
 import schedules
 
@@ -55,6 +56,12 @@ class Workspace:
 
     def _authorize(self, grants, *, enrolling=False):
         if 'inference' in grants:
+            if not enrolling:
+                hold = provider_review.reason(self.studio)
+                if hold in ('prior_attempt', 'trial_storage'):
+                    return schedules.PAUSE_FOR_REVIEW
+                if hold:
+                    return False
             info = self.studio.provider_info()
             graph.require(info['configured'] and not info['reason'],
                           'Choose a provider before scheduling inference.')

@@ -253,17 +253,81 @@ const CycleEditor=(()=>{
     if(preparingBuilder||$('send')?.disabled) throw Error('Wait for the builder to finish.');
     return !(proposal||builderUpdate)||confirm('Discard the pending builder proposal or repair request and change this draft?');
   }
-  function conflictSummary(result,problems){
+  const routeName=e=>e.from+(e.outlet?'.'+e.outlet:'')+' → '+e.to+'.'+e.port;
+  function wireImpact(base,result,old,candidate){
+    const {id,before,after}=result;
+    const step=base.nodes.find(n=>n.id===id);
+    const incoming=base.edges.filter(e=>e.to===id), outgoing=base.edges.filter(e=>e.from===id);
+    // A single input accepts a saved alias. Multiple inputs match the exact port.
+    const input=(ports,e)=>{
+      const keys=Object.keys(ports);
+      return keys.length===1?keys[0]:Object.hasOwn(ports,e.port)?e.port:null;
+    };
+    const label=(g,key)=>g.nodes?.find(n=>n.id===key)?.label||'';
+    const port=(g,key,type)=>`${label(g,key)?'<bdi>'+esc(label(g,key))+'</bdi> · ':''}<code>${esc(key)}</code> · ${esc(type)}`;
+    const rows=[];
+    let reassigned=false;
+    function row(e,previous,next,hint){
+      const from=label(base,e?.from||id),to=e?(label(base,e.to)||e.to):'Parent result';
+      rows.push(`<li><strong><bdi>${esc(from||e?.from||id)}</bdi> → <bdi>${esc(to)}</bdi></strong>
+        <code dir="ltr">${esc(e?routeName(e):id+' → parent result')}</code>
+        <dl><dt>Current</dt><dd>${previous}</dd><dt>Proposed</dt><dd>${next}</dd></dl>
+        <p>${esc(hint)}</p></li>`);
+    }
+    const ins=Object.keys(after.inputs),outs=Object.keys(after.outputs);
+    const repeat=step.kind==='repeat';
+    const invalidRepeat=repeat&&(ins.length!==1||outs.length!==1||after.inputs[ins[0]]!==after.outputs[outs[0]]);
+    for(const e of incoming){
+      const was=input(before.inputs,e),now=input(after.inputs,e);
+      const ambiguous=ins.length===1&&incoming.length>1;
+      if(!ambiguous&&was===now&&before.inputs[was]===after.inputs[now]&&label(old,was)===label(candidate,now)) continue;
+      const type=after.inputs[now];
+      let hint;
+      if(ambiguous) hint='Choose one parent wire for the single input. Disconnect the others in the repair draft.';
+      else if(!now) hint='In the repair draft, select this wire and choose a matching Cycle input. No replacement was selected.';
+      else if(type!==e.type) hint='This wire carries '+e.type+'. The proposed input needs '+type+'. Connect a compatible value in the repair draft.';
+      else if(ins.length>1&&was!==now){
+        reassigned=true;
+        hint='The saved port now matches a different input. Check the assignment in the repair draft.';
+      }else if(now!==e.port) hint='The wire keeps its saved name. It maps to the only input. To replace the alias, select the wire after updating and choose '+now+' under Cycle input.';
+      else hint='The saved wire matches this input. Check whether the value still has the intended meaning.';
+      row(e,port(old,was,before.inputs[was]),now?port(candidate,now,type):'No matching input',hint);
+    }
+    const prior=Object.keys(before.outputs);
+    const whole=(g,keys,ports)=>keys.length===1?port(g,keys[0],ports[keys[0]]):'Whole result · object';
+    for(const e of outgoing.length?outgoing:[null]){
+      if(e?.outlet){
+        const key=e.outlet;
+        if(!Object.hasOwn(after.outputs,key)||before.outputs[key]!==after.outputs[key]) continue; // Listed under repairs.
+        if(label(old,key)!==label(candidate,key)) row(e,port(old,key,before.outputs[key]),
+          port(candidate,key,after.outputs[key]),'This wire still selects the same named output.');
+        continue;
+      }
+      const single=prior.length===1&&outs.length===1;
+      const fieldsMatch=prior.length===outs.length&&prior.every(key=>before.outputs[key]===after.outputs[key]);
+      if(fieldsMatch&&(!single||label(old,prior[0])===label(candidate,outs[0]))) continue;
+      const hint=before.type!==after.type?'The result type changes. Check every step that uses it.':
+        !single?'The result fields change. Check the steps that read those fields.':
+        e?'This wire takes the whole result. The output type stays the same, so the wire needs no change. Check the child steps for changes to the value.':
+          'The parent still returns this step’s value under the same step ID. Its type stays the same.';
+      row(e,whole(old,prior,before.outputs),whole(candidate,outs,after.outputs),hint);
+    }
+    const note=repeat&&step.config.limit===0?'<p>With zero repeats, the input passes through. Studio still checks the child interface.</p>':'';
+    return {invalidRepeat,reassigned,html:rows.length?`<section class="updateWires"><h3>Affected parent connections</h3>${note}<ul>${rows.join('')}</ul></section>`:''};
+  }
+  function conflictSummary(result,problems,invalidRepeat){
     if(!result.error) return '<p class="fitNotice">The parent passes validation with this version.</p>';
     const inputs=Object.entries(result.after.inputs);
     const incoming=graph.edges.filter(e=>e.to===result.id);
     const missing=inputs.filter(([key])=>!incoming.some(e=>inputs.length===1||e.port===key));
     const routes=problems.map(i=>{
-      const route=i.from+(i.outlet?'.'+i.outlet:'')+' → '+i.to+'.'+i.port;
-      return `<li><code>${esc(route)}</code>${i.message===result.error?'':' · '+esc(i.message)}</li>`;
+      const route=routeName(i);
+      const fix=i.from===result.id&&i.outlet&&!Object.hasOwn(result.after.outputs,i.outlet)?
+        ' Select this wire in the repair draft and choose a compatible Source output.':'';
+      return `<li><code>${esc(route)}</code>${i.message===result.error?'':' · '+esc(i.message)}${fix}</li>`;
     });
     return `<div class="broken"><strong>Wiring needs repair</strong><p>${esc(result.error)}</p>
-      ${missing.map(([key,type])=>`<p>Connect a value of type <code>${esc(type)}</code> to <code>${esc(key)}</code>.</p>`).join('')}
+      ${invalidRepeat?'<p>Repeat requires one input and one output of the same type. Keep the current pin or choose a compatible child version. Changing the wires alone cannot fix this.</p>':missing.map(([key,type])=>`<p>Connect a value of type <code>${esc(type)}</code> to <code>${esc(key)}</code>.</p>`).join('')}
       ${routes.length?'<p>Related connections</p><ul>'+routes.join('')+'</ul>':''}
       <p>Keep the current pin or edit a draft. You can save or run the draft after it passes validation.</p></div>`;
   }
@@ -297,17 +361,24 @@ const CycleEditor=(()=>{
     const old=graph.packages[result.previous],candidate=result.graph.packages[pin];
     const chain=versions.get(result.previous)||[];
     const problems=result.conflicts.map(item=>{const e=graph.edges[item.index];return {...item,port:e.port,from:e.from,outlet:e.outlet,to:e.to};});
-    const verdict=conflictSummary(result,problems);
+    const impact=wireImpact(base,result,old,candidate);
+    const verdict=conflictSummary(result,problems,impact.invalidRepeat);
+    const consent=result.changes.length>0||impact.reassigned;
+    // Do not promise that an incompatible or skipped input will receive a value.
+    const warnings=result.changes.map(message=>
+      (result.error||n.kind==='repeat'&&n.config.limit===0)&&message.startsWith('The same wire will feed')?
+        'The child input changed. Check its intended use before continuing.':message);
     modal('Review Cycle update',`<div class="row wrap updateHeading">
       <div class="grow"><div class="kicker">${esc(id)} · only this instance</div><h2>${esc(old.name)}</h2></div>
       <b>v${esc(result.fromVersion)} → v${esc(result.toVersion)}</b>
       ${chain.length>1?field('chooseVersion','Update to',pin,chain.map(v=>v.pin)):''}</div>
-      <div class="updateChecks">${verdict}${result.changes.length?'<div class="broken">'+result.changes.map(x=>'<p>'+esc(x)+'</p>').join('')+
+      ${impact.html}
+      <div class="updateChecks">${verdict}${consent?'<div class="broken">'+warnings.map(x=>'<p>'+esc(x)+'</p>').join('')+
         '<label><input type="checkbox" id="acceptPorts"> I checked how these values will be used</label></div>':''}</div>
       <div class="comparePorts"><div>Current${describe(result.before,result.after,'Removed')}</div><div>Proposed${describe(result.after,result.before,'Added')}</div></div>
       <p>Requested effects · ${esc(result.priorEffects.join(', ')||'none')} → ${esc(result.effects.join(', ')||'none')}</p>
       <details><summary>Inspect changes and exact pins</summary><pre>${esc(result.previous+'\n'+pin)}</pre>${diff(old,candidate)}
-        <h3>Proposed definition</h3>${showData(candidate)}</details>
+        <details><summary>Current definition</summary>${showData(old)}</details><h3>Proposed definition</h3>${showData(candidate)}</details>
       <p class="updateScope">Only <bdi>${esc(id)}</bdi> changes in this draft. Other instances, saved versions and previous runs keep their pins. Use Undo to return to the previous pin before making other edits.</p>
       <div class="row wrap updateActions">${button('cancelUpdate','Keep current','')}<span class="grow"></span>
       ${result.error?button('askRepair','Draft Codex repair…')+button('draftRepair','Edit wiring in draft','primary'):button('applyUpdate','Update pin in draft','primary')}</div>`);
@@ -345,7 +416,7 @@ const CycleEditor=(()=>{
     });
     click(result.error?'draftRepair':'applyUpdate',()=>{
       check();
-      if(result.changes.length&&!$('acceptPorts')?.checked) throw Error('Check the port changes before continuing.');
+      if(consent&&!$('acceptPorts')?.checked) throw Error('Check the port changes before continuing.');
       if(!allowGraphEdit()) return;
       closeModal();
       edit(()=>{

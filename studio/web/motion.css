@@ -1,6 +1,7 @@
 /* Preserve card bounds, wire hit areas and keyboard focus throughout. */
 .studioCue, .studioCue * { pointer-events: none; user-select: none }
 .studioCue { opacity: 0 }
+:root[data-reduce-motion] .studioCue { display: none }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   :root:not([data-reduce-motion]) button:is(.primary, #save, #inbox, #saveAs):enabled {
     transition: background-color 130ms ease, color 130ms ease, scale 155ms cubic-bezier(.2,.8,.3,1);

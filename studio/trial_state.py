@@ -50,8 +50,9 @@ class Ledger:
             self._write(dict(version=1, id='', at=0, status='ready'), new=True)
         self.record = self._read()
 
-    def _read(self):
-        with os.fdopen(os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
+    @staticmethod
+    def _marker(path):
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
             info = os.fstat(stream.fileno())
             _require(_private(info) and stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 512)
             raw = stream.read(513)
@@ -63,6 +64,10 @@ class Ledger:
                      (entry['status'] == 'ready' and entry['id'] == '' and entry['at'] == 0) or
                      (entry['status'] in ('pending', 'checked', 'acknowledged')
                       and re.fullmatch('[a-f0-9]{32}',entry['id']) and entry['at'] > 0)))
+        return entry
+
+    def _read(self):
+        entry = self._marker(self.path)
         retention.verify(self.lock, BINDING, graph.digest(entry))
         return entry
 
@@ -106,6 +111,58 @@ class Ledger:
         with _storage():
             _require(self._read() == self.record)
             self._write(dict(self.record, status='acknowledged'))
+
+
+def inspect_pending():
+    """Return a verified pending receipt or None. Never create or reconcile state."""
+    with inspect_locked() as pending:
+        return pending
+
+
+@contextmanager
+def inspect_locked(*, exclusive=False):
+    """Keep a stable read-only receipt during an operator action, without repair."""
+    with ExitStack() as stack:
+        pending = _inspection(stack, exclusive)
+        yield pending
+
+
+def _inspection(stack, exclusive):
+    with _storage():
+        try:
+            directory = STORE.lstat()
+        except FileNotFoundError:
+            return None
+        _require(stat.S_ISDIR(directory.st_mode) and _private(directory))
+        lock = STORE / 'guarded-turn.lock'
+        # Check the lock last. A first writer must create it before either sibling.
+        for path in (lock.with_suffix('.head'), lock.with_suffix('.json'), lock):
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                continue
+            break
+        else:
+            _require(os.path.samestat(directory, STORE.lstat()))
+            return None
+
+        stream = stack.enter_context(os.fdopen(os.open(
+            lock, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), 'rb'))
+        fd = stream.fileno()
+        info = os.fstat(fd)
+        _require(stat.S_ISREG(info.st_mode) and _private(info) and info.st_nlink == 1)
+        try:
+            fcntl.flock(fd, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise StateError('busy') from None
+        _require(os.path.samestat(info, lock.lstat()))
+        entry = Ledger._marker(lock.with_suffix('.json'))
+        # verify(reconcile=False) accepts either side of a torn commit.
+        # A status check needs one settled head before it can report clear.
+        latest, transition = retention._head(lock, BINDING)
+        _require(not transition and latest.hex() == graph.digest(entry))
+        _require(os.path.samestat(info, lock.lstat()) and os.path.samestat(directory, STORE.lstat()))
+        return entry if entry['status'] == 'pending' else None
 
 
 @contextmanager

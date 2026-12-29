@@ -48,6 +48,18 @@ def _validate(result, cycle):
     yield 'Digest  ' + _line(result['digest'])
 
 
+def _rehearse(report):
+    yield 'Offline rehearsal  ' + _line(report['status'])
+    yield 'No model call, approval or saved run.'
+    if report['simulated']:
+        yield 'This preview uses sample results.'
+    for step in report['steps']:
+        yield f"  {_line(step['id'])}  {_line(step['status'])}"
+    if report['status'] == 'blocked':
+        yield 'Check missing inputs and steps that need a person or an agent sample.'
+    yield 'Omit --summary for details. The report can include private inputs.'
+
+
 def _run(report):
     yield 'Offline run  ' + _line(report['status'])
     if report['retained']:
@@ -101,7 +113,7 @@ def _open(result):
         yield 'Studio could not verify that this decision is still pending.'
 
 
-_VIEWS = {'run': _run, 'describe': _describe, 'provider': _provider,
+_VIEWS = {'run': _run, 'rehearse': _rehearse, 'describe': _describe, 'provider': _provider,
           'handoff-submit': _submit, 'handoff-list': _list, 'handoff-open': _open}
 COMMANDS = frozenset(_VIEWS) | {'validate'}
 

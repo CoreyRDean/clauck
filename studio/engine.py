@@ -56,6 +56,67 @@ def _typed(kind, value):
     return type(value) is {"text": str, "object": dict, "array": list, "boolean": bool}[kind]
 
 
+MODEL_ERRORS = SERVICE_CODES | {
+    "sensitive_material", "account", "allowance", "credit_risk", "stale", "busy", "cancelled", "timeout",
+    "isolation", "size", "unexpected_event", "service_error", "trial_stopped", "protocol", "rpc", "invalid_output",
+    "prior_attempt", "trial_storage", "included_only", "reserve", "provider_changed",
+    "balance_changed", "unavailable", "version", "prompt", "disconnected", "tool", "reference_limit"
+}
+_FAILURE_FIELDS = {
+    "phase": ("preflight", "initialize", "account", "allowance", "thread", "turn", "stream", "output", "audit"),
+    "audit": ("passed", "failed", "not_run", "unknown"),
+    "retry": ("review", "wait", "stop", "unknown"),
+    "httpClass": ("4xx", "5xx"),
+}
+
+
+def _failure(code, attempted, proof):
+    """Copy only bounded adapter facts. Missing facts never imply a turn or a safe retry."""
+    if type(proof) is not dict or type(attempted) is not bool or type(code) is not str or code not in MODEL_ERRORS:
+        return None
+    result = dict(provider="codex", family=code, attempted=attempted)
+    for key, choices in _FAILURE_FIELDS.items():
+        if key == "httpClass" and key not in proof:
+            continue
+        value = proof.get(key)
+        if type(value) is not str or value not in choices:
+            return None
+        result[key] = value
+    return result
+
+
+def _failure_digest(occurrence, event):
+    return spec.digest(["failure-v1", occurrence, event["node"], event["attempt"], event["seq"],
+                        event["status"], event["failure"]])
+
+
+def failure_details(occurrence, event):
+    """Validate before replay or display. The digest detects inconsistent local records."""
+    info = event.get("failure")
+    safe = _failure(event.get("error"), info.get("attempted") if type(info) is dict else None, info)
+    _require(safe and safe == info and event.get("event") == "error" and event.get("provenance") is None
+             and event.get("status") == ("uncertain" if safe["attempted"] else "failed")
+             and (safe["attempted"] or not event.get("evidence"))
+             and type(event.get("attempt")) is int and event["attempt"] > 0
+             and type(event.get("seq")) is int and type(event.get("node")) is str
+             and event.get("failureDigest") == _failure_digest(occurrence, event),
+             "Invalid inference failure evidence")
+    return safe
+
+
+def check_failure_events(run, plan=None):
+    """Older journals have neither field. Never backfill them from current settings."""
+    for event in run["events"]:
+        _require(type(event) is dict, "Invalid journal event")
+        if "failure" not in event and "failureDigest" not in event:
+            continue
+        failure_details(run["events"][0].get("occurrence"), event)
+        if plan is None:
+            plan = _Plan(run["graph"])
+        _require(event["node"] in plan.nodes and uses_model(plan.nodes[event["node"]]),
+                 "Failure evidence outside a model step")
+
+
 def _provenance(data):
     safe = {}
     for field in ("available", "attempted", "tools", "ephemeral", "structured", "guardedTrial", "creditsAllowed",
@@ -520,9 +581,12 @@ class Engine:
         _require(checksum == spec.digest(run), "run checksum mismatch")
         _require(run["id"] == path.stem and run["digest"] == spec.digest(run["graph"]),
                  "run identity or graph mismatch")
+        plan = None
         if ("reference" in run or run.get("protocol") == 4 or "callBudget" in run or "callHold" in run or
                 run["events"][0].get("protocol") == 4):
-            caps.verify(run, {k for k, n in _Plan(run["graph"]).nodes.items() if uses_model(n)})
+            plan = _Plan(run["graph"])
+            caps.verify(run, {k for k, n in plan.nodes.items() if uses_model(n)})
+        check_failure_events(run, plan)
         return run, checksum
 
     def peek(self, run_id, *, activity=False, limit=None):
@@ -896,6 +960,7 @@ class Engine:
         attempt = snapshot["states"][key]
         provenance = None
         invoked = False
+        adapter_returned = False
         reader = None
         referenced = "reference" in snapshot and uses_model(node)
         opening = False
@@ -945,6 +1010,7 @@ class Engine:
                         return
                 invoked = True
                 output, metadata = self.invoke(prompt, json.loads(_json(schema)), cancel=cancelled, **options)
+                adapter_returned = True
                 privacy.screen(output)
                 _require(type(metadata) is dict, "invalid provenance")
                 _require(metadata.get("tools", False) is referenced, "Unexpected reference access.")
@@ -985,12 +1051,7 @@ class Engine:
                 code = getattr(exc, "code", "")
                 if type(code) is not str:
                     code = ""
-                error = code if code in SERVICE_CODES or code in {
-                    "sensitive_material", "account", "allowance", "credit_risk", "stale", "busy", "cancelled", "timeout",
-                    "isolation", "size", "unexpected_event", "service_error", "trial_stopped", "protocol", "rpc", "invalid_output",
-                    "prior_attempt", "trial_storage", "included_only", "reserve", "provider_changed",
-                    "balance_changed", "unavailable", "version", "prompt", "disconnected", "tool", "reference_limit"
-                } else "Inference or output validation failed"
+                error = code if code in MODEL_ERRORS else "Inference or output validation failed"
                 if opening:
                     error = "Cannot verify the selected references. Review the sources again."
             elif type(exc) is ValueError:
@@ -1010,6 +1071,12 @@ class Engine:
                                 state.update(denied=True, token=secrets.token_hex(16))
                 _event(run, "error", key, error=error, status=state["status"], attempt=attempt["attempts"],
                        provenance=provenance, **evidence)
+                if invoked and not adapter_returned:
+                    details = _failure(error, getattr(exc, "attempted", None), vars(exc).get("proof"))
+                    if details and state["status"] == ("uncertain" if details["attempted"] else "failed"):
+                        event = run["events"][-1]
+                        event["failure"] = details
+                        event["failureDigest"] = _failure_digest(run["events"][0].get("occurrence"), event)
             return
 
         with self._edit(path) as run:

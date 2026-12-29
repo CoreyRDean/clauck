@@ -6,7 +6,6 @@ from unittest.mock import Mock, patch
 
 import app
 import codex_adapter as codex
-import provider_review as review
 import trial_state
 
 
@@ -23,7 +22,7 @@ class ProviderReview(unittest.TestCase):
         self.log.record = dict(status='pending', at=123, id='a' * 32, version=1)
         self.log._read = lambda: self.log.record.copy()
         self.log._write = Mock(side_effect=lambda row: setattr(self.log, 'record', row))
-        self.stat = self.stub(review.os, 'lstat')
+        self.inspect = self.stub(trial_state, 'inspect_pending', side_effect=self.log.pending)
         self.lock = self.stub(trial_state, 'locked', return_value=nullcontext(self.log))
         self.process = self.stub(codex, '_process', return_value=nullcontext((None, None)))
         self.start = self.stub(codex._Server, 'start')
@@ -42,9 +41,10 @@ class ProviderReview(unittest.TestCase):
         return self.host.request('provider-ack', dict(ticket=ticket, confirmed=confirmed))
 
     def test_inaccessible_is_not_clear_and_absent_is_read_only(self):
-        self.stat.side_effect = PermissionError
+        self.inspect.side_effect = trial_state.StateError('trial_storage')
         self.assertEqual(self.hold(), dict(status='unavailable', reason='trial_storage'))
-        self.stat.side_effect = FileNotFoundError
+        self.inspect.side_effect = None
+        self.inspect.return_value = None
         self.assertEqual(self.hold(), dict(status='clear'))
         self.lock.assert_not_called()
         self.process.assert_not_called()

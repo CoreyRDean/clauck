@@ -100,3 +100,16 @@
 
 .repairSummary button { width: 100%; white-space: normal; margin-top: 6px }
 .repairSummary p { overflow-wrap: anywhere }
+
+.updateWires { margin-block: 14px; overflow-wrap: anywhere }
+.updateWires ul { list-style: none; margin: 0; padding: 0 }
+.updateWires li { border-block-start: 1px solid var(--line); padding-block: 10px }
+.updateWires li > code { display: block; color: var(--muted); margin-top: 3px }
+.updateWires dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0 }
+.updateWires dt { color: var(--muted) }
+.updateWires dd, .updateWires p { margin: 0 }
+.updateWires code { white-space: normal; overflow-wrap: anywhere }
+@media (max-width: 480px) {
+  .updateWires dl { grid-template-columns: minmax(0, 1fr) }
+  .updateWires dd + dt { margin-top: 4px }
+}

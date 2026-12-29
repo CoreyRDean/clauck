@@ -51,7 +51,7 @@ dialog.designer{width:min(1000px,95vw)}
 .question .prefill{margin:0}
 .answerCard{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:14px;margin:0;background:white;border:1px solid #d7deeb;border-radius:12px;cursor:pointer;font-size:14px}
 .answerCard:hover{border-color:#91a4da}
-.answerCard:has(:checked){background:#f3f6ff;border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.answerCard:has(:checked){background:#f3f6ff;border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
 .answerCard input{flex:none;width:16px;height:16px;padding:0;margin:2px 0 0;accent-color:var(--blue);box-shadow:none}
 .answerCard :focus-visible{outline-offset:3px}
 .optionBody{flex:1;font-weight:400;overflow-wrap:anywhere}
@@ -143,6 +143,8 @@ dialog.decisions{scroll-padding-bottom:120px}
 .designer #choiceHelp{font-size:13px;line-height:1.5;color:#46556d;margin:6px 0 12px}
 .designer #choiceHelp code{color:#126c62}
 #reviewDetails .question{overflow-wrap:anywhere;padding-bottom:12px;border-bottom:1px solid var(--line)}
+#reviewDetails .answerLabels{display:block;line-height:1.5}
+#reviewDetails .answerLabels bdi{display:inline;font-weight:480}
 #reviewDetails .question .grow{min-width:0}
 #reviewDetails .question button,.revisionNotice button{color:var(--blue)}
 

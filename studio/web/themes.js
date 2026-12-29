@@ -31,6 +31,12 @@
     root.dataset.accent = choice.accent.toLowerCase();
     root.toggleAttribute('data-more-contrast', choice.contrast || contrast.matches);
     root.toggleAttribute('data-reduce-motion', choice.motion || motion.matches);
+    // Send only the fixed palette name and the resolved scheme. The Mac host
+    // draws the mark locally. Browser sessions need no native bridge.
+    if (send) {
+      try { window.webkit?.messageHandlers?.studioAccent?.postMessage({accent:choice.accent, scheme}); }
+      catch { /* A replaced web view cannot receive appearance updates. */ }
+    }
     if (!panel) return;
     for (const input of panel.querySelectorAll('input[type=radio]')) {
       input.checked = choice[input.name] === input.value;
@@ -76,12 +82,12 @@
       if (send || typeof api !== 'function') return;
       send = api;
       // A choice made during startup takes precedence over the bootstrap response.
-      if (pending) save();
+      if (pending) { apply(); save(); }
       else if (modes.includes(value?.mode) && accents.includes(value?.accent) &&
                typeof value.contrast === 'boolean' && typeof value.motion === 'boolean') {
         choice = settings(value);
         apply();
-      }
+      } else apply();
     }
   };
 

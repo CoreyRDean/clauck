@@ -187,7 +187,7 @@ input[name=accent]:checked + .themeSample::after {
 
 /* Shared editor surfaces */
 :focus-visible { outline-color: var(--blue) }
-#intent:focus-visible, #graphSearch:focus-visible {
+#graphSearch:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 1px;
 }
@@ -226,6 +226,20 @@ button:active { background: var(--wash) }
 #outline .active, #compose:focus-within { border-color: var(--blue) }
 #outline .item:is(.active,:hover) { background: var(--wash); color: var(--blue) }
 #compose { box-shadow: var(--shadow) }
+/* The composer measures scrollHeight, which excludes borders. */
+#ask #intent {
+  background-color: var(--subtle);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+#ask #intent:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+@media (forced-colors: active) {
+  #ask #intent { outline: 1px solid CanvasText }
+  #ask #intent:focus-visible { outline: 2px solid Highlight }
+}
 ::placeholder { color: var(--muted); opacity: 1 }
 #providerLine, #reviewSend, .foot { color: var(--muted) }
 #draftLine, .good, .savedDraft, .draftTools { color: var(--ok) }

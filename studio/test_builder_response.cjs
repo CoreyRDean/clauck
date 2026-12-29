@@ -15,7 +15,7 @@ function control(id){
   return el;
 }
 const document={body:{dataset:{}},getElementById:get},requests=[],calls=[];
-for(const id of 'send intent mode thread draftLine draftInfo locateIssue providerLine reviewSend sendScope modal'.split(' '))control(id);
+for(const id of 'send intent mode thread draftLine draftInfo locateIssue providerLine providerSettings reviewSend sendScope modal'.split(' '))control(id);
 get('mode').value='codex';
 const env=vm.createContext({document,window:{addEventListener(){}},location:{},sessionStorage:{getItem(){}},
   setTimeout:()=>0,clearTimeout(){},event:{preventDefault(){}},calls,requests,

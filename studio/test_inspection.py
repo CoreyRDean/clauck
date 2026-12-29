@@ -216,36 +216,20 @@ class InspectionTests(unittest.TestCase):
             self.assertIs(report['attempted'],attempted)
             self.assertEqual('may have started' in report['error'],attempted)
 
-    def test_reconciliation_requires_a_current_deliberate_answer(self):
+    def test_a_new_trial_cannot_verify_a_previous_turn_by_echoing_its_reference(self):
         from unittest.mock import patch
-        from types import SimpleNamespace
         storage = app.trial_state
         with patch.object(storage, 'STORE', Path(self.folder.name)/'trial'):
+            self.assertTrue(app.trial_start_allowed())
+            self.assertFalse(storage.STORE.exists())
             with storage.locked() as ledger:
                 ledger.begin()
                 first = ledger.pending()
-            reply = first['id'][:10]
-            with patch.object(app.sys.stdin,'isatty',return_value=False), patch('builtins.input') as ask:
-                self.assertFalse(app.reconcile_trial(False))
-                ask.assert_not_called()
-            with patch.object(app.subprocess, 'run',return_value=SimpleNamespace(returncode=0,stdout=b'TRIAL\n')):
-                self.assertFalse(app.reconcile_trial(True))
-            def changed(*args,**kwargs):
-                with storage.locked() as ledger:
-                    ledger.acknowledge(first)
-                    ledger.begin()
-                return SimpleNamespace(returncode=0,stdout=(reply+'\n').encode())
-            with patch.object(app.subprocess,'run',side_effect=changed):
-                with self.assertRaisesRegex(storage.StateError,'prior_attempt'):
-                    app.reconcile_trial(True)
-            with storage.locked() as ledger:
-                current = ledger.pending()
-                self.assertNotEqual(first, current)
-            with patch.object(app.sys.stdin,'isatty',return_value=True), patch('builtins.input',return_value=current['id'][:10]):
-                self.assertTrue(app.reconcile_trial(False))
-            with patch.object(app.subprocess,'run') as dialog:
-                self.assertTrue(app.reconcile_trial(True))
+            with patch.object(app.subprocess, 'run') as dialog, patch('builtins.input') as ask:
+                self.assertFalse(app.trial_start_allowed())
                 dialog.assert_not_called()
+                ask.assert_not_called()
+            self.assertEqual(first, storage.inspect_pending())
             self.assertEqual(self.calls, [])
 
     def test_close_surfaces_unreadable_or_unwritten_checkpoint(self):

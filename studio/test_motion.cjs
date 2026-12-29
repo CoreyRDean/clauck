@@ -18,6 +18,8 @@ class Element{
 }
 let muted=false,observer,timer,groups,nodes;
 const window=new Target(),document=new Target(),media=new Target();
+const allowedQuery='(prefers-reduced-motion: no-preference) and (forced-colors: none)';
+media.matches=true;
 document.documentElement={hasAttribute(k){assert.equal(k,'data-reduce-motion');return muted;}};
 document.querySelector=q=>{assert.equal(q,'dialog[open]');return document.modal;};
 document.querySelectorAll=q=>{
@@ -27,7 +29,7 @@ document.querySelectorAll=q=>{
 };
 document.createElement=()=>new Element();
 const motion=vm.runInNewContext(read('js')+'\nStudioMotion',{
-  document,window,matchMedia:q=>{assert.equal(q,'(prefers-reduced-motion: reduce)');return media;},
+  document,window,matchMedia:q=>{assert.equal(q,allowedQuery);return media;},
   MutationObserver:class{
     constructor(fn){observer=fn;}
     observe(el,options){assert.equal(el,document.documentElement);assert.equal(options.attributeFilter[0],'data-reduce-motion');}
@@ -132,10 +134,10 @@ for(const kind of ['cycle','repeat']){
 }
 for(const block of ['system','setting','hidden','modal','skip']){
   const {frame}=sample();
-  media.matches=block==='system';muted=block==='setting';
+  media.matches=block!=='system';muted=block==='setting';
   document.hidden=block==='hidden';document.modal=block==='modal';
   frame(block==='skip');quiet();
-  media.matches=muted=document.hidden=document.modal=false;
+  media.matches=true;muted=document.hidden=document.modal=false;
   frame();quiet();
 }
 for(const stop of [()=>observer(),()=>media.emit('change'),()=>document.emit('visibilitychange'),
@@ -146,7 +148,8 @@ sample().frame();window.emit('pagehide',{persisted:false});quiet();
 assert(!observer&&!window.events.size&&!document.events.size&&!media.events.size);
 sample().frame();quiet();
 const css=read('css');
-assert.match(css,/prefers-reduced-motion: no-preference/);
+assert(css.includes('@media '+allowedQuery));
+assert.match(css,/:root\[data-reduce-motion\] \.studioCue\s*\{\s*display: none/);
 assert.match(css,/pointer-events: none/);
 assert.doesNotMatch(css,/infinite/);
 console.log('Motion checks passed.');

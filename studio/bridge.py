@@ -74,6 +74,18 @@ _register('draft-list', 'read', 'List retained drafts without request text')
 _register('draft-load', 'read', 'Load one draft for a saved pin or the empty pin', 'pin')
 _register('draft-save', 'write', 'Keep a private local draft at its current revision', 'pin version graph:o intent')
 _register('draft-delete', 'operator', 'Discard the specified draft revision', 'pin version')
+_register('rehearse', 'read', 'Try a Cycle or one step offline without starting a run',
+          'graph:o inputs?:o rawInputs?:o target? samples?:o rawSamples?:o',
+          'Supply inputs keyed by input ID or rawInputs with text fields. Use {} for no inputs. '
+          'Optional target is a top-level step ID. Its prerequisites are included. '
+          'Use samples for agent outputs or rawSamples for JSON text keyed by agent ID. '
+          'No provider, decision or journal. Check status and simulated. Results can include private inputs.')
+_rehearsal_schema = _OPERATIONS['rehearse']['inputSchema']
+_rehearsal_schema['oneOf'] = [dict(required=[key]) for key in ('inputs', 'rawInputs')]
+_rehearsal_schema['not'] = dict(required=['samples', 'rawSamples'])
+for _key in ('rawInputs', 'rawSamples'):
+    _rehearsal_schema['properties'][_key]['additionalProperties'] = dict(type='string')
+
 _INPUTS = 'graph:o grants:a step?:b inputs?:o rawInputs?:o callLimit?:n'
 _register('start', 'effect', 'Start one occurrence with explicit grants', _INPUTS + ' occurrence',
           'Use a stable 32-character lowercase hex occurrence. Supply inputs or rawInputs. '
@@ -179,7 +191,7 @@ def _agent_guide(tool):
             boundary('Propose an edit', 'Set mode to "local" for studio_build. A person controls '
                      'whether to send a prompt that uses allowance.', 'graph-edit', 'validate'),
             boundary('Run a Cycle', 'MCP starts offline graphs only. Set grants to [] and omit '
-                     'callLimit. A person must review model access.', 'validate', 'read'),
+                     'callLimit. A person must review model access.', 'validate', 'rehearse', 'read'),
             boundary('Resume work', 'Check the latest event sequence before continuing. '
                      'A person must reconcile uncertain attempts.', 'read'),
             boundary('Review a decision', 'Use studio_handoff-submit to save advice. '
@@ -305,6 +317,10 @@ class Session:
             self._authorize(name, arguments)
             if name == 'capabilities':
                 return _agent_guide(arguments.get('tool'))
+            if name == 'rehearse':
+                # Use only supplied data, even if the session already has a workspace.
+                import rehearsal
+                return rehearsal.request(arguments)
             if self.studio is None:
                 self.studio = app.Studio(self.home)
             result = self._request(name, arguments)

@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="values.css">
 <link rel="stylesheet" href="provider-hold.css">
 <link rel="stylesheet" href="form-designer.css">
+<link rel="stylesheet" href="form-picker.css">
 <link rel="stylesheet" href="themes.css">
 <link rel="stylesheet" href="cards.css">
 <link rel="stylesheet" href="decision-form.css">
@@ -35,11 +36,15 @@
 <link rel="stylesheet" href="plan-summary.css">
 <link rel="stylesheet" href="replay.css">
 <link rel="stylesheet" href="run-actions.css">
+<link rel="stylesheet" href="rehearsal.css">
 <link rel="stylesheet" href="motion.css">
 <script defer src="contracts.js"></script>
 <script defer src="values.js"></script>
 <script defer src="compare.js"></script>
 <script defer src="evidence-presenter.js"></script>
+<script defer src="prefill-inventory.js"></script>
+<script defer src="form-issues.js"></script>
+<script defer src="prefill-picker.js"></script>
 <script defer src="forms.js"></script>
 <script defer src="layout-tour.js"></script>
 <script defer src="references.js"></script>
@@ -69,6 +74,7 @@
 <script defer src="activity-controller.js"></script>
 <script defer src="provider-hold.js"></script>
 <script defer src="motion.js"></script>
+<script defer src="rehearsal.js"></script>
 <script defer src="studio.js"></script>
 </head>
 <body>
@@ -82,6 +88,7 @@
   <span id="status" role="status"></span>
   <button id="saveAs" data-icon="copy" title="Make a Copy (⇧⌘S)">Make a Copy</button>
   <button id="save" class="raised" data-icon="save">Save</button>
+  <button id="trySafely" class="raised" title="Try safely in a local rehearsal" disabled>Try safely</button>
   <button id="start" class="primary" data-icon="play">Run</button>
 </header>
 <main>

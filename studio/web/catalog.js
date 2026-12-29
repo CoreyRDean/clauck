@@ -124,7 +124,9 @@ window.Catalog=(()=>{
     function search(suggest){
       const text=query.trim().replace(/(^|\s)v(?=\d+(?:\.\d+){0,2}(?:\s|$))/gi,'$1');
       if(suggest&&!text) throw Error('Enter a topic to find related Cycles.');
-      return request(suggest?'catalog-suggest':'catalog-search',{...scope(),query:suggest?text:''},result=>{
+      const args={...scope(),query:suggest?text:''};
+      if(!suggest) args.includeUpdates=true;
+      return request(suggest?'catalog-suggest':'catalog-search',args,result=>{
         if(result.source!==source.source||!Array.isArray(result.items)||
            result.items.some(item=>item?.source!==source.source)) throw Error('Check the selected library source.');
         rows=result.items;
@@ -205,6 +207,17 @@ window.Catalog=(()=>{
       on('Suggest',()=>search(true));
       filter();
     }
+    function updateStatus(item,detail=false){
+      if(suggested) return '';
+      if(item.updateWarning) return detail?'Update status unavailable. Check your saved copy in Local graphs.':'Update status unavailable';
+      const {installedPin,newerVersion}=item;
+      if(typeof installedPin!=='string'||!/^[a-f0-9]{64}$/.test(installedPin)) return '';
+      if(!newerVersion) return 'Installed';
+      if(typeof newerVersion!=='string'||!/^\d{1,9}\.\d{1,9}\.\d{1,9}$/.test(newerVersion))
+        return 'Update status unavailable';
+      const label='Newer version available · v'+newerVersion;
+      return detail?'This version is installed. '+label+'. Compatibility has not been checked. Select the newer version to inspect it.':label;
+    }
     function filter(){
       const list=$('catList'),panel=$('catDetail'),count=$('catCount');
       // Normalize composed accents and common case folds for local filtering.
@@ -241,9 +254,11 @@ window.Catalog=(()=>{
         });
         const reviewLabel=suggested?(remote()?'Review suggestion via GitHub':'Review suggestion'):
           (remote()?'Inspect via GitHub':'Inspect version');
+        const status=updateStatus(item,true);
         panel.innerHTML=`<h2>${esc(item.title)}</h2><p>${esc(item.summary)}</p>
           ${remote()?'<dl>'+pair('Package',item.name)+pair('Version',item.version)+pair('Run behavior',effect(item))+pair('SHA-256',item.sha256)+'</dl>':
             '<p class="catRun">Version '+esc(item.version)+' · '+esc(effect(item))+'</p>'}
+          ${status?'<p>'+esc(status)+'</p>':''}
           ${item.revoked?'<p class="bad">The source revoked this version.</p>':action('Review',reviewLabel,'primary')}
           ${suggested&&!item.revoked?'<p class="catSuggestion">Check the steps and license before you decide. Review does not install or run this Cycle.</p>':''}
           ${remote()?'<p>'+instruction+'</p>':suggested||item.revoked?'':'<p>Inspect the steps and license before installing. Inspection does not install or run this Cycle.</p>'}
@@ -253,7 +268,8 @@ window.Catalog=(()=>{
       }
       matches.forEach((item,i)=>{
         const row=document.createElement('button');
-        row.innerHTML=icon('graph',19)+'<span>'+esc(item.title)+'<small>v'+esc(item.version)+' · '+esc(item.revoked?'Revoked':effect(item))+'</small></span>';
+        const status=updateStatus(item);
+        row.innerHTML=icon('graph',19)+'<span>'+esc(item.title)+'<small>v'+esc(item.version)+' · '+esc(item.revoked?'Revoked':effect(item))+'</small>'+(status?'<small>'+esc(status)+'</small>':'')+'</span>';
         row.onfocus=row.onclick=()=>{if(selected!==item) pick(item);};
         row.onkeydown=e=>{
           if(e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||!['ArrowDown','ArrowUp','Home','End'].includes(e.key)) return;
@@ -496,7 +512,7 @@ window.Catalog=(()=>{
             ${details('Pull request and review ID',showData({pull:v.pull,review:v.review}))}
             <p>${esc(v.rollback)}</p>
             <label><input type="checkbox" id="catRights">${esc(v.rights)}</label>
-            <label>Type <code>${esc(v.confirm)}</code> to authorize this submission<input id="catPhrase" autocomplete="off" spellcheck="false"></label>
+            <label>Type <code>${esc(v.confirm)}</code> to authorize this submission<input id="catPhrase"${exactText}></label>
             <div class="catBar">${action('Edit','Edit details')}<span class="grow"></span>${action('Submit','Submit draft PR','primary')}</div>`);
           $('catText').textContent=v.text;
           const rights=$('catRights'),phrase=$('catPhrase'),submit=$('catSubmit');

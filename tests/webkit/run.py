@@ -17,13 +17,21 @@ ALLOWED = frozenset(('updates', 'parse', 'validate', 'save', 'inbox', 'pin',
 
 
 CASES = {
+    'reserve.js': (),
+    'rehearsal.js': ('rehearse',),
     'graph.js': ('save',),
     'command.js': (),
     'empty.js': (),
+    'library-repair.js': (),
     'copy.js': ('save', 'copy-graph'),
     'json-draft.js': (),
     'connect.js': (),
     'gate-form.js': ('form',),
+    'form-prefill.js': ('form',),
+    'form-option.js': ('form', 'save'),
+    'form-repair.js': ('form', 'save'),
+    'form-types.js': ('decision', 'preview-answers', 'defer'),
+    'manual.js': ('decision','preview-answers'),
     'human-return.js': ('decision', 'defer'),
     'loop.js': (),
     'layout.js': (),
@@ -45,6 +53,10 @@ def restricted(app, home, refused, case=None):
         refused.append('provider')
         raise ValueError('No provider in the fixture')
 
+    if case == 'reserve.js':
+        import webkit_reserve
+        return webkit_reserve.fixture(app, home, refused, deny)
+
     class Fixture(app.Studio):
         def request(self, op, data, **kwargs):
             if op not in allowed:
@@ -56,6 +68,31 @@ def restricted(app, home, refused, case=None):
 
 
 def seed(app, studio, case):
+    if case == 'library-repair.js':
+        import webkit_library_seed
+        return webkit_library_seed.seed(app, studio)
+    if case == 'form-types.js':
+        import webkit_form_seed
+        return webkit_form_seed.seed(app, studio)
+    if case == 'manual.js':
+        fields = [dict(id='selected_activities', label='Which activities?', kind='multiple',
+                       required=True, source='', help='', options=[
+                           dict(label='Reading',value='reading_1',detail='',source=''),
+                           dict(label='Workshop',value='workshop_2',detail='',source='')]),
+                  dict(id='sign_text',label='Sign text',kind='text',required=False,source='/card',help='',options=[]),
+                  dict(id='attendees',label='How many?',kind='number',required=True,source='',help='',options=[])]
+        form = dict(version=1,mode='manual',fields=fields,instructions='')
+        n = app.examples.node
+        g = app.examples.cycle('Library workshop', [
+            n('card','Greeting','input',0),
+            n('gate','Plan an event','human',1,out='object',prompt='Prepare the welcome sign.',form=form)
+        ], [('card','gate')])
+        if app.graph.effects(g):
+            raise ValueError('The manual fixture must stay offline')
+        key = studio.engine.create(g, dict(card='Welcome to River Library!'), [])
+        if studio.engine.advance(key)['status'] != 'waiting':
+            raise ValueError('The form did not open')
+        return key
     if case == 'human-return.js':
         router = next(g for g in app.examples.library() if g['name'] == 'Review router')
         if app.graph.effects(router):
@@ -68,6 +105,18 @@ def seed(app, studio, case):
 
 
 def verify_case(app, studio, case, result, pending):
+    if case == 'library-repair.js':
+        import webkit_library_seed
+        return webkit_library_seed.verify(app, studio, result, pending)
+    if case == 'rehearsal.js':
+        if any(studio.runs.iterdir()) or any(studio.library.iterdir()):
+            raise ValueError('Rehearsal created durable work')
+        return
+    if case == 'reserve.js':
+        return studio.verify_reserve(result)
+    if case == 'form-types.js':
+        import webkit_form_seed
+        return webkit_form_seed.verify(app, studio, result, pending)
     if case == 'human-return.js':
         ticket, = studio.request('inbox', {})['items']
         if ticket['id'] != pending or ticket['node'] != 'gate' or not pending.startswith(result['runPrefix']):
@@ -75,6 +124,10 @@ def verify_case(app, studio, case, result, pending):
         view = studio.inbox.read(pending, 'gate', ticket['token'])
         if view['digest'] != result['digest'] or view['draft']['note'] != result['note']:
             raise ValueError('The reopened draft differs from the saved one')
+    elif case == 'manual.js':
+        if studio.engine.read(pending)['status'] != 'waiting' or result['answers'] != dict(
+                attendees=0, sign_text='Welcome, readers!', selected_activities=['reading_1','workshop_2']):
+            raise ValueError('The draft answers changed or the rehearsal submitted a decision')
     elif case == 'schedule.js':
         if studio.request('schedule-list', {})['schedules']:
             raise ValueError('Preview changed the schedule list')
@@ -118,6 +171,7 @@ def run(args, home):
     os.environ.update(HOME=str(home), TMPDIR=str(home), CFFIXED_USER_HOME=str(home),
                       PATH='/usr/bin:/bin', LANG='en_US.UTF-8')
     sys.path.insert(0, str(args.studio.resolve(strict=True)))
+    sys.path.insert(1, str(HERE))
     import app
     refused = []
     case, script = prepare(args.case)

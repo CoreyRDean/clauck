@@ -17,7 +17,7 @@ const Sources=(()=>{
           <div id="proofBox${i}" class="archive" hidden>
             <label>Original inventory<input type="file" id="inventory${i}" accept=".json,application/json"></label>
             <label>${pin?'Inventory SHA-256 pinned in graph':'Expected inventory SHA-256'}
-              <input id="pin${i}" value="${esc(pin)}" ${pin?'readonly':''} spellcheck="false" autocomplete="off"></label>
+              <input id="pin${i}" value="${esc(pin)}"${pin?' readonly':''}${exactText}></label>
             <p>Use the full inventory digest kept separately. Studio checks names and bytes. The picker cannot check the original file permissions.</p>
           </div>
           ${button('freeze'+i,'Check again')}

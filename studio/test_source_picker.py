@@ -12,7 +12,7 @@ import unittest
 class SourcePickerTest(unittest.TestCase):
     def test_callback(self):
         source = Path(__file__).with_name('mac').joinpath('Main.swift').read_text()
-        library, marker, _ = source.partition('\nlet app = NSApplication.shared')
+        library, marker, _ = source.partition('\n@main\nenum ClauckStudioMain')
         self.assertTrue(marker)
         self.assertTrue('add(self, name: "studioSources")' in library)
         with tempfile.TemporaryDirectory() as folder:
@@ -21,13 +21,28 @@ class SourcePickerTest(unittest.TestCase):
             env = dict(HOME=folder, PATH='/usr/bin:/bin', TMPDIR=folder)
             subprocess.run(['/usr/bin/xcrun', 'swiftc', '-swift-version', '5', '-target',
                             platform.machine() + '-apple-macos14.0', '-module-cache-path',
-                            folder + '/modules', str(path), '-o', folder + '/probe'],
+                            folder + '/modules', str(path), str(Path(__file__).resolve().parent / 'mac/Icon.swift'), '-o', folder + '/probe'],
                            env=env, check=True)
             subprocess.run([folder + '/probe'], env=env, check=True)
 
 
 PROBE = r"""
 import JavaScriptCore
+var renders = Set<Data>()
+for mode in ["Light", "Dark"] {
+    for accent in StudioMark.Accent.allCases {
+        let payload = ["accent":accent.rawValue, "scheme":mode]
+        let mark = StudioMark(payload)!
+        precondition(mark.dark == (mode == "Dark") && mark.accent == accent)
+        let data = mark.bitmap(128)!.representation(using:.png,properties:[:])!
+        precondition(renders.insert(data).inserted)
+    }
+}
+precondition(renders.count == 10)
+for bad: Any in ["Blue", ["scheme":"Dark"], ["accent":"Orange","scheme":"System"],
+                 ["accent":"Rose","scheme":"Dark","url":"unused"], ["accent":"Flame","scheme":"Dark"]] {
+    precondition(StudioMark(bad) == nil)
+}
 let root = "http://127.0.0.1:51511/"
 let origin = URL(string: root + "#temporary")!
 let page = URL(string: root)!

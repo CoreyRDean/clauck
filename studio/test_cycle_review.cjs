@@ -89,6 +89,92 @@ async function test(overrides={}) {
   await assert.rejects(stale,/changed/i);
   assert.equal(ctx.graph.nodes[1].label,'Unsaved edit');
 
+  // Use the actual review dialog and consent handlers for each mapping.
+  const saved=structuredClone(ctx.graph);
+  ctx.esc=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  child.label='Prepare the name';
+  ctx.graph.nodes[1].label='Name <from form>';
+  ctx.graph.edges[0].outlet='full';
+  ctx.graph.edges.push({from:'input',to:'sibling',port:'source',type:'text',when:'always'});
+  ctx.graph.nodes.push({...child,id:'sibling'});
+  ctx.graph.packages.a.nodes=[{id:'source',label:'Original name'}];
+  async function inspect(custom,verify){
+    const before=structuredClone(ctx.graph);
+    const request=start();
+    const response=report('c');
+    response.graph.nodes[0].kind=child.kind;
+    response.graph.packages.c.nodes=[{id:'source_v2',label:'Display name'},{id:'caps_v2',label:'Uppercase'}];
+    Object.assign(response,custom);
+    requests.shift().resolve(response);
+    await request;
+    verify(rendered);
+    $('cancelUpdate').onclick();
+    assert.deepEqual(ctx.graph,before);
+    assert.equal(edits,0);
+  }
+  const changed={...ports,inputs:{source_v2:'text'}};
+  await inspect({after:changed},html=>{
+    assert.match(html,/input.full → child.source/);
+    assert.match(html,/Name &lt;from form&gt;/);
+    assert.doesNotMatch(html,/Name <from form>|sibling\.source/);
+    assert.match(html,/Original name[\s\S]*source[\s\S]*Display name[\s\S]*source_v2/);
+    assert.match(html,/Cycle input/);
+    assert.ok($('applyUpdate').disabled);
+  });
+  ctx.graph.edges[0].port='alias';
+  await inspect({after:{...ports,inputs:{alias:'text',more:'text'}},changes:[],error:'Missing more'},html=>{
+    assert.match(html,/input.full → child.alias/);
+    assert.match(html,/different input/);
+    assert.ok($('draftRepair').disabled);
+    assert.throws(()=>$('draftRepair').onclick(),/Check the port changes/);
+  });
+  await inspect({after:{...ports,inputs:{source_v2:'number'}},error:'Type mismatch',
+    changes:['The same wire will feed a renamed input. Confirm what that input means.']},html=>{
+    assert.match(html,/needs number/);
+    assert.doesNotMatch(html,/will feed/);
+    assert.ok(!$('applyUpdate'));
+  });
+  ctx.graph.edges[0].port='source';
+  await inspect({before:{...ports,inputs:{source:'text',other:'text'}},
+    after:{...ports,inputs:{alternate:'text',other:'text'}},changes:[],error:'Missing source'},html=>{
+    assert.match(html,/No matching input/);
+    assert.doesNotMatch(html,/will feed/);
+  });
+  ctx.graph.edges.push({from:'child',outlet:'title',to:'card',port:'line',type:'text',when:'always'});
+  await inspect({after:{...ports,outputs:{caption:'text'}},changes:[],error:'Missing title',
+    conflicts:[{index:2,message:'Output title was removed'}]},html=>{
+    assert.match(html,/child.title → card.line/);
+    assert.match(html,/Source output/);
+  });
+  ctx.graph.edges.pop();
+  ctx.graph.packages.a.nodes.push({id:'caps',label:'Uppercase'});
+  const renamedOutput={before:{inputs:{source:'text'},outputs:{caps:'text'},type:'text'},
+    after:{inputs:{source:'text'},outputs:{caps_v2:'text'},type:'text'},changes:[]};
+  ctx.graph.edges.push({from:'child',to:'card',port:'line',type:'text',when:'always'});
+  await inspect(renamedOutput,html=>{
+    assert.match(html,/child → card.line/);
+    assert.match(html,/caps<\/code>[\s\S]*caps_v2<\/code>/);
+    assert.match(html,/whole result[\s\S]*wire needs no change/);
+    assert.ok(!$('acceptPorts'));
+    assert.ok(!$('applyUpdate').disabled);
+  });
+  ctx.graph.edges.pop();
+  await inspect(renamedOutput,html=>{
+    assert.match(html,/child → parent result/);
+    assert.match(html,/same step ID/);
+    assert.ok(!$('acceptPorts'));
+  });
+  child.kind='repeat';child.config.limit=0;
+  await inspect({after:{...ports,inputs:{source:'text',extra:'text'}},error:'Invalid repeat'},html=>{
+    assert.match(html,/Repeat requires/);
+    assert.doesNotMatch(html,/Connect a value of type/);
+  });
+  Object.assign(ctx.graph,saved);
+  // Restore the selected object reference for the remaining guard checks.
+  delete child.label;
+  Object.assign(child,saved.nodes[0]);
+  ctx.graph.nodes[0]=child;
+
   const incompatible=start();
   const problem=report('c');
   problem.error='Missing a value';

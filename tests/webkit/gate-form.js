@@ -31,7 +31,9 @@ enter('fieldKind', 'number');
 enter('fieldId', 'finish');
 enter('answer1', '0');
 press('checkSample');
-check(!find('#authorError').hidden && find('#sampleResult').hidden, 'Duplicate output name accepted');
+check(find('#fieldId').getAttribute('aria-invalid')==='true' && !find('#fieldIssue').hidden &&
+      find('#fieldIssueText').textContent.includes('finish') && find('#sampleResult').hidden,
+      'Missing inline diagnosis for duplicate output name');
 enter('fieldId', 'spares');
 press('up');
 check(find('#answer0').value === '0' && find('#answer1opt0').checked, 'Answers changed on reorder');

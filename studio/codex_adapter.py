@@ -5,6 +5,7 @@ import hashlib
 import json
 import structured
 import trial_state
+import service_diagnostics
 from service_diagnostics import rpc_code, service_code
 import codex_path
 import graph
@@ -43,6 +44,8 @@ class AdapterError(RuntimeError):
         super().__init__(code)
         self.code = code
         self.attempted = attempted
+        if not attempted and code == 'trial_stopped':
+            self.proof = service_diagnostics.failure_proof(code, 'preflight', False, 'not_run', None)
 
 
 def _require(test, code="protocol"):
@@ -320,6 +323,9 @@ class _Server:
         self.deadline = deadline
         self.cancel = cancel
         self.attempted = False
+        self.phase = 'preflight'
+        self.audit = 'not_run'
+        self.http_class = None
         self.serial = 0
         self.buffer = bytearray()
         self.remaining = 8 * 1024 * 1024
@@ -378,6 +384,9 @@ class _Server:
                 self.buffer.extend(chunk)
 
     def rpc(self, method, params):
+        self.phase = {"initialize": "initialize", "account/read": "account",
+                      "account/rateLimits/read": "allowance", "thread/start": "thread",
+                      "turn/start": "turn"}.get(method, self.phase)
         self.serial += 1
         self.send(dict(id=self.serial, method=method, params=params))
         while True:
@@ -404,7 +413,10 @@ class _Server:
                        trial.reserve if trial else 0, session=trial, after_start=self.attempted)
         elif method == "error":
             # Do not wait for a provider retry or record free-form service details.
-            raise AdapterError(service_code(frame.get("params", {}).get("error")))
+            params = frame.get("params")
+            error = params.get("error") if type(params) is dict else None
+            self.http_class = service_diagnostics.transport_class(error)
+            raise AdapterError(service_code(error))
         elif method == "skills/changed":
             # Catalog invalidation carries no instructions or tool access.
             _require(frame.get("params") == {}, "unexpected_event")
@@ -471,6 +483,7 @@ class _Server:
         result = self.rpc("turn/start", {
             "threadId": self.thread, "input": [{"type": "text", "text": prompt}],
             "effort": _EFFORT, "outputSchema": schema})
+        self.phase = "stream"
         turn = result["turn"]["id"]
         self.turn_id = turn
         _require(type(turn) is str and turn and
@@ -499,10 +512,12 @@ class _Server:
                 _require(record["id"] == turn)
                 if method == "turn/completed":
                     if record.get("error") is not None:
+                        self.http_class = service_diagnostics.transport_class(record["error"])
                         raise AdapterError(service_code(record["error"]))
                     _require(record["status"] == "completed" and record.get("error") is None
                              and answer is not None, "incomplete")
                     _require(not self.references or not self.references.started, "tool")
+                    self.phase = "output"
                     output = _decode(answer)
                     _require(_matches(output, schema), "invalid_output")
                     self.check()
@@ -525,12 +540,11 @@ class _Server:
 
 @contextmanager
 def _admit(trial):
-    if trial is None:
-        yield None
-    else:
-        with trial_state.locked() as journal:
-            journal.require_clear()
-            yield journal
+    # The default, no-credit route must also honor another window's pending
+    # receipt. Keep the lock until postflight so admission cannot race it.
+    with trial_state.locked() as journal:
+        journal.require_clear()
+        yield journal if trial is not None else None
 
 
 def _run(prompt=None, schema=None, cancel=None, personal_trial=None, *, reader=None):
@@ -567,14 +581,21 @@ def _run(prompt=None, schema=None, cancel=None, personal_trial=None, *, reader=N
                     # turn. Never re-send the request or settle a missing reply.
                     if server.attempted and personal_trial is not None:
                         try:
+                            server.audit = "failed"
                             audit = _Server(time.monotonic() + min(5, _PROBE_TIMEOUT), None)
                             audit.personal_trial = personal_trial
                             with _process() as (check, folder):
                                 audit.start(check, folder, account_only=True)
+                            server.audit = "passed"
                         except Exception:
                             pass  # The pending record and original failure remain.
                     raise
-                _probe(server)
+                server.audit = "failed"
+                try:
+                    _probe(server)
+                finally:
+                    server.phase = "audit"
+                server.audit = "passed"
                 metadata.update(allowanceUsedPercent=server.used, includedCheck=not metadata.get("creditsAllowed", False),
                                 callDigest=hashlib.sha256(_encode([server.thread, server.turn_id])).hexdigest(),
                                 outputDigest=graph.digest(output),
@@ -591,7 +612,10 @@ def _run(prompt=None, schema=None, cancel=None, personal_trial=None, *, reader=N
         code = "unavailable" if not server.serial else "protocol"
     finally:
         _LOCK.release()
-    raise AdapterError(code, server.attempted)
+    failure = AdapterError(code, server.attempted)
+    failure.proof = service_diagnostics.failure_proof(
+        code, server.phase, server.attempted, server.audit, server.http_class)
+    raise failure
 
 
 def status() -> dict:

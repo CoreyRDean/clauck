@@ -89,6 +89,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var saveCheckID = UUID()
     private var dispatchTicket: UUID?
     private var confirmedSnapshot: String?
+    private var dockMark: StudioMark?
     private var detached = false
     private var quitApproved = false
     private var startupFailed = false
@@ -601,6 +602,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         web?.stopLoading()
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSnapshot")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSources")
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioAccent")
         web?.navigationDelegate = nil
         web?.uiDelegate = nil
         window.contentView = nil
@@ -777,6 +779,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         origin = nil
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSnapshot")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSources")
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioAccent")
         web?.navigationDelegate = nil
         web?.uiDelegate = nil
         web = nil
@@ -794,6 +797,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         confirmedSnapshot = savedDigest
         c.userContentController.add(self, name: "studioSnapshot")
         c.userContentController.add(self, name: "studioSources")
+        c.userContentController.add(self, name: "studioAccent")
         let new = WKWebView(frame: window.contentView?.bounds ?? NSRect(x:0,y:0,width:1300,height:800), configuration: c)
         new.navigationDelegate = self
         new.uiDelegate = self
@@ -870,6 +874,13 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
               message.frameInfo.securityOrigin.protocol == base.scheme,
               message.frameInfo.securityOrigin.host == base.host,
               message.frameInfo.securityOrigin.port == base.port else { return }
+        if message.name == "studioAccent" {
+            guard !closing, let mark = StudioMark(message.body), mark != dockMark,
+                  let image = mark.image() else { return }
+            NSApp.applicationIconImage = image
+            dockMark = mark
+            return
+        }
         if message.name == "studioSources" {
             if let request = SourcePicker(body: message.body, origin: base, page: view.url) {
                 pickSources(request, view: view, frame: message.frameInfo)
@@ -893,6 +904,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         #else
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSnapshot")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSources")
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioAccent")
         web?.navigationDelegate = nil
         web?.uiDelegate = nil
         web = nil
@@ -1162,7 +1174,12 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     #endif
 }
 
-let app = NSApplication.shared
-let delegate = Window()
-app.delegate = delegate
-app.run()
+@main
+enum ClauckStudioMain {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        let delegate = Window()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}

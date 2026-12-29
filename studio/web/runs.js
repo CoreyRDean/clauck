@@ -120,9 +120,15 @@ const RunInspector=(()=>{
     const states=Object.values(run.states),total=states.length,skips=states.filter(s=>s.status==='skipped').length;
     const active=states.filter(s=>s.status==='running').length;
     const done=states.filter(s=>s.status==='completed').length;
-    const liveNow=!run.needsRecovery&&!run.needsBaseline&&active>0;
-    const status=run.needsRecovery?'Interrupted':run.needsBaseline?'Check needed':liveNow?active+' running':
-      ended(run.status)?'Finished':run.status==='ready'?'Ready':'On hold';
+    // Worker checkpoints can precede the next dispatch or final run status.
+    const liveNow=live({status:run.status,active,recovery:run.needsRecovery,baseline:run.needsBaseline});
+    const labels={ready:'Ready',waiting:'Waiting for input',paused:'Paused',uncertain:'Check result',
+      failed:'Failed',limited:'Attempt limit',completed:'Finished',cancelled:'Cancelled',rejected:'Rejected'};
+    let status=labels[run.status]||'On hold';
+    if(run.needsRecovery) status='Interrupted';
+    else if(run.needsBaseline) status='Check needed';
+    else if(liveNow&&run.status==='paused') status='Pausing';
+    else if(liveNow) status=active?active+' running':'Updating status';
     return `<section class="runMeter"><div class="row"><span class="grow">${done} of ${total} done${skips?' · '+skips+' skipped':''}</span>
         <span class="${liveNow?'inFlight':''}">${esc(status)}</span></div>
       <progress aria-label="Settled steps including skipped branches" max="${total||1}" value="${done+skips}"></progress>
@@ -234,6 +240,38 @@ const RunInspector=(()=>{
     if(Number.isFinite(e.elapsedMs)) parts.push(e.elapsedMs+' ms');
     return parts.join(' · ');
   }
+  const phases={
+    preflight:'preparing the request',initialize:'starting Codex',account:'checking the account',
+    allowance:'checking usage limits',thread:'opening a conversation',turn:'starting the model request',
+    stream:'receiving the response',output:'checking the response',audit:'checking the account afterward'
+  };
+  const checks={
+    passed:'The follow-up account check passed. This alone cannot confirm the result or cost.',
+    failed:'The follow-up account check failed.',not_run:'No follow-up account check ran.',
+    unknown:'The follow-up account check is unconfirmed.'
+  };
+  const guidance={
+    review:'Review the run and usage before deciding what to do.',
+    wait:'Wait and check the blocker again.',stop:'Do not repeat this request.',
+    unknown:'No retry guidance was recorded.'
+  };
+  function failureDetails(e){
+    if(e.event!=='error'||(!e.failureUnavailable&&!Object.hasOwn(e,'failure'))) return '';
+    const f=e.failure;
+    // Only the display timeline supplies these facts. Never infer them from a later hold.
+    const known=(table,key)=>typeof key==='string'&&Object.hasOwn(table,key);
+    if(e.failureUnavailable||!Number.isSafeInteger(e.seq)||f?.provider!=='codex'||
+        typeof f.attempted!=='boolean'||e.status!==(f.attempted?'uncertain':'failed')||
+        !known(phases,f.phase)||!known(checks,f.audit)||!known(guidance,f.retry))
+      return '<div>Call details unavailable. Check the run and usage.</div>';
+    const send=f.attempted?'Studio tried to send the model request. That alone does not confirm delivery.':
+      'Studio did not try to send a model request on this attempt.';
+    const http=['4xx','5xx'].includes(f.httpClass)?' · HTTP '+f.httpClass:'';
+    return '<div>Problem while '+phases[f.phase]+'. '+send+'</div>'+
+      '<details class="sourceReceipt" id="callReceipt'+e.seq+'"><summary id="callSummary'+e.seq+'">Codex call details</summary>'+
+      '<div>'+checks[f.audit]+'</div><div>'+guidance[f.retry]+'</div>'+
+      '<small>Recorded phase · '+f.phase+http+'</small></details>';
+  }
   function sourceDetails(e){
     if(e.sourceUnavailable) return '<p class="bad">Source records are inconsistent or unavailable.</p>';
     if(!e.sourceCalls) return '';
@@ -302,7 +340,7 @@ const RunInspector=(()=>{
         <time>#${e.seq} · ${esc(time(e.time,true))}</time>
         ${allEvents&&e.node&&Object.hasOwn(run.states,e.node)?
           '<button id="eventStep'+e.seq+'" class="mono eventStep" data-step="'+esc(e.node)+'" title="Inspect the current state of this step">'+esc(e.node)+'</button>':''}
-        <span>${esc(eventLabel(e))}</span>${sourceDetails(e)}${operatorNote(e)}</li>`).join('')}</ol>
+        <span>${esc(eventLabel(e))}</span>${failureDetails(e)}${sourceDetails(e)}${operatorNote(e)}</li>`).join('')}</ol>
       ${rows.length>limit?button('olderEvents','Show older events'):rows.length?'':`<p>No events for this ${allEvents?'run':'step'} yet.</p>`}`;
   }
   function view(current,info){
@@ -338,10 +376,17 @@ const RunInspector=(()=>{
       (info?.usesModel??['agent','review'].includes(info?.kind)));
   }
   function recovery(){
-    if(ended(run.status)||run.needsBaseline||run.needsRecovery) return;
+    if(run.needsBaseline||run.needsRecovery) return;
     const keys=Object.keys(run.states);
-    const target=callProblem(runNode)?runNode:keys.find(k=>run.states[k].status==='uncertain')||keys.find(callProblem);
-    if(!target) return;
+    const target=ended(run.status)?null:callProblem(runNode)?runNode:keys.find(k=>run.states[k].status==='uncertain')||keys.find(callProblem);
+    if(!target){
+      // A stopped run can retain a provider hold without a retryable step.
+      if(run.providerHold){
+        $('refresh').closest('.runControls').insertAdjacentHTML('beforeend',button('recoverySettings','Open Codex settings'));
+        click('recoverySettings',providerSettings);
+      }
+      return;
+    }
 
     const bar=$('refresh').closest('.runControls');
     bar.insertAdjacentHTML('afterbegin',button('jumpProblem','Review call',''));
@@ -354,7 +399,8 @@ const RunInspector=(()=>{
     const uncertain=s.status==='uncertain',blocked=!!run.providerHold;
     const exhausted=Number.isInteger(run.retryLimit)&&s.retries>=run.retryLimit;
     const denied=s.error==='service_policy';
-    const settings=blocked||['account','allowance','reserve','included_only','credit_risk','balance_changed'].includes(s.error);
+    const unsent=s.status==='failed'&&['trial_stopped','prior_attempt'].includes(s.error);
+    const settings=blocked||uncertain||unsent||['account','allowance','reserve','included_only','credit_risk','balance_changed'].includes(s.error);
     const cause=s.error==='service_error'?'Codex reported an error. Studio could not identify the cause.':
       s.error==='reference_limit'?'Studio could not complete a source request. Check the source calls in the Log and the selected references.':
       s.error==='prior_attempt'?'Studio could not confirm an earlier call.':
@@ -363,6 +409,7 @@ const RunInspector=(()=>{
     // A later local refusal does not resolve a previous call.
     const previous=!uncertain&&run.events.findLast(e=>e.node===target&&e.status==='uncertain'&&
       (e.event==='error'||e.event==='interrupted'));
+    if(unsent) advice.push('Studio blocked this attempt locally.');
     if(previous) advice.push('Earlier call (event #'+previous.seq+') · '+(previous.serviceMessage||
       (previous.event==='interrupted'?'Studio lost contact with the worker.':'Studio could not confirm a result.')));
     if(uncertain||previous||run.providerHold==='prior_attempt')
@@ -381,7 +428,7 @@ const RunInspector=(()=>{
     else if(retry&&!retry.disabled&&!denied&&!blocked){
       if(uncertain||previous){
         advice.push('Only retry if you accept a possible duplicate call.');
-        if(uncertain||['trial_stopped','prior_attempt'].includes(s.error))
+        if(uncertain||unsent)
           advice.push('A note is required. Describe how you checked the earlier call and acknowledge the risk of duplicate cost.');
       }
       advice.push(run.status==='paused'?'Confirming Retry queues this step. The run stays paused.':
@@ -392,10 +439,10 @@ const RunInspector=(()=>{
     box.id='callRecovery';
     box.tabIndex=-1;
     box.setAttribute('aria-label','Model call details');
-    box.innerHTML=`<div id="callAdvice" role="status"><strong>${uncertain?'No confirmed result':'This step failed'}</strong>
+    box.innerHTML=`<div id="callAdvice" role="status"><strong>${uncertain?'No confirmed result':unsent?'No new model request sent':'This step failed'}</strong>
       <div class="mono">${esc(target)} · Attempt ${esc(s.attempts)}</div>
       <p>${esc(cause)}</p>${advice.map(text=>'<p>'+esc(text)+'</p>').join('')}</div>
-      <div class="row wrap">${settings?button('recoverySettings','Open Settings'):''}</div>`;
+      <div class="row wrap">${settings?button('recoverySettings','Open Codex settings'):''}</div>`;
     // Reuse the original confirmation, token and checkpoint checks.
     if(retry){
       retry.disabled=Boolean(retry.disabled||blocked||exhausted||denied);

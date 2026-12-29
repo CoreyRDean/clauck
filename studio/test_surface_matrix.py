@@ -18,7 +18,7 @@ import workspace
 
 
 BRIDGE_ONLY = {'capabilities'}
-WINDOW_POST = {'operator-note', 'reference-preview', 'provider-ack', 'provider-hold', 'save-appearance'}
+WINDOW_POST = {'operator-note', 'reference-preview', 'provider-ack', 'provider-hold', 'provider-compare', 'provider-reserve', 'save-appearance'}
 WINDOW_GET = {'activity', 'bootstrap'}
 CLI_ONLY = set("""
 status select-provider draft-list draft-load draft-save draft-delete defer baseline report
@@ -28,7 +28,7 @@ catalog-connect catalog-disconnect publish-preview publish-status publish-submit
 """.split())
 # Review every new tool, even if the registry assigns a familiar mode.
 SHARED = set("""
-graph-list graph-read graph-edit validate pin parse script-config form contract capture
+graph-list graph-read graph-edit validate rehearse pin parse script-config form contract capture
 consumers extract-preview updates update-preview update-readiness legacy-preview provider
 build-check proposals proposal inbox read decision handoff-list handoff-open preview-answers
 run-roadmap inspect-evidence reconcile schedule-list schedule-preview catalog-search

@@ -24,6 +24,9 @@ import retention
 from graph import require
 
 
+# Admission callbacks can defer a transient conflict (False) or require
+# explicit resumption after an uncertain provider turn.
+PAUSE_FOR_REVIEW = object()
 _STORE = graph.digest(['studio-schedules', 1])
 _CONTROLS = {'schedulePause', 'scheduleResume', 'scheduleRetire', 'scheduleInspect',
              'scheduleFire'}
@@ -308,8 +311,16 @@ class Schedules:
 
     def _admit(self, rows, row, now, slot):
         c = row['config']
-        if self.authorize:
-            self.authorize(c['grants'])
+        permission = self.authorize(c['grants']) if self.authorize else None
+        if permission is False or permission is PAUSE_FOR_REVIEW:
+            require('manual' not in slot, 'Provider on hold. Review Codex in Studio before running.')
+            if permission is PAUSE_FOR_REVIEW:
+                # Persist the ordinary pause under the same lock as the due
+                # check. Older readers also skip this row until Resume.
+                row['paused'] = True
+                _event(row, now, 'paused', reason='provider_hold', instant=slot['instant'])
+                self._save(rows)
+            return None
         identity = (['studio-manual', c['id'], slot['manual']] if 'manual' in slot else
                     ['studio-slot', c['id'], slot['instant']])
         key = graph.digest(identity)[:32]
@@ -347,6 +358,10 @@ class Schedules:
                 require(not row['retired'], 'This schedule is retired')
                 if op == 'scheduleResume':
                     require(row['paused'], 'Schedule is already enabled')
+                    if self.authorize and 'inference' in row['config']['grants']:
+                        permission = self.authorize(row['config']['grants'])
+                        require(permission is not False and permission is not PAUSE_FOR_REVIEW,
+                                'Provider on hold. Review Codex in Studio before resuming.')
                     row.update(paused=False, cursor=max(now, row['cursor']))
                     self._sample(rows, row, now, baseline=True)
                     _event(row, now, 'resumed')
