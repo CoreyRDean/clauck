@@ -32,6 +32,7 @@ FILES = [
     'studio/web/evidence.js', 'studio/web/contracts.js', 'studio/test_contracts.py',
     'studio/web/forms.js', 'studio/web/inbox.js', 'studio/web/decisions.css',
     'studio/web/index.html', 'studio/web/studio.css', 'studio/web/studio.js',
+    'studio/web/program-editor.js', 'studio/web/steps.js', 'studio/web/steps.css',
     'studio/web/library.js', 'studio/web/library.css', 'studio/test_builder_files.py',
     'studio/web/cycles.js', 'studio/web/cycles.css',
     'studio/web/runs.js', 'studio/web/runs.css', 'studio/test_monitor.py',

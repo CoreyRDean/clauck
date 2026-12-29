@@ -441,6 +441,37 @@ def check_aggregate(values, separator=''):
         require(size <= LIMIT, 'Combined inputs exceed 2 MB')
 
 
+def script_config(data):
+    """Check an isolated visual edit without evaluating the script or any inputs."""
+    shape(data,'op arg ports','Local action')
+    op, raw, ports = data['op'], data['arg'], data['ports']
+    require(op in ('program','fixture','documents') and type(raw) is str and type(ports) is dict
+            and len(ports)<=512 and all(slug(k) and v in TYPES for k,v in ports.items()),
+            'Check the action and its input types.')
+    require(ports, 'Connect at least one input to the script before applying these changes.')
+    import privacy
+    privacy.screen(raw)
+    value = loads(raw)
+    privacy.screen(value)
+    out = 'object'
+    if op == 'program':
+        require(type(value) is dict and type(value.get('steps')) is list and
+                all(type(s) is dict for s in value['steps']) and type(value.get('result')) is str,
+                'Provide actions and choose a result.')
+        types = dict(ports)
+        for step in value['steps']:
+            require(slug(step.get('let')), 'Give each action a name.')
+            types[step['let']] = step.get('type')
+        out = types.get(value['result'])
+        require(out in TYPES, 'Choose the result of an action or an input.')
+    incoming = {k:dict(type=t) for k,t in ports.items()}
+    _contract(dict(id='Script', kind='script', config=dict(op=op,arg=raw),out=out),
+              incoming, set(), {}, {})
+    if op == 'documents':
+        _document_types(dict(id='ZIP',config=dict(arg=raw)),incoming,dict.fromkeys(ports))
+    return dict(out=out)
+
+
 def compute(node, values):
     """Pure operations only. Validate dynamic results before reuse."""
     c = node['config']

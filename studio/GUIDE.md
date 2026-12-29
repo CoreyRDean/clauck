@@ -58,13 +58,12 @@ The preview applies to a single builder request. Grants and caps for a running C
 | Kind | Contract |
 | --- | --- |
 | Input | Supply a text, Boolean, number, object or array at launch. |
-| Script | Select a built-in operation. No shell, Python source or filesystem access. |
+| Script | Choose an action and enter only the values it needs. Insert fields into a template, match examples, combine actions or choose files for a ZIP. Scripts have no shell or filesystem access. |
 | Check | Assert nonempty, equals, contains, a schema or a source inventory. Forward the value on success. |
-| Loop | Choose trim, upper, lower or append. Set a maximum from 0 to 25. An optional substring stops early. Missing it at the limit fails the step. |
+| Loop | Choose a text action or a whole Cycle. Set a limit from 0 to 25. Zero passes the input through. A text action can stop early when a phrase appears. Missing it at the limit fails the step. A Cycle must preserve its input type and repeats a fixed number of times. |
 | Agent | Define instructions and unique output fields. Use **Set output types** for numbers, arrays, nested objects and constraints. The default fields are strings. |
 | Review | Connect the target agent directly. Enter one criterion per line. A fresh assessment must quote the reviewed output for each decision. |
 | Human | Ask for an approval or collect a typed response. See [Human Gates](GATES.md) for the form designer, comparison cards and independent drafts. |
-| Repeat | Chain up to 25 instances of a pinned child that preserves its input type. Zero passes forward the original input. |
 | Cycle | Pin a graph with one input and one terminal node. Output types must match the child. |
 
 Use `join` with a delimiter, `collect` for a named object, `field` with a key, or `template` with placeholders such as `{headline}`. A template cannot run code. A missing placeholder stops the step, including when its source branch skips. `fixture` reads a fixed JSON map from a text key to an object. A missing key fails locally. `bundle` produces a byte count, SHA-256 and documents for a reproducible local ZIP. It writes nothing. Use `packet.bundle(documents)` to reconstruct the bytes. The journal export is a separate archive.
@@ -149,16 +148,24 @@ The verification command reports the verified count and digest. Reading files is
 Connect an object input directly to a **Check** step with operation `sources`. A pinned Cycle may contain that check. Choose **Run**.
 
 1. In **Input method**, choose **Check against inventory**. Enter your request and select the original files together.
-2. Select the original inventory JSON. Paste the SHA-256 you kept separately. If the check pins that digest in **Argument**, Studio fills the field and locks it.
+2. Select the original inventory JSON. Paste the SHA-256 you kept separately. If the check pins that digest in **Inventory SHA-256**, Studio fills the field and locks it.
 3. Choose **Check selected files**. Read the comparison and originals. Confirm the expected and measured inventory digests. An edit requires a new check.
 
 The picker compares names and bytes. It cannot read the original permissions or detect an omission from both the selection and the inventory. Use the Terminal procedure to compare file modes. An expected digest in an input is a claim. A graph pin supplies a separate check.
 
 **Select documents** makes a local inventory of the selection alone. That option is unavailable for a pinned inventory. **Prepared JSON** accepts a private input assembled earlier. Before a model can start, Studio checks root collections wired directly to source checks, including those inside a child. For later transformations, connect the check upstream of each step that needs the verified data.
 
+## Choose files for a ZIP
+
+Connect one or more inputs to a **Script**. Choose **Choose files for a ZIP → Edit files…**. For each file, select an input and give it a name. Use a name such as `Notes.md`, `Plan.txt` or `Data.json`. For a field inside an object, enter a path such as `notes.summary`. Leave the path empty to include the whole input. Use JSON for objects, numbers, lists and true or false values.
+
+Studio adds `START-HERE.md` and `manifest.json`. Choose distinct names even if their capitalization differs. Select **Apply changes** to check the list. Then validate the complete graph. A field in an open object can still be missing at run time.
+
 ## Write a bounded transform
 
-Select **Script**, set the operation to **program**, and choose **object** as the output. Connect one text port named `title`. Paste this JSON into **Argument**.
+Select **Script** and connect a text input named `title`. For one action, try **Trim whitespace**. For several actions, choose **Combine several actions → Edit actions…**. Each step can use the input and values from earlier steps. Choose **Result** and **Apply changes**. Studio sets the output type. Undo restores the previous configuration.
+
+To try this exact example, open **Advanced**, replace the configuration and choose **Back to editor**. Review the steps before you apply them.
 
 ```json
 {
@@ -210,7 +217,7 @@ private="$HOME/Studio Review"
   --request-file "$private/request.md" --output "$private/input.json"
 ```
 
-This creates a private copy with the task, texts, hashes and a clipping control. Keep it outside the source directory. Connect an object input to a **Check** node. Set its operation to **sources**. Put the independent inventory digest in **Argument** to pin the expected set. An empty argument checks internal consistency only. The inventory covers the original source files. Keep the task file and the printed input digest separately.
+This creates a private copy with the task, texts, hashes and a clipping control. Keep it outside the source directory. Connect an object input to a **Check** node. Choose **Verify source files**. Put the independent inventory digest in **Inventory SHA-256** to pin the expected set. An empty argument checks internal consistency only. The inventory covers the original source files. Keep the task file and the printed input digest separately.
 
 For a source check without a pinned inventory, select **Run → Select documents**. Enter the task, select all files together and choose **Check selected files**. The local comparison covers only the selection. To detect omissions from the original folder, use the independently pinned inventory. For a previously prepared input, choose **Prepared JSON** if offered, then **Load from a local file**. The editor sends the text to your local server. An agent step also sends its supplied input to the selected model when authorized. Review the model call estimate and each decision before granting inference. Branches can skip turns. A correction requires additional turns.
 

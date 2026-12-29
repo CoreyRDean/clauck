@@ -233,7 +233,7 @@ function click(id,fn){ $(id).onclick=guard(fn); }
 function modal(title,body){
   lastTap=null; // A click before a dialog cannot start a subsequent double-click.
   $('modal').removeAttribute('aria-busy');
-  $('modal').classList.remove('reader','designer','decisions','stacked','graphPicker');
+  $('modal').classList.remove('reader','designer','decisions','stacked','graphPicker','stepsDialog');
   $('content').oninput=null;
   $('heading').textContent=title;
   $('content').innerHTML='<p class="bad" id="error" role="alert" hidden></p>'+body;
@@ -455,10 +455,10 @@ function draw(){
     const state=displayState(n);
     const update=CycleEditor.next(n),isMember=CycleEditor.chosen(n.id);
     const child=pinned(n)?graph.packages[n.config.pin]:null;
-    const desc=child?(n.kind==='repeat'?n.config.limit+'× ':'')+'v'+child.version+' · '+child.nodes.length+' nodes · '+n.config.pin.slice(0,7):n.config.prompt||n.config.op||n.config.criteria?.join(' · ')||kinds[n.kind][0];
-    return `<div role="button" tabindex="0" aria-pressed="${selection===n.id}" aria-label="${esc(n.label+' '+n.kind+(state?' · '+state.status:'')+(update?' · update available':'')+(isMember?' · selected for packaging':''))}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(state?.status||'')} ${selection===n.id?'selected':''} ${isMember?'member':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
+    const desc=child?(n.kind==='repeat'?n.config.limit+'× ':'')+'v'+child.version+' · '+child.nodes.length+' nodes · '+n.config.pin.slice(0,7):n.config.prompt||Steps.action(n)||n.config.criteria?.join(' · ')||kinds[n.kind][0];
+    return `<div role="button" tabindex="0" aria-pressed="${selection===n.id}" aria-label="${esc(n.label+' '+Steps.label(n)+(state?' · '+state.status:'')+(update?' · update available':'')+(isMember?' · selected for packaging':''))}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(state?.status||'')} ${selection===n.id?'selected':''} ${isMember?'member':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
       ${update?`<span class="updatePill">Update · v${esc(update.version)}</span>`:''}
-      <div class="nodeHead">${tile(n.kind)}<div class="cut"><div class="kicker">${esc(n.kind)}</div><strong class="cut">${esc(n.label)}</strong></div></div>
+      <div class="nodeHead">${tile(n.kind)}<div class="cut"><div class="kicker">${esc(Steps.label(n))}</div><strong class="cut">${esc(n.label)}</strong></div></div>
       <div class="desc cut">${esc(desc)}</div>
       <div class="row foot"><span class="cut">${state?badge(state.status):esc(n.id)}</span><span>${esc(n.out)} →</span></div>
       ${n.kind!=='input'?'<span class="port in" title="Input"></span>':''}
@@ -468,7 +468,7 @@ function draw(){
   if(outline){
     $('outline').innerHTML='<h2>Nodes</h2>'+
       (graph.nodes.length?'':'<p>Add a node or describe a graph below.</p>')+graph.nodes.map(n=>
-      `<button class="item ${selection===n.id?'active':''} ${CycleEditor.chosen(n.id)?'member':''}" aria-pressed="${selection===n.id}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(n.label)}</span><small>${esc(n.kind)} · ${esc(n.out)}</small>${CycleEditor.next(n)?'<b>Update available</b>':''}${displayState(n)?badge(displayState(n).status):''}</button>`
+      `<button class="item ${selection===n.id?'active':''} ${CycleEditor.chosen(n.id)?'member':''}" aria-pressed="${selection===n.id}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(n.label)}</span><small>${esc(Steps.label(n))} · ${esc(n.out)}</small>${CycleEditor.next(n)?'<b>Update available</b>':''}${displayState(n)?badge(displayState(n).status):''}</button>`
     ).join('')+'<hr><h2>Wires</h2>'+graph.edges.map((e,i)=>
       `<button class="item ${selection===i?'active':''} ${CycleEditor.issuesFor(e)?'brokenWire':''}" aria-pressed="${selection===i}" data-edge="${i}">${esc(e.from+(e.outlet?'.'+e.outlet:'')+' → '+e.to+'.'+e.port)}<span class="grow"></span>${esc(e.when)}</button>`
     ).join('');
@@ -615,12 +615,7 @@ function newNode(kind,pin='',child=null){
   fit();
   $('label')?.select();
 }
-function palette(){
-  modal('Add node','<div class="grid">'+Object.keys(kinds).map(k=>
-    `<button class="item ${k}" id="new-${k}">${tile(k)}<span>${k}<br><small>${kinds[k][0]}</small></span></button>`
-  ).join('')+'</div>');
-  for(const k of Object.keys(kinds)) click('new-'+k,()=>['cycle','repeat'].includes(k)?chooseChild(k):newNode(k));
-}
+const palette=()=>Steps.palette();
 const chooseChild=kind=>GraphLibrary.show(kind);
 async function addChild(g,kind){
   const scope=epoch,rev=revision,control=$('openSelected');
@@ -724,7 +719,7 @@ function live(id,apply){
     render(false);
   };
   input.onblur=()=>{
-    if(before){record(before);before=null;}
+    if(before){record(before);before=null;renderChrome();}
   };
 }
 function bind(id,apply,refresh=false){
@@ -788,26 +783,25 @@ function inspectWire(e){
 }
 function inspectNode(n){
   const k=n.kind,c=n.config;
-  const config=Object.keys(kinds[k][1]).filter(f=>!(f==='fields'&&c.contract));
+  const config=Object.keys(kinds[k][1]).filter(f=>!['arg','op'].includes(f)&&!(f==='fields'&&c.contract));
   const isContract=k==='agent'||(k==='check'&&c.op==='schema');
   if(k==='human') config.push('target','expiresAfter');
   if(['script','check'].includes(k)) config.push('target');
-  const names={expiresAfter:'Decision window in seconds · optional',op:'Operation',arg:'Argument',prompt:'Instructions',fields:'Output fields · one per line',
-    criteria:'Criteria · one per line',limit:'Iterations · 0–25',until:'Stop at substring',target:k==='review'?'Agent to review':k==='human'?'Revision target':'On failure · return to agent'};
+  const names={expiresAfter:'Decision window in seconds · optional',prompt:'Instructions',fields:'Output fields · one per line',
+    criteria:'Criteria · one per line',limit:'Number of passes · 0 to 25',until:'Stop when text contains (optional)',target:k==='review'?'Agent to review':k==='human'?'Revision target':'On failure · return to agent'};
   const links=graph.edges.map((e,i)=>({e,i})).filter(({e})=>[e.from,e.to].includes(n.id));
   const targets=graph.nodes.filter(a=>a!==n&&a.kind==='agent').map(a=>a.id);
-  const options={op:ops[k]?.split(' '),target:['',...targets],prompt:5,fields:3,criteria:4,arg:['program','documents'].includes(c.op)?12:c.op==='schema'?5:2};
+  const options={target:['',...targets],prompt:5,fields:3,criteria:4};
   const free=k==='input'||(k==='script'&&['field','program'].includes(c.op));
-  $('panel').innerHTML=`<div class="row ${esc(k)}">${tile(k)}<div class="cut"><div class="kicker">${esc(k)}</div><h2 class="cut" id="nodeTitle">${esc(n.label)}</h2></div></div>
+  $('panel').innerHTML=`<div class="row ${esc(k)}">${tile(k)}<div class="cut"><div class="kicker">${esc(Steps.label(n))}</div><h2 class="cut" id="nodeTitle">${esc(n.label)}</h2></div></div>
     ${CycleEditor.summary(n)}
     ${field('label','Label',n.label)}${field('id','Node ID',n.id)}
     ${field('out','Output type',n.out,types)}
     ${config.length?'<hr><div class="caps">Configuration</div>':''}
+    ${Steps.summary(n)}
     ${config.map(key=>key==='pin'?'<pre>'+esc(c.pin)+'</pre>'+button('openChild','Open pinned graph')+button('uses','Find uses of this pin','item'):
       field('cfg-'+key,names[key],Array.isArray(c[key])?c[key].join('\n'):c[key],options[key])).join('')}
     ${k==='review'?'<p>Connect the author first. A second wire can supply evidence derived only from that artifact.</p>':''}
-    ${c.op==='documents'?'<p>Map file names to inputs. Example for a text port named note</p><pre>{"version":1,"documents":{"Overview.md":"/note"}}</pre>':''}
-    ${c.op==='dependencies'?'<p>Argument names a list of proposed tasks. Each needs id, needs, owner, points, requirements, tests, output, done, risk and rollback. This only analyzes the list.</p>':''}
     ${isContract?Contracts.summary(n):''}
     ${k==='human'?Forms.summary(n):''}
     <hr><div class="caps">Connections · ${links.length}</div>
@@ -815,6 +809,7 @@ function inspectNode(n){
     ${locked?'':button('extractCycle','Package branch…','item edit extractLink')}
     ${locked?'':'<div class="row wrap">'+button('connect','Connect…','raised edit')+button('remove','Delete node','danger edit')+'</div>'}`;
   CycleEditor.mount(n);
+  Steps.mount(n);
   $('out').disabled=!free;
   if(isContract) Contracts.mount(n);
   if(k==='human') Forms.mount(n);
@@ -828,7 +823,7 @@ function inspectNode(n){
       click('uses',()=>pinUses(c.pin));
       continue;
     }
-    const update=['op','target','limit','expiresAfter'].includes(key)?bind:live;
+    const update=['target','limit','expiresAfter'].includes(key)?bind:live;
     update('cfg-'+key,v=>{
       if(key==='target'&&!v&&k!=='review') delete c.target;
       else if(key==='expiresAfter'){
@@ -840,7 +835,7 @@ function inspectNode(n){
         c.limit=Number(v);
       }else c[key]=Array.isArray(c[key])?v.split('\n'):v;
       propagate(graph);
-    },key==='op');
+    });
   }
   links.forEach(({i})=>click('link'+i,()=>select(i)));
   if(locked) return;

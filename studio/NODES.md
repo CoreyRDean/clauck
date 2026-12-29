@@ -30,6 +30,8 @@ Use `always` for unconditional wires. Boolean wires also accept `true`, `false`,
 
 A `target` must identify an upstream agent. Review `artifact` comes directly from that agent. Distinct supporting `context` must derive solely from that artifact through unconditional wires and `script`, `agent`, `check` or `review` nodes.
 
+Studio presents `loop` and `repeat` as one **Loop** choice. A text action uses `loop`. Repeating a pinned Cycle uses `repeat`. Saved graphs retain their original node kinds.
+
 ## Script operations
 
 Supply `"arg":""` for unused arguments.

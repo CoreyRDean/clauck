@@ -85,6 +85,46 @@ class Contracts(unittest.TestCase):
         self.assertNotEqual(g['name'], 'New')
 
 
+class ScriptEditor(unittest.TestCase):
+    def check(self, op, value, **ports):
+        return graph.script_config(dict(op=op, arg=json.dumps(value), ports=ports))['out']
+
+    def test_visual_program_contract(self):
+        steps = [dict(let='length', op='count', args=['title'], type='number')]
+        program = dict(version=1, steps=steps, result='length')
+        self.assertEqual(self.check('program',program,title='text'),'number')
+        steps[0]['type'] = 'text'
+        with self.assertRaises(ValueError):
+            self.check('program',program,title='text')
+        steps[0].update(type='number', op='literal', args=[9007199254740993])
+        self.assertEqual(self.check('program',program,title='text'),'number')
+        with self.assertRaises(ValueError):
+            self.check('program',program, length='number')
+
+    def test_zip_sources_and_check_only(self):
+        from unittest.mock import patch
+        with patch('packet.packet', side_effect=AssertionError), patch('graph.compute', side_effect=AssertionError):
+            files = {'Card.md':'/info/card','Facts.json':'/info'}
+            self.assertEqual(self.check('documents',dict(version=1,documents=files),info='object'),'object')
+            self.assertEqual(self.check('fixture',{'hello':{'word':'hi'}},title='text'),'object')
+            for bad in ({'Card.md':'/info'}, {'Card.md':'/missing'}, {'Manifest.json':'/info'},
+                        {'card.md':'/info/card','Card.md':'/info/card'}, {'../Bad.md':'/info/card'}):
+                with self.assertRaises(ValueError):
+                    self.check('documents',dict(version=1,documents=bad),info='object')
+            with self.assertRaises(ValueError):
+                self.check('documents',dict(version=1,documents=files),info='text')
+
+    def test_invalid_commands_duplicates_and_fields(self):
+        for value in ({}, {'op':'fixture','arg':'{}','ports':{}},
+                      {'op':'fixture','arg':'{"x":{},"x":{}}','ports':{'name':'text'}},
+                      {'op':'fixture','arg':'{}','ports':{'name':'text'},'effects':[]},
+                      {'op':'fixture','arg':'{}','ports':{'name':'unknown'}},
+                      {'op':'shell','arg':'','ports':{'name':'text'}},
+                      {'op':'program','arg':'{"version":1,"steps":[false],"result":"x"}','ports':{'x':'text'}}):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                graph.script_config(value)
+
+
 class Programs(unittest.TestCase):
     def run_script(self, steps):
         arg = json.dumps(dict(version=1, steps=steps, result='card'))

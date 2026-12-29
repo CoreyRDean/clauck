@@ -7,6 +7,12 @@
 - Search by name, step, version or ID. Review a diagram, ports and saved snapshots before opening or pinning a graph.
 - Use **Make a Copy**, **File → Save As…** or **Save as copy…** in a proposal. The original and its version links stay intact.
 
+### Scripts and loops
+
+- Pick a named action. Edit templates, lookup examples, ZIP files and sequences of calculations without writing JSON. Inspect pinned steps without changing them.
+- Add a **Loop** and choose a text action or a whole Cycle. Existing graphs keep their limits.
+- Enable Undo as soon as the edited field loses focus.
+
 ### Run inspector
 
 - Find active runs, follow work inside pinned Cycles and inspect recorded inputs, outputs and events for each step.

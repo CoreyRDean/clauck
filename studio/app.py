@@ -362,6 +362,8 @@ class Studio:
                           'Supply selected files and an optional inventory comparison')
             value = intake.selected(data['files'], data['request'], comparison=data.get('comparison'))
             return dict(value=value, bytes=len(graph.encode(value)), digest=graph.digest(value))
+        if op == 'script-config':
+            return graph.script_config(data)
         if op == 'contract':
             envelope = graph.loads(data['raw'])
             graph.contract(envelope)
