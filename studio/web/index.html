@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clauck Studio</title>
+<link rel="stylesheet" href="studio.css">
+<script defer src="studio.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#274fd6"/><path d="M22 9H14a7 7 0 1 0 0 14h8M17 12l5 4-5 4M11 16h10" stroke="white" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Clauck <span>Studio</span></div>
+  <button id="library" data-icon="folder">Graphs</button>
+  <button id="title"></button>
+  <span class="grow"></span>
+  <span id="status" role="status"></span>
+  <button id="save" class="raised" data-icon="save">Save</button>
+  <button id="start" class="primary" data-icon="play">Run</button>
+</header>
+<main>
+  <section id="work" aria-label="Graph workspace">
+    <nav>
+      <div class="seg"><button id="canvasTab" data-icon="graph">Canvas</button><button id="outlineTab" data-icon="list">Outline</button></div>
+      <button id="add" class="raised" data-icon="plus">Add node</button>
+      <button id="undo" data-icon="undo" title="Undo (⌘Z)"></button><button id="redo" data-icon="redo" title="Redo (⇧⌘Z)"></button>
+      <span class="grow"></span>
+      <button id="validate" data-icon="check">Validate</button>
+      <button id="json" data-icon="code">JSON</button>
+      <button id="keys" data-icon="keys" title="Keyboard shortcuts"></button>
+    </nav>
+    <div id="crumbs"></div>
+    <div id="stage" tabindex="0" aria-label="Canvas. Drag the background to pan. Drag an output to an input to connect nodes.">
+      <div id="world"><svg id="wires" width="1" height="1" aria-label="Connections"></svg><div id="nodes"></div></div>
+    </div>
+    <div id="outline" hidden></div>
+    <div id="zoom" class="raised">
+      <button id="minus" data-icon="minus" title="Zoom out"></button><button id="scale" title="Reset zoom"></button><button id="plus" data-icon="plus" title="Zoom in"></button>
+      <button id="fit" data-icon="fit" title="Fit graph (F)"></button>
+    </div>
+    <div id="hint"></div>
+    <div id="compose">
+      <div id="thread" hidden></div>
+      <form id="ask">
+        <button type="button" id="history" data-icon="spark" title="Revision history"></button>
+        <select id="mode" aria-label="Builder mode"><option value="local">Local</option><option value="codex">Codex</option></select>
+        <textarea id="intent" rows="1" aria-label="Describe a graph revision" placeholder="Try “Add a human gate”"></textarea>
+        <button class="primary" id="send" data-icon="arrow" title="Preview revision"></button>
+      </form>
+    </div>
+  </section>
+  <aside>
+    <div class="tabs"><button id="inspectTab" data-icon="sliders">Inspector</button><button id="runsTab" data-icon="pulse">Runs</button></div>
+    <div id="panel"></div>
+  </aside>
+</main>
+<dialog id="modal"><div class="row"><h2 id="heading"></h2><span class="grow"></span><button id="close" data-icon="close" title="Close"></button></div><div id="content"></div></dialog>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<div id="toast" role="alert" hidden></div>
+</body>
+</html>

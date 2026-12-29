@@ -1,0 +1,1098 @@
+'use strict';
+if(location.hash){
+  sessionStorage.setItem('studio',location.hash.slice(1));
+  history.replaceState(null,'',location.pathname);
+}
+const sessionHeaders={'X-Studio-Session':sessionStorage.getItem('studio')||''};
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({
+  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+})[c]);
+const json = value => JSON.stringify(value, null, 2);
+const copy = value => JSON.parse(JSON.stringify(value));
+const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+const slug = /^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/;
+const types = ['text','object','boolean','number','array'];
+const kinds = {
+  input: ['Run input', {}],
+  script: ['Transform values', {op:'upper',arg:''}],
+  agent: ['Generate fields', {prompt:'',fields:['text']}],
+  review: ['Assess an agent', {criteria:[''],target:''}],
+  check: ['Assert a condition', {op:'nonempty',arg:''}],
+  loop: ['Repeat a transform', {op:'trim',arg:'',limit:3,until:''}],
+  human: ['Wait for approval', {prompt:''}],
+  cycle: ['Pinned graph', {pin:''}]
+};
+const ops = {
+  script:'identity join upper lower trim collect bundle program field contains equals count fixture template',
+  check:'nonempty contains equals', loop:'upper lower trim append'
+};
+const paths = {
+  graph:'M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3V6h3m-3 6v6h3',
+  folder:'M2 6a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z',
+  list:'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
+  plus:'M5 12h14M12 5v14',minus:'M5 12h14',close:'M6 6l12 12M18 6 6 18',
+  fit:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
+  undo:'M8 5l-5 5 5 5M3 10h11a6 6 0 0 1 6 6v2',
+  redo:'M16 5l5 5-5 5m5-5H10a6 6 0 0 0-6 6v2',
+  play:'M6 4l13 8-13 8z',save:'M4 3h12l5 5v13H3V3zM8 3v6h8V3M7 21v-7h10v7',
+  code:'M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',
+  keys:'M2 5h20v14H2zM6 9h.1m4 0h.1m4 0h.1m4 0h.1M6 12h.1m4 0h.1m4 0h.1m4 0h.1M9 15h6',
+  arrow:'M12 19V5M5 12l7-7 7 7',down:'M6 9l6 6 6-6',
+  sliders:'M4 7h4m4 0h8M4 17h8m4 0h4M8 5h4v4H8zM12 15h4v4h-4z',
+  pulse:'M2 12h5l3-9 4 18 3-9h5',
+  spark:'M10 3Q11 12 19 13Q11 14 10 22Q9 14 1 13Q9 12 10 3M19 2v6m-3-3h6',
+  input:'M3 12h13m-5-5 5 5-5 5M14 3h6v18h-6',
+  check:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6',
+  review:'M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8 11l3 3 5-6',
+  human:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
+  loop:'M4 10V9a4 4 0 0 1 4-4h12l-3-3m3 3-3 3M20 14v1a4 4 0 0 1-4 4H4l3 3m-3-3 3-3',
+  cycle:'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10'
+};
+paths.script = paths.code;
+paths.agent = paths.spark;
+function icon(name,size=16){
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
+}
+const tile = k => `<span class="tile ${esc(k)}">${icon(k,20)}</span>`;
+const button = (id,label,cls='raised') => `<button id="${id}" class="${cls}">${esc(label)}</button>`;
+const field = (id,label,value,choices) => `<label>${esc(label)}${Array.isArray(choices)
+  ? `<select id="${id}">${choices.map(v=>`<option ${v===value?'selected':''} value="${esc(v)}">${esc(v||'None')}</option>`).join('')}</select>`
+  : choices ? `<textarea id="${id}" rows="${choices}">${esc(value)}</textarea>`
+  : `<input id="${id}" value="${esc(value)}">`}</label>`;
+const showData = data => `<pre>${esc(json(data))}</pre>`;
+const badge = status => `<span class="badge ${esc(status)}">${esc(status)}</span>`;
+const empty = () => ({format:1,name:'Untitled graph',version:'1.0.0',nodes:[],edges:[],packages:{}});
+const node = (id,g=graph) => g.nodes.find(n=>n.id===id);
+const sink = g => g.nodes.find(n=>!g.edges.some(e=>e.from===n.id));
+const unique = (base,used) => {
+  let id=base;
+  for(let i=2;used.includes(id);i++) id=base.slice(0,42)+'_'+i;
+  return id;
+};
+function output(n,input){
+  if(['agent','review'].includes(n.kind)) return 'object';
+  if(n.kind==='loop') return 'text';
+  if(n.kind==='script'){
+    const op=n.config.op;
+    if(op==='field'||op==='program') return n.out;
+    if(op!=='identity') return ({contains:'boolean',equals:'boolean',count:'number',collect:'object',bundle:'object',fixture:'object'})[op]||'text';
+  }
+  return input||n.out;
+}
+function propagate(g){
+  for(let i=0;i<g.nodes.length;i++){
+    let changed=false;
+    for(const n of g.nodes){
+      const incoming=g.edges.find(e=>e.to===n.id);
+      const type=output(n,['input','cycle'].includes(n.kind)?null:incoming?.type);
+      if(n.out!==type){ n.out=type; changed=true; }
+      for(const e of g.edges.filter(e=>e.from===n.id)){
+        if(e.type!==type){ e.type=type; changed=true; }
+        if(type!=='boolean') e.when='always';
+      }
+    }
+    if(!changed) break;
+  }
+}
+function connect(g,from,to){
+  if(!node(from,g)||!node(to,g)||node(to,g).kind==='input') throw Error('Choose a valid input.');
+  const seen=new Set([to]);
+  for(let i=0;i<g.nodes.length;i++) for(const e of g.edges) if(seen.has(e.from)) seen.add(e.to);
+  if(seen.has(from)) throw Error('That wire would create a cycle.');
+  const port=unique(from,g.edges.filter(e=>e.to===to).map(e=>e.port));
+  g.edges.push({from,to,port,type:node(from,g).out,when:'always'});
+  const dest=node(to,g);
+  if(dest.kind==='review' && node(from,g).kind==='agent') dest.config.target=from;
+  propagate(g);
+}
+function rename(g,id,next){
+  if(!slug.test(next)||node(next,g)) throw Error('Use a unique ID starting with a letter, then letters, digits, _ or - (48 maximum).');
+  node(id,g).id=next;
+  for(const e of g.edges) for(const k of ['from','to']) if(e[k]===id) e[k]=next;
+  for(const n of g.nodes) if(n.config.target===id) n.config.target=next;
+}
+function discardNode(g,id){
+  g.nodes=g.nodes.filter(n=>n.id!==id);
+  g.edges=g.edges.filter(e=>e.from!==id&&e.to!==id);
+  for(const n of g.nodes) if(n.config.target===id){
+    if(n.kind==='human') delete n.config.target;
+    else n.config.target='';
+  }
+}
+function diff(a,b){
+  const lines=[];
+  function compare(x,y,path){
+    if(same(x,y)) return;
+    if(x && y && typeof x==='object' && typeof y==='object' && Array.isArray(x)===Array.isArray(y)){
+      for(const k of new Set([...Object.keys(x),...Object.keys(y)])) compare(x[k],y[k],path?path+'.'+k:k);
+    }else{
+      if(x!==undefined) lines.push(['remove','− '+path+'  '+JSON.stringify(x)]);
+      if(y!==undefined) lines.push(['insert','+ '+path+'  '+JSON.stringify(y)]);
+    }
+  }
+  compare(a,b,'');
+  return lines.map(([c,s])=>`<div class="mono ${c}">${esc(s)}</div>`).join('')||'<p>No changes</p>';
+}
+let graph=empty(), saved='', selection=null, past=[], future=[], parents=[], locked=false;
+let library=[], runs=[], run=null, snapshot=null, polling, adapter='', runNode='';
+let outline=false, tab='inspect', pending='', drag=null, view={x:0,y:0,z:1};
+let saving=false, messages=[], proposal=null, epoch=0, revision=0, noticeTimer;
+const current = () => typeof selection==='string'?node(selection):null;
+const edge = () => typeof selection==='number'?graph.edges[selection]:null;
+const dirty = () => saved!==JSON.stringify(graph);
+const qualified = id => [...parents.map(p=>p.selection),id].join('/');
+const evidence = id => snapshot?run?.states[qualified(id)]:null;
+function notify(message){
+  clearTimeout(noticeTimer);
+  const el=$('modal').open?$('error'):$('toast');
+  el.textContent=message;
+  el.hidden=false;
+  noticeTimer=setTimeout(()=>el.hidden=true,6000);
+}
+async function api(op,body){
+  const r=await fetch('/api/'+op,body===undefined?{headers:sessionHeaders}:{
+    method:'POST',headers:{...sessionHeaders,'Content-Type':'application/json','X-Clauck':'1'},body:JSON.stringify(body)
+  });
+  const data=await r.json();
+  if(!r.ok) throw Error(data.error||r.statusText);
+  return data;
+}
+function guard(fn){
+  return async event=>{
+    try{ await fn(event); }
+    catch(error){ notify(error.message); }
+  };
+}
+function click(id,fn){ $(id).onclick=guard(fn); }
+function modal(title,body){
+  $('heading').textContent=title;
+  $('content').innerHTML='<p class="bad" id="error" role="alert" hidden></p>'+body;
+  if(!$('modal').open) $('modal').showModal();
+  $('modal').scrollTop=0;
+}
+function closeModal(){ $('modal').close(); }
+function mark(){return {graph:copy(graph),selection};}
+function record(before){
+  if(same(before.graph,graph)) return;
+  past.push(before);
+  if(past.length>100) past.shift();
+  future=[];
+  revision++;
+  proposal=null;
+}
+function edit(fn,refresh=true){
+  if(locked) return;
+  const before=mark();
+  try{fn();}catch(error){graph=before.graph;selection=before.selection;render();throw error;}
+  record(before);
+  pending='';
+  render(refresh);
+}
+function travel(from,to){
+  if(locked||!from.length) return;
+  to.push(mark());
+  ({graph,selection}=from.pop());
+  proposal=null;
+  pending='';
+  revision++;
+  render();
+}
+function context(){
+  return {graph,saved,selection,past,future,locked,view:{...view},messages,proposal,builderMode:$('mode').value,intent:$('intent').value};
+}
+function restore(c){
+  ({graph,saved,selection,past,future,locked,view,messages,proposal}=c);
+  $('mode').value=c.builderMode;
+  $('intent').placeholder=c.builderMode==='local'?'Try “Add a human gate”':'Describe a workflow or change…';
+  $('intent').value=c.intent;
+  switchScope();
+}
+function switchScope(){
+  epoch++;
+  pending='';
+  $('thread').hidden=true;
+  tab=snapshot?'runs':'inspect';
+  if(snapshot) runNode=current()?qualified(selection):'';
+  render();
+}
+function loadGraph(g,readOnly=false,isSaved=true){
+  graph=copy(g);
+  saved=isSaved?JSON.stringify(graph):'';
+  selection=graph.nodes[0]?.id??null;
+  past=[];future=[];messages=[];proposal=null;
+  locked=readOnly;
+  $('mode').value='local';
+  $('intent').placeholder='Try “Add a human gate”';
+  $('intent').value='';
+  switchScope();
+  fit();
+}
+function select(value){
+  selection=value;
+  pending='';
+  tab=snapshot?'runs':'inspect';
+  if(snapshot) runNode=current()?qualified(selection):'';
+  render();
+}
+function renderChrome(){
+  $('title').innerHTML='<span>'+esc(graph.name)+'</span>'+icon('down',13);
+  $('status').textContent=locked?(snapshot?'Run snapshot':'Pinned'):dirty()?'Unsaved':'Saved';
+  $('undo').disabled=locked||!past.length;
+  $('redo').disabled=locked||!future.length;
+  $('add').disabled=locked;
+  $('save').disabled=locked||saving;
+  $('start').disabled=locked||!!parents.length;
+  $('library').disabled=!!parents.length||!!snapshot;
+  $('compose').hidden=locked;
+  $('canvasTab').classList.toggle('active',!outline);
+  $('outlineTab').classList.toggle('active',outline);
+  $('stage').hidden=$('zoom').hidden=outline;
+  $('outline').hidden=!outline;
+  const counts=graph.nodes.length+' node'+(graph.nodes.length===1?'':'s')+'  ·  '+graph.edges.length+' wire'+(graph.edges.length===1?'':'s');
+  $('hint').textContent=pending?'Select an input · Esc to cancel':counts;
+  const back=parents.length;
+  $('crumbs').innerHTML=(back?button('back','‹ '+parents[back-1].graph.name,''):'')+
+    (back?'<span class="cut">'+esc(graph.name)+' · '+(locked?'Pinned':'Fork')+'</span>':'')+
+    (back&&!snapshot?(locked&&!parents[back-1].locked?button('fork','Fork to edit'):!locked?button('repin','Pin to parent','primary'):''):'')+
+    (snapshot?button('return','Return to editor'):'');
+  if(back) click('back',leaveChild);
+  if($('fork')) click('fork',()=>{locked=false;graph=copy(graph);graph.name=(graph.name.slice(0,96)+' · fork '+crypto.randomUUID().slice(0,6));saved='';switchScope();});
+  if($('repin')) click('repin',repin);
+  if(snapshot) click('return',exitRun);
+}
+function render(panel=true){
+  renderChrome();
+  draw();
+  if(panel) renderPanel();
+  if(!$('thread').hidden) thread();
+}
+function transform(){
+  const {x,y,z}=view;
+  $('world').style.transform='translate('+x+'px,'+y+'px) scale('+z+')';
+  $('stage').style.backgroundSize=22*z+'px '+22*z+'px';
+  $('stage').style.backgroundPosition=x+'px '+y+'px';
+  $('scale').textContent=Math.round(100*z)+'%';
+}
+function bounds(){
+  const w=$('stage').clientWidth||$('work').clientWidth;
+  const h=($('stage').clientHeight||$('work').clientHeight-58)-(locked?60:135);
+  return {w,h:Math.max(120,h)};
+}
+function fit(){
+  const {w,h}=bounds();
+  const xs=graph.nodes.map(n=>n.x),ys=graph.nodes.map(n=>n.y);
+  if(!xs.length){view={x:0,y:0,z:1};transform();return;}
+  const left=Math.min(...xs),top=Math.min(...ys);
+  const width=Math.max(...xs)+208-left,height=Math.max(...ys)+118-top;
+  const z=Math.max(.05,Math.min(1.08,(w-68)/width,(h-44)/height));
+  view={z,x:(w-width*z)/2-left*z,y:(h-height*z)/2-top*z};
+  transform();
+}
+function zoom(z,x=bounds().w/2,y=bounds().h/2){
+  z=Math.max(.05,Math.min(2.5,z));
+  view={x:x-(x-view.x)*z/view.z,y:y-(y-view.y)*z/view.z,z};
+  transform();
+}
+function point(e){
+  const r=$('stage').getBoundingClientRect();
+  return {x:(e.clientX-r.left-view.x)/view.z,y:(e.clientY-r.top-view.y)/view.z};
+}
+function curve(a,x,y){
+  const start=a.x+208,top=a.y+59,d=Math.max(32,Math.abs(x-start)*.46);
+  return 'M'+start+' '+top+' C'+(start+d)+' '+top+' '+(x-d)+' '+y+' '+x+' '+y;
+}
+function wires(){
+  $('wires').innerHTML=graph.edges.map((e,i)=>{
+    const a=node(e.from),b=node(e.to);
+    if(!a||!b) return '';
+    const d=curve(a,b.x,b.y+59);
+    const label=e.when==='always'?'':e.when;
+    const related=selection===e.from||selection===e.to;
+    const source=evidence(e.from);
+    const active=source?.status==='completed'&&(e.when==='always'||String(source.output)===e.when);
+    return `<g data-edge="${i}" class="${selection===i?'selected':related?'related':''} ${active?'traversed':''}"><title>${esc(e.from+' → '+e.to+'.'+e.port+' · '+e.when)}</title>
+      <path class="link" d="${d}"/><path class="hit" d="${d}"/>
+      <text text-anchor="middle" x="${(a.x+208+b.x)/2}" y="${(a.y+b.y)/2+54}">${esc(label)}</text></g>`;
+  }).join('')+'<path class="preview" id="preview"/>';
+}
+function draw(){
+  transform();
+  wires();
+  $('nodes').innerHTML=graph.nodes.map(n=>{
+    const state=evidence(n.id);
+    const child=n.kind==='cycle'?graph.packages[n.config.pin]:null;
+    const desc=child?'v'+child.version+' · '+child.nodes.length+' nodes · '+n.config.pin.slice(0,7):n.config.prompt||n.config.op||n.config.criteria?.join(' · ')||kinds[n.kind][0];
+    return `<div role="button" tabindex="0" aria-label="${esc(n.label+' '+n.kind)}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(state?.status||'')} ${selection===n.id?'selected':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
+      <div class="nodeHead">${tile(n.kind)}<div class="cut"><div class="kicker">${esc(n.kind)}</div><strong class="cut">${esc(n.label)}</strong></div></div>
+      <div class="desc cut">${esc(desc)}</div>
+      <div class="row foot"><span class="cut">${state?badge(state.status):esc(n.id)}</span><span>${esc(n.out)} →</span></div>
+      ${n.kind!=='input'?'<span class="port in" title="Input"></span>':''}
+      <span class="port out ${pending===n.id?'armed':''}" title="Connect output"></span></div>`;
+  }).join('');
+  if(!graph.nodes.length) $('nodes').innerHTML='<p style="width:240px;margin:40px">Add a node or describe a graph below.</p>';
+  if(outline){
+    $('outline').innerHTML='<h2>Nodes</h2>'+
+      (graph.nodes.length?'':'<p>Add a node or describe a graph below.</p>')+graph.nodes.map(n=>
+      `<button class="item ${selection===n.id?'active':''}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(n.label)}</span><small>${esc(n.kind)} · ${esc(n.out)}</small>${evidence(n.id)?badge(evidence(n.id).status):''}</button>`
+    ).join('')+'<hr><h2>Wires</h2>'+graph.edges.map((e,i)=>
+      `<button class="item ${selection===i?'active':''}" data-edge="${i}">${esc(e.from+' → '+e.to+'.'+e.port)}<span class="grow"></span>${esc(e.when)}</button>`
+    ).join('');
+  }
+}
+function wire(from,to){
+  edit(()=>{connect(graph,from,to);selection=graph.edges.length-1;});
+}
+function focusSelection(){
+  const el=$(outline?'outline':'nodes').querySelector('.selected,.active');
+  if(el) el.focus({preventScroll:true});
+  if(outline) el?.scrollIntoView({block:'nearest'});
+  else if(current()){
+    const {w,h}=bounds(),n=current();
+    const x=view.x+n.x*view.z,y=view.y+n.y*view.z;
+    if(x<0||x+208*view.z>w||y<0||y+118*view.z>h){
+      view.x=w/2-(n.x+104)*view.z;
+      view.y=h/2-(n.y+59)*view.z;
+      transform();
+    }
+  }
+}
+function rewire(index,from,to,changes={}){
+  const prev=graph.edges[index];
+  const next={...prev,from,to,...changes};
+  if(!slug.test(next.port)||graph.edges.some(a=>a!==prev&&a.to===to&&a.port===next.port))
+    throw Error('Use a unique input name for this destination.');
+  // Check reachability with the old wire removed.
+  graph.edges.splice(index,1);
+  connect(copy(graph),from,to);
+  next.type=node(from).out;
+  if(node(to).kind==='review') node(to).config.target=node(from).kind==='agent'?from:'';
+  graph.edges.splice(index,0,next);
+  propagate(graph);
+  selection=index;
+}
+function startPointer(e){
+  if(e.button!==0||drag) return;
+  e.preventDefault();
+  const box=e.target.closest('[data-node]'),line=e.target.closest('[data-edge]');
+  const id=box?.dataset.node;
+  // Commit the inspector before replacing any of its controls.
+  document.activeElement?.blur();
+  if(id&&!node(id)) return;
+  if(line){select(Number(line.dataset.edge));return;}
+  if(id&&pending&&!e.target.closest('.out')){
+    const from=pending;
+    pending='';
+    wire(from,id);
+    return;
+  }
+  const base={x:e.clientX,y:e.clientY,pointer:e.pointerId};
+  if(id&&!locked&&e.target.closest('.in')){
+    const matches=graph.edges.map((a,i)=>a.to===id?i:-1).filter(i=>i>=0);
+    const index=matches.includes(selection)?selection:matches.length===1?matches[0]:null;
+    if(index===null){
+      select(id);
+      notify(matches.length?'Select a wire before moving this end.':'Connect from a colored output.');
+      return;
+    }
+    selection=index;
+    pending=graph.edges[index].from;
+    drag={...base,from:pending,index};
+    render();
+  }else if(id&&!locked&&e.target.closest('.out')){
+    pending=id;
+    drag={...base,from:id};
+    renderChrome();draw();
+  }else if(id){
+    select(id);
+    if(!locked) drag={...base,id,before:mark(),origin:{...node(id)}};
+  }else{
+    select(null);
+    drag={...base,pan:{...view}};
+  }
+  $('stage').focus({preventScroll:true});
+  if(drag) $('stage').setPointerCapture(e.pointerId);
+}
+function movePointer(e){
+  if(!drag||drag.pointer!==e.pointerId) return;
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(Math.hypot(dx,dy)<3&&!drag.moved) return;
+  drag.moved=true;
+  if(drag.pan){
+    view.x=drag.pan.x+dx;view.y=drag.pan.y+dy;transform();
+  }else if(drag.from){
+    const p=point(e);
+    $('preview').setAttribute('d',curve(node(drag.from),p.x,p.y));
+  }else{
+    const n=node(drag.id);
+    n.x=Math.round(drag.origin.x+dx/view.z);
+    n.y=Math.round(drag.origin.y+dy/view.z);
+    const box=$('nodes').querySelector('.selected');
+    box.style.left=n.x+'px'; box.style.top=n.y+'px';
+    wires();
+  }
+}
+function endPointer(e){
+  if(!drag||drag.pointer!==e.pointerId) return;
+  const d=drag;
+  drag=null;
+  if(d.before) record(d.before);
+  if(d.from&&d.moved){
+    const target=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-node]');
+    pending='';
+    render();
+    if(target){
+      if(d.index!==undefined) edit(()=>rewire(d.index,d.from,target.dataset.node));
+      else wire(d.from,target.dataset.node);
+    }
+  }else{
+    if(d.index!==undefined) pending='';
+    render();
+  }
+}
+function cancelPointer(){
+  if(drag?.before) graph=drag.before.graph;
+  pending='';drag=null;render();
+}
+function newNode(kind,pin='',child=null){
+  const id=unique(kind,graph.nodes.map(n=>n.id));
+  const coords=[[60,160],[330,160],[600,60],[600,290],[870,160]];
+  let [x,y]=coords[graph.nodes.length]||[Math.max(...graph.nodes.map(n=>n.x))+270,160];
+  while(graph.nodes.some(n=>Math.abs(x-n.x)<222&&Math.abs(y-n.y)<132)) y+=160;
+  const n={id,label:child?.name||kind[0].toUpperCase()+kind.slice(1),kind,x,y,out:'text',config:copy(kinds[kind][1])};
+  if(child){n.config.pin=pin;n.out=sink(child).out;}
+  if(kind==='review') n.config.target=graph.nodes.find(a=>a.kind==='agent')?.id||'';
+  n.out=output(n);
+  tab='inspect';
+  edit(()=>{if(child) graph.packages[pin]=copy(child);graph.nodes.push(n);selection=id;});
+  closeModal();
+  fit();
+  $('label')?.select();
+}
+function palette(){
+  modal('Add node','<div class="grid">'+Object.keys(kinds).map(k=>
+    `<button class="item ${k}" id="new-${k}">${tile(k)}<span>${k}<br><small>${kinds[k][0]}</small></span></button>`
+  ).join('')+'</div>');
+  for(const k of Object.keys(kinds)) click('new-'+k,()=>k==='cycle'?chooseChild():newNode(k));
+}
+function chooseChild(){
+  const graphs=[...Object.values(graph.packages),...library];
+  modal('Pin a child graph','<p>Choose a graph with one input and one final node.</p>'+button('importChild','Import JSON')+
+    graphs.map((g,i)=>button('child'+i,g.name+' · '+g.version,'item')).join(''));
+  click('importChild',()=>pickFile(addChild));
+  graphs.forEach((g,i)=>click('child'+i,()=>addChild(g)));
+}
+async function addChild(g){
+  const scope=epoch;
+  const {digest}=await api('pin',{graph:g});
+  if(scope!==epoch||!$('modal').open) return;
+  if(g.nodes.filter(n=>n.kind==='input').length!==1||g.nodes.filter(n=>!g.edges.some(e=>e.from===n.id)).length!==1)
+    throw Error('Child graphs require one input and one final node.');
+  newNode('cycle',digest,g);
+}
+function enterChild(){
+  const g=graph.packages[current().config.pin];
+  if(!g) throw Error('Missing pinned package.');
+  parents.push(context());
+  loadGraph(g,true);
+}
+function leaveChild(){
+  if(!locked&&dirty()&&!confirm('Discard edits to this fork?')) return;
+  restore(parents.pop());
+}
+async function repin(){
+  const scope=epoch,rev=revision;
+  const {digest}=await api('pin',{graph});
+  if(scope!==epoch||rev!==revision) return;
+  const child=graph,parent=parents[parents.length-1],g=copy(parent.graph);
+  const n=node(parent.selection,g),old=n.config.pin;
+  n.config.pin=digest;
+  n.out=sink(child)?.out;
+  g.packages[digest]=child;
+  if(!g.nodes.some(a=>a.config.pin===old)) delete g.packages[old];
+  propagate(g);
+  await api('validate',{graph:g});
+  if(scope!==epoch||rev!==revision) return;
+  restore(parents.pop());
+  edit(()=>graph=g);
+  notify('Parent pin updated. Save to keep the change.');
+}
+function remove(){
+  if(selection===null||locked) return;
+  edit(()=>{
+    if(current()){
+      const pin=current().config.pin;
+      discardNode(graph,selection);
+      if(pin&&!graph.nodes.some(n=>n.config.pin===pin)) delete graph.packages[pin];
+    }else graph.edges.splice(selection,1);
+    propagate(graph);
+    selection=null;
+  });
+}
+// Update the preview as text changes, but group the entire edit into one undo.
+function live(id,apply){
+  const input=$(id);
+  let before;
+  input.oninput=()=>{
+    if(locked) return;
+    if(!before) before=mark();
+    apply(input.value);
+    proposal=null;
+    revision++;
+    render(false);
+  };
+  input.onblur=()=>{
+    if(before){record(before);before=null;}
+  };
+}
+function bind(id,apply,refresh=false){
+  $(id).onchange=guard(e=>{
+    try{edit(()=>apply(e.target.value),refresh);}
+    catch(error){render();throw error;}
+  });
+}
+function renderPanel(){
+  $('inspectTab').classList.toggle('active',tab==='inspect');
+  $('runsTab').classList.toggle('active',tab==='runs');
+  const panel=$('panel');
+  panel.scrollTop=0;
+  if(tab==='runs'){runPanel();return;}
+  if(current()) inspectNode(current());
+  else if(edge()) inspectWire(edge());
+  else{
+    panel.innerHTML='<h2>Graph settings</h2>'+field('name','Name',graph.name)+field('version','Version',graph.version)+
+      '<hr><h3>Structure</h3><p>'+graph.nodes.length+' nodes · '+graph.edges.length+' wires · '+Object.keys(graph.packages).length+' packages</p>'+
+      '<p>Drag from a colored output to another node. Select a wire to edit its input name or branch.</p>';
+    live('name',v=>graph.name=v);
+    live('version',v=>graph.version=v);
+  }
+  if(locked) panel.querySelectorAll('input,textarea,select,button.edit').forEach(el=>el.disabled=true);
+}
+function inspectWire(e){
+  const source=node(e.from);
+  $('panel').innerHTML='<h2>Connection</h2><p>'+esc(e.type)+' output</p>'+
+    field('from','Source',e.from,graph.nodes.map(n=>n.id))+
+    field('to','Destination',e.to,graph.nodes.filter(n=>n.kind!=='input').map(n=>n.id))+
+    field('port','Input name',e.port)+field('when','Follow wire',e.when,source.out==='boolean'?['always','true','false']:['always'])+
+    '<hr>'+button('remove','Delete wire','danger edit');
+  for(const k of ['from','to','port','when']) bind(k,v=>{
+    if(k==='from'||k==='to'){
+      rewire(selection,k==='from'?v:e.from,k==='to'?v:e.to);
+    }else{
+      if(k==='port'&&(!slug.test(v)||graph.edges.some(a=>a!==e&&a.to===e.to&&a.port===v)))
+        throw Error('Use a unique input name for this destination.');
+      e[k]=v;
+    }
+  },true);
+  click('remove',remove);
+}
+function inspectNode(n){
+  const k=n.kind,c=n.config;
+  const config=Object.keys(kinds[k][1]);
+  if(k==='human') config.push('target');
+  const names={op:'Operation',arg:'Argument',prompt:'Instructions',fields:'Output fields · one per line',
+    criteria:'Criteria · one per line',limit:'Iterations · 0–25',until:'Stop at substring',target:k==='human'?'Revision target':'Agent to review'};
+  const links=graph.edges.map((e,i)=>({e,i})).filter(({e})=>[e.from,e.to].includes(n.id));
+  const targets=graph.nodes.filter(a=>a!==n&&a.kind==='agent').map(a=>a.id);
+  const options={op:ops[k]?.split(' '),target:['',...targets],prompt:5,fields:3,criteria:4,arg:c.op==='program'?12:2};
+  const free=k==='input'||(k==='script'&&['field','program'].includes(c.op));
+  $('panel').innerHTML=`<div class="row ${esc(k)}">${tile(k)}<div class="cut"><div class="kicker">${esc(k)}</div><h2 class="cut" id="nodeTitle">${esc(n.label)}</h2></div></div>
+    ${field('label','Label',n.label)}${field('id','Node ID',n.id)}
+    ${field('out','Output type',n.out,types)}
+    ${config.length?'<hr><div class="caps">Configuration</div>':''}
+    ${config.map(key=>key==='pin'?'<pre>'+esc(c.pin)+'</pre>'+button('openChild','Open pinned graph'):
+      field('cfg-'+key,names[key],Array.isArray(c[key])?c[key].join('\n'):c[key],options[key])).join('')}
+    <hr><div class="caps">Connections · ${links.length}</div>
+    ${links.map(({e,i})=>button('link'+i,e.from===n.id?'→ '+e.to+' · '+e.port:'← '+e.from+' · '+e.port,'item')).join('')}
+    ${locked?'':'<div class="row wrap">'+button('connect','Connect…','raised edit')+button('remove','Delete node','danger edit')+'</div>'}`;
+  $('out').disabled=!free;
+  live('label',v=>{n.label=v;$('nodeTitle').textContent=v;});
+  bind('id',v=>{if(n.id!==v){rename(graph,n.id,v);selection=v;}},true);
+  bind('out',v=>{n.out=v;propagate(graph);},true);
+  for(const key of config){
+    if(key==='pin'){click('openChild',enterChild);continue;}
+    const update=['op','target','limit'].includes(key)?bind:live;
+    update('cfg-'+key,v=>{
+      if(key==='target'&&!v&&k==='human') delete c.target;
+      else if(key==='limit'){
+        if(!/^\d+$/.test(v)||Number(v)>25) throw Error('Choose 0 to 25 iterations.');
+        c.limit=Number(v);
+      }else c[key]=Array.isArray(c[key])?v.split('\n'):v;
+      propagate(graph);
+    },key==='op');
+  }
+  links.forEach(({i})=>click('link'+i,()=>select(i)));
+  if(locked) return;
+  click('remove',remove);
+  click('connect',()=>{
+    const ids=graph.nodes.filter(a=>a!==n&&a.kind!=='input').map(a=>a.id);
+    if(!ids.length) throw Error('Add a destination node first.');
+    modal('Connect '+n.label,field('dest','Destination',ids[0],ids)+button('make','Connect','primary'));
+    click('make',()=>{wire(n.id,$('dest').value);closeModal();});
+  });
+}
+function pickFile(fn){
+  $('file').value='';
+  $('file').onchange=guard(async()=>{
+    const file=$('file').files[0];
+    if(file) await fn(await api('parse',{raw:await file.text()}));
+  });
+  $('file').click();
+}
+function jsonModal(){
+  modal('Graph JSON',field('source','Graph and pinned packages',json(graph),16)+
+    '<div class="row">'+button('export','Download JSON')+(locked?'':button('import','Import file')+button('replace','Apply JSON','primary'))+'</div>');
+  $('source').className='mono';
+  $('source').readOnly=locked;
+  click('export',()=>{
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([$('source').value],{type:'application/json'}));
+    a.download=graph.name.replace(/[^a-z0-9_-]/gi,'_')+'.json';
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  });
+  if(locked) return;
+  click('import',()=>pickFile(g=>{$('source').value=json(g);}));
+  click('replace',async()=>{
+    const scope=epoch,g=await api('parse',{raw:$('source').value});
+    await api('validate',{graph:g});
+    if(scope!==epoch||!$('source')||!$('modal').open||!same(g,JSON.parse($('source').value))) return;
+    closeModal();
+    tab='inspect';
+    edit(()=>{graph=g;selection=null;});
+    fit();
+  });
+}
+async function bootstrap(){
+  const data=await api('bootstrap');
+  library=data.graphs;runs=data.runs;adapter=data.codex;
+  if(data.warnings?.length) notify(data.warnings.join(' · '));
+}
+async function libraryModal(){
+  await bootstrap();
+  if(parents.length||snapshot) return;
+  modal('Local graphs',button('blank','New graph','primary')+'<hr>'+library.map((g,i)=>
+    button('graph'+i,g.name+' · '+g.version,'item')).join(''));
+  function open(g){
+    if(dirty()&&!confirm('Discard unsaved changes?')) return;
+    closeModal();loadGraph(g||empty(),false,!!g);
+  }
+  click('blank',()=>open());
+  library.forEach((g,i)=>click('graph'+i,()=>open(g)));
+}
+async function save(){
+  if(locked||$('save').disabled) return;
+  const scope=epoch,value=JSON.stringify(graph);
+  saving=true;
+  $('save').disabled=true;
+  try{
+    const {digest}=await api('save',{graph});
+    if(epoch===scope){saved=value;notify('Saved locally · '+digest.slice(0,12));}
+  }finally{saving=false;renderChrome();}
+}
+async function validate(){
+  const rev=revision,scope=epoch;
+  let result;
+  try{result=await api('validate',{graph});}
+  catch(error){
+    if(scope===epoch&&rev===revision) modal('Check this graph','<pre class="bad">'+esc(error.message)+'</pre>');
+    return;
+  }
+  const {effects,digest}=result;
+  if(scope!==epoch||rev!==revision) return;
+  modal('Graph is valid','<h3>Required grants</h3><p>'+esc(effects.join(', ')||'None')+'</p><h3>SHA-256</h3><pre>'+esc(digest)+'</pre>');
+}
+function thread(){
+  $('thread').innerHTML='<div class="row"><h3>Revisions</h3><span class="grow"></span>'+button('collapse','Hide','')+'</div>'+
+    (messages.length?messages.map(([who,msg])=>'<div class="caps">'+esc(who)+'</div><p class="mono">'+esc(msg)+'</p>').join(''):'<p>Describe a change. Review the diff before applying it.</p>')+
+    ($('send').disabled?'<p role="status">Preparing preview…</p>':'')+
+    (proposal?'<div>'+diff(graph,proposal)+'</div><div class="row">'+button('apply','Apply revision','primary')+button('discard','Discard')+'</div>':'');
+  click('collapse',()=>$('thread').hidden=true);
+  if(!proposal) return;
+  $('apply').disabled=$('discard').disabled=$('send').disabled;
+  click('discard',()=>{proposal=null;thread();});
+  click('apply',()=>{
+    const g=proposal;
+    messages.push(['Studio','Applied revision']);
+    edit(()=>{graph=g;selection=null;proposal=null;});
+    fit();$('thread').hidden=true;
+  });
+}
+async function build(e){
+  e.preventDefault();
+  const intent=$('intent').value.trim();
+  if(!intent||locked||$('send').disabled) return;
+  const scope=epoch,rev=revision;
+  const mode=$('mode').value;
+  if(mode==='codex'&&!confirm('Send this graph, its prompts, package names and your request to the signed-in personal Codex account? Only send material you can share.')) return;
+  const last=messages[messages.length-1];
+  const request=mode==='codex'&&last?.[0]==='Question'?last[2]+'\n'+last[1]+'\n'+intent:intent;
+  messages.push(['You',intent]);
+  $('intent').value='';$('intent').style.height='';
+  $('send').disabled=true;
+  $('thread').hidden=false;
+  thread();
+  try{
+    const data=await api('build',{graph:proposal||graph,intent:request,mode});
+    if(scope!==epoch) return;
+    if(rev!==revision){messages.push(['Studio','Graph changed. Request a fresh preview.']);return;}
+    proposal=data.graph&&!same(graph,data.graph)?data.graph:null;
+    if(data.summary) messages.push(['Studio',data.summary]);
+    if(data.question) messages.push(['Question',data.question,request]);
+  }catch(error){
+    if(scope===epoch){messages.push(['Error',error.message]);if(!$('intent').value) $('intent').value=intent;}
+  }finally{
+    $('send').disabled=false;
+    thread();$('thread').scrollTop=$('thread').scrollHeight;
+  }
+}
+function parseInput(n,value){
+  if(n.out==='text') return value;
+  let parsed;
+  try{parsed=JSON.parse(value,(_,item)=>{
+    if(typeof item==='number' && (!Number.isFinite(item)||(Number.isInteger(item)&&!Number.isSafeInteger(item))))
+      throw Error('Number outside safe range.');
+    return item;
+  });}catch{throw Error('Enter valid JSON for '+n.label);}
+  const type=Array.isArray(parsed)?'array':typeof parsed;
+  if(parsed===null||type!==n.out||(type==='number'&&!Number.isFinite(parsed))) throw Error(n.label+' requires '+n.out+'.');
+  return parsed;
+}
+async function startDialog(){
+  const scope=epoch,rev=revision;
+  const {effects,digest}=await api('validate',{graph});
+  if(scope!==epoch||rev!==revision) return;
+  const inputs=graph.nodes.filter(n=>n.kind==='input');
+  modal('Run '+graph.name,'<p>Current graph · '+esc(digest.slice(0,12))+'</p>'+
+    inputs.map((n,i)=>field('value'+i,n.label+' · '+n.out,'',n.out==='text'?3:2)).join('')+
+    '<hr><h3>Required grants</h3>'+
+    (effects.length?effects.map((name,i)=>`<label><input type="checkbox" id="grant${i}">Allow ${esc(name)} for this run</label>`).join('')+
+      '<p>Send inputs and prompts to personal Codex. Use included allowance only. Review the active route before continuing. Adapter · '+esc(adapter)+'</p>':'<p>None</p>')+
+    '<div class="row">'+button('begin','Start run','primary')+button('step','Step once')+'</div>');
+  async function begin(step){
+    if(scope!==epoch||rev!==revision) throw Error('Graph changed. Open Run again.');
+    const grants=effects.filter((_,i)=>$('grant'+i).checked);
+    if(grants.length!==effects.length) throw Error('Confirm each required grant before starting.');
+    const values=Object.fromEntries(inputs.map((n,i)=>[n.id,parseInput(n,$('value'+i).value)]));
+    const buttons=[$('begin'),$('step')];
+    buttons.forEach(b=>b.disabled=true);
+    let id;
+    try{
+      ({id}=await api('start',{graph,inputs:values,grants,step}));
+    }finally{buttons.forEach(b=>b.disabled=false);}
+    if(scope!==epoch||!$('modal').open||!$('begin')){notify('Started run '+id);return;}
+    closeModal();
+    await openRun(id);
+  }
+  click('begin',()=>begin(false));
+  click('step',()=>begin(true));
+}
+let readSequence=0,acting=false;
+function exitRun(){
+  clearTimeout(polling);
+  readSequence++;
+  const editor=snapshot;
+  snapshot=null;run=null;runNode='';
+  parents=editor.parents;
+  restore(editor);
+}
+function seekRun(path){
+  if(!snapshot) return;
+  const parts=path.split('/');
+  parents=[];
+  loadGraph(run.graph,true);
+  for(const part of parts.slice(0,-1)){
+    selection=part;
+    if(current()?.kind!=='cycle') break;
+    enterChild();
+  }
+  runNode=path;
+  selection=node(parts[parts.length-1])?.id??null;
+  tab='runs';
+  render();
+}
+async function openRun(id){
+  const seq=++readSequence;
+  const data=await api('read',{id});
+  if(seq!==readSequence) return;
+  if(!snapshot) snapshot={...context(),parents};
+  run=data;
+  const states=Object.entries(run.states);
+  const hold=states.find(([,s])=>s.status==='waiting'&&s.token);
+  runNode=(hold||states.find(([,s])=>['waiting','failed','uncertain','running'].includes(s.status))||states[0]||[''])[0];
+  if(runNode) seekRun(runNode);
+  else{parents=[];loadGraph(run.graph,true);}
+  schedule();
+}
+let readFailures=0;
+function schedule(){
+  clearTimeout(polling);
+  if(run&&['ready','running'].includes(run.status)){
+    const id=run.id;
+    polling=setTimeout(async()=>{
+      if(run?.id!==id||acting) return;
+      const expected=readSequence+1;
+      try{await refreshRun();readFailures=0;}
+      catch(err){
+        if(run?.id!==id||expected!==readSequence) return;
+        notify('Cannot read run. Retrying…');
+        readFailures=Math.min(4,readFailures+1);
+        schedule();
+      }
+    },850*2**readFailures);
+  }
+}
+async function refreshRun(){
+  if(!run) return;
+  const seq=++readSequence;
+  const data=await api('read',{id:run.id});
+  if(seq!==readSequence) return;
+  if(!same(run,data)){
+    const changed=Object.keys(data.states).filter(id=>run.states[id]?.status!==data.states[id].status);
+    const focus=changed.find(id=>data.states[id].status==='waiting'&&data.states[id].token)||
+      changed.find(id=>['failed','uncertain'].includes(data.states[id].status));
+    run=data;
+    const scroll=$('panel').scrollTop;
+    const open=Array.from($('panel').querySelectorAll('details[open]'),d=>d.id);
+    if(focus&&tab==='runs') seekRun(focus);
+    else{
+      draw();
+      if(tab==='runs'){
+        runPanel();
+        for(const id of open) if($(id)) $(id).open=true;
+        $('panel').scrollTop=scroll;
+      }
+    }
+  }
+  schedule();
+}
+function commands(status){
+  if(status==='ready') return ['continue','pause','cancel'];
+  if(status==='running') return ['pause','cancel'];
+  if(status==='paused') return ['step','resume','cancel'];
+  if(['waiting','failed','uncertain'].includes(status)) return ['cancel'];
+  return [];
+}
+function decisions(state){
+  if(!state||!current()||qualified(current().id)!==runNode) return [];
+  if(state.status==='waiting'&&state.token){
+    return current()?.config.target?['approve','revise','reject']:['approve','reject'];
+  }
+  if(state.denied) return ['revise'];
+  if(['failed','uncertain'].includes(state.status)) return ['retry'];
+  return [];
+}
+function commandButton(cmd){
+  return button('cmd-'+cmd,cmd[0].toUpperCase()+cmd.slice(1),
+    ['cancel','reject'].includes(cmd)?'danger':['approve','resume'].includes(cmd)?'primary':'raised');
+}
+function actionDialog(command,atNode){
+  const id=run.id,target=atNode?runNode:'',state=run.states[target],token=state?.token||'';
+  const confirmAction=['cancel','approve','revise','reject','retry'].includes(command);
+  if(confirmAction){
+    modal(command[0].toUpperCase()+command.slice(1)+' '+(target||'run')+'?',
+      (command==='retry'?'<p>Retrying can repeat previous effects. Check the evidence first.</p>':'')+
+      (state?incomingEvidence()+showData(state):'')+field('note',command==='revise'?'Revision instructions':'Note (optional)','',3)+
+      button('confirmAction','Confirm '+command,'primary'));
+    click('confirmAction',()=>submit($('note').value));
+    return;
+  }
+  return submit('');
+  async function submit(note){
+    if(acting||id!==run?.id) return;
+    if(command==='revise'&&!note.trim()) throw Error('Describe the revision.');
+    acting=true;
+    clearTimeout(polling);
+    readSequence++;
+    try{
+      const result=await api('action',{id,command,node:target,token,note});
+      if(confirmAction&&$('confirmAction')) closeModal();
+      if(id!==run?.id) return;
+      if(result.id!==id) await openRun(result.id);
+      else{
+        await refreshRun();
+        if(!['ready','running'].includes(run?.status)) polling=setTimeout(guard(refreshRun),800);
+      }
+    }catch(error){
+      schedule();
+      throw error;
+    }finally{acting=false;}
+  }
+}
+function incomingEvidence(){
+  const n=current();
+  if(!n||n.kind!=='human'||qualified(n.id)!==runNode) return '';
+  const values=graph.edges.filter(e=>e.to===n.id).map(e=>{
+    const source=qualified(e.from);
+    const state=run.states[source];
+    if(!state) return '';
+    return '<div class="row"><span class="mono grow">'+esc(source)+'</span>'+badge(state.status)+'</div>'+
+      (Object.prototype.hasOwnProperty.call(state,'output')?showData(state.output):'');
+  });
+  return '<p>'+esc(n.config.prompt)+'</p>'+values.join('')+
+    (n.config.target?'<p>Revision target · '+esc(qualified(n.config.target))+'</p>':'');
+}
+function runPanel(){
+  if(!run){
+    $('panel').innerHTML='<div class="row"><h2>Local runs</h2><span class="grow"></span>'+button('reload','Refresh')+'</div><hr>'+
+      (runs.length?runs.map((r,i)=>`<button class="item" id="run${i}"><span class="grow cut">${esc(r.name)}<br><small>${esc(r.id)}</small></span>${badge(r.status)}</button>`).join(''):'<p>No runs yet. Select Run to supply inputs and review grants.</p>');
+    click('reload',showRuns);
+    runs.forEach((r,i)=>click('run'+i,()=>openRun(r.id)));
+    return;
+  }
+  const state=run.states[runNode];
+  const controls=commands(run.status);
+  const actions=['completed','cancelled','rejected'].includes(run.status)?[]:decisions(state);
+  const ids=Object.keys(run.states);
+  $('panel').innerHTML=`<div class="row"><h2 class="cut">${esc(run.graph.name)}</h2>${badge(run.status)}</div>
+    <p class="mono">${esc(run.id)}</p>
+    ${run.workerWarning?'<p role="alert" class="bad">'+esc(run.workerWarning)+'</p>':''}
+    <div class="row wrap">${controls.map(commandButton).join('')}${button('refresh','Refresh')}</div>
+    ${state?`<hr><div class="row"><h3 class="grow">${esc(runNode)}</h3>${badge(state.status)}</div>
+      ${current()?.kind==='cycle'?button('nested','Open pinned graph'):''}
+      ${incomingEvidence()}
+      ${state.error?'<pre class="bad">'+esc(typeof state.error==='string'?state.error:json(state.error))+'</pre>':''}
+      ${Object.prototype.hasOwnProperty.call(state,'output')?showData(state.output):''}
+      <div class="row wrap">${actions.map(commandButton).join('')}</div>
+      <details id="stateData"><summary>Node evidence</summary>${showData(state)}</details>`:''}
+    <hr><div class="caps">Execution</div>
+    ${ids.map((id,i)=>`<button class="item ${runNode===id?'active':''}" id="state${i}"><span class="grow cut">${esc(id)}</span>${badge(run.states[id].status)}</button>`).join('')}
+    <hr><details id="events"><summary>Events · ${run.events.length}</summary>${showData(run.events)}</details>
+    <details id="inputs"><summary>Inputs and grants</summary>${showData({inputs:run.inputs,grants:run.grants})}</details>
+    ${run.status==='completed'?button('proof','Download private evidence','raised'):''}
+    ${button('allRuns','All runs')}`;
+  if($('proof')) click('proof',async()=>{
+    const id=run.id;
+    if(!confirm('Download a private archive of this graph, all inputs, outputs and decision history? Keep it out of shared folders.')) return;
+    const proof=await api('evidence',{id});
+    const bytes=Uint8Array.from(atob(proof.data),x=>x.charCodeAt(0));
+    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+    if(digest!==proof.sha256) throw Error('Archive changed during transfer.');
+    const a=document.createElement('a');
+    a.download='evidence-'+id+'.zip';a.href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));
+    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    modal('Private evidence','<p>SHA-256</p><pre>'+esc(digest)+'</pre>');
+  });
+  ids.forEach((id,i)=>click('state'+i,()=>seekRun(id)));
+  for(const cmd of controls) click('cmd-'+cmd,()=>actionDialog(cmd,false));
+  for(const cmd of actions) click('cmd-'+cmd,()=>actionDialog(cmd,true));
+  if($('nested')) click('nested',enterChild);
+  click('refresh',refreshRun);
+  click('allRuns',()=>{exitRun();return showRuns();});
+}
+async function showRuns(){
+  tab='runs';renderPanel();
+  if(!snapshot){
+    await bootstrap();
+    if(tab==='runs'&&!snapshot) renderPanel();
+  }
+}
+function mode(list){
+  outline=list;
+  render();
+  focusSelection();
+}
+function key(e){
+  if($('modal').open||drag&&e.key!=='Escape') return;
+  const cmd=e.metaKey||e.ctrlKey,k=e.key.toLowerCase();
+  const input=e.target.matches('input,textarea,select');
+  if(cmd&&k==='s'){e.preventDefault();if(input) e.target.blur();return save();}
+  if(input) return;
+  if(cmd&&k==='z'){e.preventDefault();return e.shiftKey?travel(future,past):travel(past,future);}
+  if(cmd) return;
+  if(k==='escape'){cancelPointer();$('thread').hidden=true;select(null);return;}
+  if(k==='f'){fit();return;}
+  if(k==='o'){mode(!outline);return;}
+  if(k==='n'&&!locked){palette();return;}
+  if(k==='?' ){shortcuts();return;}
+  const id=e.target.closest('[data-node]')?.dataset.node;
+  const index=e.target.closest('[data-edge]')?.dataset.edge;
+  const focused=id??(index===undefined?selection:Number(index));
+  if(['backspace','delete'].includes(k)){
+    e.preventDefault();
+    if(locked||e.target.closest('aside,header,nav,#compose,#crumbs')) return;
+    selection=focused;
+    remove();
+    return;
+  }
+  if(k==='+'||k==='=') zoom(view.z*1.2);
+  if(k==='-') zoom(view.z/1.2);
+  if((k==='enter'||k===' ')&&id&&!outline){
+    e.preventDefault();
+    select(id);
+    if(tab==='inspect'&&!locked) $('label')?.focus();
+    else focusSelection();
+    return;
+  }
+  if(!['arrowup','arrowdown','arrowleft','arrowright'].includes(k)) return;
+  e.preventDefault();
+  const sign=['arrowup','arrowleft'].includes(k)?-1:1;
+  if(outline){
+    const entries=[...graph.nodes.map(n=>n.id),...graph.edges.map((_,i)=>i)];
+    const start=entries.indexOf(focused);
+    if(entries.length) select(entries[start<0?0:(start+sign+entries.length)%entries.length]);
+  }else if(!locked&&(id||current())){
+    selection=id||selection;
+    edit(()=>current()[['arrowup','arrowdown'].includes(k)?'y':'x']+=sign*(e.shiftKey?10:1));
+  }
+  focusSelection();
+}
+function shortcuts(){
+  modal('Keyboard shortcuts','<pre>⌘ S          Save graph\n⌘ Z          Undo\n⇧ ⌘ Z        Redo\nN            Add node\nO            Canvas or outline\nF            Fit graph\n+ / −        Zoom\nArrows       Move node or browse outline\n⇧ Arrows     Move 10 pixels\nDelete       Remove selection\nEsc          Cancel or deselect</pre><p>Drag the background or scroll to pan. Pinch to zoom. Drag an output onto a node, or use Connect in the inspector. Drag the input end of a selected wire to move it.</p>');
+}
+function init(){
+  document.querySelectorAll('[data-icon]').forEach(el=>{
+    el.insertAdjacentHTML('afterbegin',icon(el.dataset.icon));
+    if(el.title) el.setAttribute('aria-label',el.title);
+  });
+  const handlers={
+    save,validate,library:libraryModal,start:startDialog,json:jsonModal,keys:shortcuts,fit,close:closeModal,
+    undo:()=>travel(past,future),redo:()=>travel(future,past),add:palette,
+    inspectTab:()=>{tab='inspect';renderPanel();},runsTab:showRuns,
+    title:()=>{select(null);tab='inspect';render();$('name')?.focus();},
+    outlineTab:()=>mode(true),canvasTab:()=>mode(false),
+    minus:()=>zoom(view.z/1.2),plus:()=>zoom(view.z*1.2),scale:()=>zoom(1),
+    history:()=>{$('thread').hidden=!$('thread').hidden;thread();}
+  };
+  for(const [id,fn] of Object.entries(handlers)) click(id,fn);
+  $('mode').onchange=()=>{
+    epoch++;
+    $('intent').placeholder=$('mode').value==='local'?'Try “Add a human gate”':'Describe a workflow or change…';
+    messages=[];proposal=null;thread();$('thread').hidden=true;
+  };
+  $('ask').onsubmit=guard(build);
+  $('intent').oninput=e=>{e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px';};
+  $('intent').onkeydown=e=>{
+    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('ask').requestSubmit();}
+  };
+  $('outline').onclick=e=>{
+    const el=e.target.closest('button');
+    if(el){select(el.dataset.node??Number(el.dataset.edge));focusSelection();}
+  };
+  const stage=$('stage');
+  stage.onpointerdown=guard(startPointer);
+  stage.onpointermove=movePointer;
+  stage.onpointerup=guard(endPointer);
+  stage.onpointercancel=cancelPointer;
+  stage.onlostpointercapture=()=>{if(drag) cancelPointer();};
+  stage.addEventListener('wheel',e=>{
+    e.preventDefault();
+    if(drag) return;
+    const r=stage.getBoundingClientRect();
+    if(e.ctrlKey||e.metaKey) zoom(view.z*Math.exp(-e.deltaY*.01),e.clientX-r.left,e.clientY-r.top);
+    else{view.x-=e.deltaX;view.y-=e.deltaY;transform();}
+  },{passive:false});
+  window.addEventListener('keydown',guard(key));
+  window.addEventListener('resize',fit);
+  window.addEventListener('beforeunload',e=>{
+    const root=snapshot||{graph,saved,parents};
+    if([root,...root.parents].some(c=>!c.locked&&JSON.stringify(c.graph)!==c.saved)){
+      e.preventDefault();e.returnValue='';
+    }
+  });
+  render();
+  const rev=revision,scope=epoch;
+  bootstrap().then(()=>{
+    if(scope===epoch&&rev===revision) loadGraph(library[0]||empty(),false,!!library.length);
+  }).catch(error=>notify(error.message));
+}
+init();
