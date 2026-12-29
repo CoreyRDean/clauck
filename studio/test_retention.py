@@ -173,6 +173,76 @@ class Retention(unittest.TestCase):
             self.runs.advance(self.rid)
         self.assertFalse(self.calls)
 
+    def _requests(self):
+        yield (lambda: self.runs.create_once(*self.job), self.runs._path(self.rid),
+               self.runs._path(self.rid).with_suffix('.lock'))
+        yield (lambda: self.out.intent(*self.request), self.out.paths(self.key)[1],
+               self.out.root/(self.key + '.lock'))
+
+    def test_unmarked_keyed_duplicates_require_reconciliation(self):
+        for create, path, lock in self._requests():
+            create()
+            original = path.read_bytes()
+            head = lock.with_suffix('.head')
+            head.unlink()
+            lock.write_bytes(b'')
+            with patch.object(engine, '_save') as save, self.assertRaises(ValueError):
+                create()
+            save.assert_not_called()
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(lock.read_bytes(), b'')
+            self.assertFalse(head.exists())
+        self.assertEqual(self.calls, [])
+        self.assertFalse((self.out.paths(self.key)[0]/'local.zip').exists())
+
+    def test_initial_head_failure_prevents_recreation(self):
+        for create, path, lock in self._requests():
+            with patch('retention._write', side_effect=OSError), self.assertRaises(OSError):
+                create()
+            marker = lock.read_bytes()
+            self.assertEqual(len(marker), 32)
+            with self.assertRaises(ValueError):
+                create()
+            self.assertEqual(lock.read_bytes(), marker)
+            self.assertFalse(lock.with_suffix('.head').exists())
+            self.assertFalse(path.exists())
+        self.assertEqual(self.calls, [])
+
+    def test_delivery_reconciles_one_side_of_interrupted_receipt_replace(self):
+        save = engine._save
+        for index, (status, replaced) in enumerate((
+                ('cancelled', False), ('cancelled', True),
+                ('attempted', False), ('attempted', True))):
+            with self.subTest(status=status, replaced=replaced):
+                key = str(index)*32
+                self.out.intent(key, *self.request[1:])
+                folder, path = self.out.paths(key)
+                backup = self.root/(key + '.alternate')
+                backup.write_bytes(path.read_bytes())
+
+                def interrupt(p, receipt):
+                    # Capture both valid receipts. Only one can survive recovery.
+                    save(p if replaced else backup, receipt)
+                    raise SystemExit()
+
+                with patch.object(engine, '_save', side_effect=interrupt), \
+                        patch.object(self.out, '_write') as write, self.assertRaises(SystemExit):
+                    if status == 'cancelled':
+                        self.out.cancel(key, 'local')
+                    else:
+                        self.out.deliver(key, 'local', self.rid, content(), True)
+                write.assert_not_called()
+                self.assertFalse((folder/'local.zip').exists())
+                restored = delivery.Delivery(self.out.root)
+                self.assertEqual(restored.inspect(key)['copies']['local'],
+                                 status if replaced else 'intended')
+                path.write_bytes(backup.read_bytes())
+                with self.assertRaises(ValueError):
+                    restored.inspect(key)
+                with self.assertRaises(ValueError):
+                    restored.deliver(key, 'local', self.rid, content(), True)
+                self.assertFalse((folder/'local.zip').exists())
+
     def test_kill_before_and_after_local_write_never_dispatches_twice(self):
         for when, status in (('before','uncertain'), ('after','verified')):
             key = when[0] * 32
