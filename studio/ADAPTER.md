@@ -1,0 +1,133 @@
+# Studio Codex adapter
+
+Studio can request one structured answer through a local Codex CLI. This module
+does not register a job runner or change the scheduler. Importing it starts
+nothing. Both public calls start a new CLI process and can contact OpenAI.
+Use them only when account access is authorized. An invocation also sends the
+prompt and schema to the service. Keep credentials out of both.
+
+## Interface
+
+Import `codex_adapter` with `studio` on the Python import path.
+
+- `status() -> dict` checks the account, allowance and an empty ephemeral
+  thread. It never starts a turn. Check `available` and, on failure, `reason`.
+  A positive check reserves no capacity.
+- `invoke(prompt, schema, cancel=None) -> (output, provenance)` performs its
+  own preflight and checks the account and allowance again before dispatch.
+  Both return values are dictionaries. Provenance includes the route, plan,
+  effort, speed, reserve policy, capabilities, elapsed milliseconds and outcome.
+  It excludes account identifiers, credit amounts, prompt and response text.
+- Pass a fast, nonblocking callback that returns exactly `False` to continue
+  or `True` to cancel. An exception or invalid return stops the call.
+- Catch `AdapterError` and record `code` and `attempted`. For example, `busy`,
+  `account`, `credit_risk`, `allowance`, `stale` and `isolation` can hold work.
+  If `attempted` is true, some or all of the turn request may have reached
+  the server. Treat the outcome as unknown even after cancellation, timeout,
+  disconnect or invalid output. Preserve independent results. Never replay
+  automatically. The caller owns the durable attempt record and reconciliation.
+
+## Eligibility and cost
+
+The executable is pinned to the Apple Silicon Homebrew Cask path for Codex
+0.180.0. The adapter checks the reported version and forces ChatGPT login.
+It accepts only personal Plus or Pro, the ordinary Codex limit, GPT-6.3 Astra,
+low effort and default speed. It requests no provider or model fallback,
+account switch, reset credit, accelerated tier or API key.
+
+Weekly only, or both five-hour and weekly windows must report at most 55% used.
+Each reset must be more than 120 seconds away and plausible for that window.
+The account and limits check must take less than ten seconds and remain that
+fresh through the last write. Missing evidence, a denied ordinary-usage flag,
+a conflicting limit or a reported restriction blocks dispatch.
+
+**By default, accounts with spendable credits are held even when included capacity
+remains.** Both credit flags must be false and the reported balance must be
+null or zero. The adapter does not retain or return the balance. No atomic
+per-turn billing lock was established for this CLI. A fresh snapshot cannot
+prove future billing, prevent changes from other clients or verify the
+service's cache age. Require an account without paid overage or automatic
+top-ups. If a hard zero-charge guarantee is required, keep live use disabled.
+
+### Session-only guarded trial
+
+The optional `./Clauck.command --guarded-trial` route requires an explicit
+interactive choice in Terminal. Use a personal Pro account with auto-reload
+off. Do not use it if you need a hard prohibition on automatic credit use.
+The client cannot check that setting or lock the shared allowance.
+[OpenAI describes the order of use and automatic credits](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business).
+
+For the weekly-only layout, this route checks for at least 75% remaining,
+a stable account and an unchanged balance. It serializes calls. It checks
+before dispatch and after a response. An error or missing check stops the
+session. Closing Studio ends the opt-in. Another client can still consume
+shared capacity between checks. Never retry an uncertain attempt without
+checking usage and the recorded output first.
+
+## Data contract
+
+Use a closed JSON object at the root and for each nested object. List every
+property exactly once in `required` and set `additionalProperties` to false.
+For example, a minimal draft result can use this schema.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "summary": {"type": "string", "minLength": 1},
+    "needsReview": {"type": "boolean"}
+  },
+  "required": ["summary", "needsReview"],
+  "additionalProperties": false
+}
+```
+
+The local subset accepts a single type per node, arrays with one `items`
+schema, strings, booleans, integers, numbers and null. It supports title and
+description, scalar enum and const, numeric minimum and maximum, string
+length and array count bounds. Unsupported keywords, including references
+and unions, fail before startup. The service may accept a narrower subset.
+Reject duplicate keys when reading schema source before constructing a dict.
+
+The adapter passes `outputSchema` on the turn. It requires one complete final
+agent message for the matching thread and turn and a successful completion.
+It rejects duplicate keys, nonfinite numbers, trailing prose, extra fields
+and wrong types. Boolean values never satisfy integer fields. Treat all
+returned values as untrusted data. Validate workflow semantics and obtain
+approval separately before applying a builder proposal or executing work.
+
+## Isolation and limits
+
+A private temporary home contains separate work and CLI directories.
+The only link to the user profile is the CLI login file at
+`~/.codex/auth.json`. The adapter creates a symlink for the CLI and never
+parses or copies tokens. Keychain-only and custom home logins are unsupported.
+The CLI controls credential handling, including any refresh behavior.
+The adapter drops inherited environment variables, discards stderr and
+removes the temporary tree on normal cleanup. A host crash can leave files.
+
+The thread requests read-only operation with no approvals, no search,
+an empty isolated tool set and explicit instructions. CLI options disable
+hooks, shell execution, apps and other tools. The adapter checks the
+reported sandbox and isolation before sending input. Unexpected requests,
+tool events and reroutes abort the call. These checks depend on a trusted
+CLI and host policy. They provide no OS firewall around the CLI itself.
+
+- One call at a time per adapter source file. Concurrent callers receive
+  `busy`. Other installations and unrelated CLI clients have separate locks.
+- Prompt and encoded schema each have a 64 KiB limit. Schema depth is at
+  most 16 below the root. Stdout is limited to 1 MiB per line and 8 MiB total.
+- Preflight has 20 seconds. Invocation has 120 seconds including preflight.
+  Pipe waits poll at 50 ms intervals. Cleanup kills the local process group
+  and allows two seconds to reap the child. Process startup, filesystem calls
+  and a blocking callback can delay cancellation. Local termination cannot
+  confirm remote cancellation. The adapter sends at most one turn request.
+  CLI-internal transport retries are outside its control.
+
+## Offline verification
+
+From the repository root run
+`/usr/bin/python3 -B -m unittest discover -s studio -p test_codex_adapter.py`.
+The suite replaces the CLI with a Python subprocess and disables the login
+link. It exercises the wire protocol, denial paths, strict decoding, blocked
+I/O, cancellation and cleanup. Offline tests cannot establish live authentication, tool isolation, billing or remote cancellation.

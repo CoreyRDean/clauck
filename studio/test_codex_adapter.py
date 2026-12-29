@@ -1,0 +1,355 @@
+"""Offline contract tests. The only subprocess is isolated system Python."""
+
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+import codex_adapter as adapter
+
+
+SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["steps", "ok"],
+    "properties": {
+        "ok": {"type": "boolean"},
+        "steps": {"type": "array", "minItems": 1, "maxItems": 3,
+                  "items": {"type": "integer", "minimum": 0, "maximum": 4}},
+    },
+}
+PROMPT = "fictional input"
+ANSWER = {"ok": True, "steps": [0, 4]}
+
+# Abort on any unexpected request. A forbidden dispatch produces a different
+# error from a local hold, even if the provider would have rejected the turn.
+_CHILD = r'''
+import json, os, sys, time
+
+def send(**data):
+    print(json.dumps(data), flush=True)
+
+def notify(method, **params):
+    send(method=method, params=params)
+
+def request(method):
+    global serial
+    msg = json.loads(sys.stdin.readline())
+    assert msg["method"] == method
+    if method != "initialized":
+        serial += 1
+        assert msg["id"] == serial
+    return msg["params"]
+
+def reply(**result):
+    send(id=serial, result=result)
+
+serial = 0
+assert "OPENAI_API_KEY" not in os.environ
+assert "HTTP_PROXY" not in os.environ
+assert "CODEX_API_KEY" not in os.environ
+assert os.getcwd() != os.environ["CODEX_HOME"]
+assert os.listdir(os.getcwd()) == []
+assert request("initialize")["capabilities"]["experimentalApi"] is True
+if mode == "silent":
+    time.sleep(10)
+if mode == "server_request":
+    send(id=1, method="item/commandExecution/requestApproval", params={})
+if mode == "duplicate":
+    print('{"id":1,"id":1,"result":{}}', flush=True)
+if mode == "oversize":
+    print("x" * 1100000, flush=True)
+if mode == "rpc":
+    send(id=1, error={"message":"synthetic-sensitive-value"})
+reply(userAgent="clauck_studio/" + ("0.179.0" if mode == "version" else "0.180.0"))
+request("initialized")
+plan = {"team":"team", "plus":"plus"}.get(mode, "pro")
+for i in range(2):
+    assert request("account/read") == {"refreshToken":False}
+    reply(account=dict(type="apiKey" if mode=="api" else "chatgpt",
+                       email="synthetic-sensitive-value", planType=plan))
+    request("account/rateLimits/read")
+    def window(minutes):
+        return dict(usedPercent=55, resetsAt=int(time.time())+600,
+                    windowDurationMins=minutes)
+    rate = dict(planType=plan, limitId="codex", primary=window(300),
+                secondary=window(10080), rateLimitReachedType=None,
+                credits=dict(hasCredits=False, unlimited=False, balance=None))
+    if mode in ("weekly", "weekly_paid"):
+        rate.update(primary=window(10080), secondary=None)
+        if mode == "weekly_paid":
+            rate.update(credits=dict(hasCredits=True, unlimited=False, balance="1.5"))
+    if mode == "limit": rate["limitId"] = "other"
+    if mode == "plan": rate["planType"] = "plus"
+    if mode == "paid": rate["credits"]["hasCredits"] = True
+    if mode == "balance": rate["credits"]["balance"] = "1"
+    if mode == "unlimited": rate["credits"]["unlimited"] = True
+    if mode == "missing": rate["secondary"] = None
+    if mode == "reached": rate["rateLimitReachedType"] = "rate_limit_reached"
+    if mode == "spend": rate["spendControlReached"] = True
+    if mode == "flag": rate["spendControlReached"] = 0
+    if mode == "special": rate["normalModelSlug"] = "different"
+    if mode == "unknown": rate["primary"]["usedPercent"] = False
+    if mode == "expired": rate["secondary"]["resetsAt"] = 100
+    if mode == "negative": rate["secondary"]["usedPercent"] = -1
+    if mode == "duration": rate["primary"]["windowDurationMins"] = 15
+    if mode == "reserve" or (mode == "changed" and i):
+        rate["secondary"]["usedPercent"] = 56
+    mapped = dict(rate)
+    if mode == "inconsistent": mapped["limitId"] = "other"
+    reply(rateLimits=rate, rateLimitsByLimitId={"codex":mapped},
+          ordinaryUsageAllowed={"denied":False,"numeric":1}.get(mode, True))
+    if i == 0:
+        p = request("thread/start")
+        assert p["ephemeral"] and p["isolatedDynamicTools"] and not p["dynamicTools"]
+        assert not p["allowProviderModelFallback"] and not p["useSearchMcp"]
+        assert p["sandbox"] == "read-only" and p["approvalPolicy"] == "never"
+        assert p["environments"] == [] and p["serviceTier"] is None
+        assert p["cwd"] == os.getcwd()
+        notify("thread/started", thread={"id":"t"})
+        reply(thread=dict(id="t", ephemeral=mode!="persistent"),
+              modelProvider="custom" if mode=="provider" else "openai",
+              model="different" if mode=="model" else p["model"],
+              serviceTier="fast" if mode=="fast" else None, cwd=p["cwd"],
+              approvalPolicy="never", isolatedDynamicTools=mode!="tools",
+              sandbox=dict(type="readOnly", networkAccess=mode=="network"))
+
+if mode == "blocked":
+    time.sleep(10)
+p = request("turn/start")
+assert p["threadId"] == "t" and p["outputSchema"] == schema
+assert p["input"] == [{"type":"text","text":prompt}] and p["effort"]=="low"
+if mode == "disconnect": sys.exit(0)
+notify("turn/started", threadId="t", turn={"id":"u"})
+notify("skills/changed")
+reply(turn={"id":"u", "status":"inProgress"})
+if mode == "hang": time.sleep(10)
+if mode == "reroute": notify("model/rerouted")
+if mode == "approval": send(method="item/tool/call", id=15, params={})
+if mode == "tool": notify("item/started", threadId="t", turnId="u",
+                          item={"type":"commandExecution"})
+if mode == "update":
+    rate["primary"]["usedPercent"] = 100
+    notify("account/rateLimits/updated", rateLimits=rate)
+def answer(text, phase):
+    notify("item/completed", threadId="x" if mode=="foreign" else "t",
+           turnId="u", item=dict(type="agentMessage", phase=phase, text=text))
+answer("ignore this", "commentary")
+if mode != "empty": answer(raw, "final_answer")
+if mode == "multiple": answer(raw, "final_answer")
+notify("turn/completed", threadId="t",
+       turn=dict(id="u",status="failed" if mode=="failed" else "completed"))
+if True:
+    assert request("account/read") == {"refreshToken":False}
+    reply(account=dict(type="apiKey" if mode=="api" else "chatgpt",
+                       email="synthetic-sensitive-value", planType=plan))
+    request("account/rateLimits/read")
+    def window(minutes):
+        return dict(usedPercent=55, resetsAt=int(time.time())+600,
+                    windowDurationMins=minutes)
+    rate = dict(planType=plan, limitId="codex", primary=window(300),
+                secondary=window(10080), rateLimitReachedType=None,
+                credits=dict(hasCredits=False, unlimited=False, balance=None))
+    if mode in ("weekly", "weekly_paid"):
+        rate.update(primary=window(10080), secondary=None)
+        if mode == "weekly_paid":
+            rate.update(credits=dict(hasCredits=True, unlimited=False, balance="1.5"))
+    if mode == "limit": rate["limitId"] = "other"
+    if mode == "plan": rate["planType"] = "plus"
+    if mode == "paid": rate["credits"]["hasCredits"] = True
+    if mode == "balance": rate["credits"]["balance"] = "1"
+    if mode == "unlimited": rate["credits"]["unlimited"] = True
+    if mode == "missing": rate["secondary"] = None
+    if mode == "reached": rate["rateLimitReachedType"] = "rate_limit_reached"
+    if mode == "spend": rate["spendControlReached"] = True
+    if mode == "flag": rate["spendControlReached"] = 0
+    if mode == "special": rate["normalModelSlug"] = "different"
+    if mode == "unknown": rate["primary"]["usedPercent"] = False
+    if mode == "expired": rate["secondary"]["resetsAt"] = 100
+    if mode == "negative": rate["secondary"]["usedPercent"] = -1
+    if mode == "duration": rate["primary"]["windowDurationMins"] = 15
+    if mode == "reserve" or (mode == "changed" and i):
+        rate["secondary"]["usedPercent"] = 56
+    mapped = dict(rate)
+    if mode == "inconsistent": mapped["limitId"] = "other"
+    reply(rateLimits=rate, rateLimitsByLimitId={"codex":mapped},
+          ordinaryUsageAllowed={"denied":False,"numeric":1}.get(mode, True))
+time.sleep(10)
+'''
+
+
+class Offline(unittest.TestCase):
+    def setUp(self):
+        self.mode = "ok"
+        self.raw = json.dumps(ANSWER)
+        self.prompt = PROMPT
+        self.roots = []
+        self.children = []
+        directory = tempfile.TemporaryDirectory
+        popen = adapter.subprocess.Popen
+
+        def local_directory(**kwargs):
+            temp = directory(dir=os.getcwd())
+            self.roots.append(temp.name)
+            return temp
+
+        def spawn(args, **kwargs):
+            self.assertEqual(args[0], sys.executable)
+            self.assertTrue(kwargs["start_new_session"])
+            self.assertEqual(kwargs["stderr"], adapter.subprocess.DEVNULL)
+            child = popen(args, **kwargs)
+            self.children.append(child)
+            return child
+
+        def command():
+            fixture = repr((self.mode, self.raw, self.prompt, SCHEMA))
+            return [sys.executable, "-IB", "-c",
+                    "mode, raw, prompt, schema = " + fixture + "\n" + _CHILD]
+
+        self.original = adapter._command
+        for mock in (patch.object(adapter, "__file__", __file__), patch.object(adapter, "_command", command),
+                     patch.object(adapter, "_link_login", lambda home: None),
+                     patch.object(adapter.tempfile, "TemporaryDirectory", local_directory),
+                     patch.object(adapter.subprocess, "Popen", spawn)):
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def tearDown(self):
+        for child in self.children:
+            self.assertIsNotNone(child.returncode)
+            self.assertTrue(child.stdout.closed and child.stdin.closed)
+        for root in self.roots:
+            self.assertFalse(Path(root).exists())
+
+    def held(self, mode, code, attempted=False, cancel=None):
+        self.mode = mode
+        with self.assertRaises(adapter.AdapterError) as caught:
+            adapter.invoke(self.prompt, SCHEMA, cancel)
+        self.assertEqual(caught.exception.code, code)
+        self.assertIs(caught.exception.attempted, attempted)
+
+    def test_command(self):
+        args = self.original()
+        self.assertIn("0.180.0", args[0])
+        self.assertEqual(args[1:5], ["app-server", "--stdio", "--forced-login-method", "chatgpt"])
+        for key in ("hooks", "shell_tool", "unified_exec", "apps", "code_mode"):
+            self.assertEqual(args[args.index(key)-1], "--disable")
+        self.assertIn("mcp_servers={}", args)
+        self.assertNotIn(PROMPT, args)
+
+    def test_success_and_no_reuse(self):
+        with patch.dict(os.environ, OPENAI_API_KEY="fake", CODEX_API_KEY="fake", HTTP_PROXY="fake"):
+            for mode in ("plus", "pro"):
+                self.mode = mode
+                meta = adapter.status()
+                self.assertTrue(meta["available"], meta)
+                self.assertEqual(meta["plan"], mode)
+                output, receipt = adapter.invoke(PROMPT, SCHEMA)
+                self.assertEqual(output, ANSWER)
+                self.assertEqual(receipt["outcome"], "completed")
+                self.assertEqual(receipt["speed"], "default")
+                for field in ("synthetic-sensitive-value", "balance", PROMPT, "email"):
+                    self.assertNotIn(field, json.dumps([meta, receipt]))
+        self.assertEqual(len(set(self.roots)), 4)
+
+    def test_weekly(self):
+        self.mode = "weekly"
+        self.assertEqual(adapter.invoke(PROMPT, SCHEMA)[0], ANSWER)
+        self.held("weekly_paid", "credit_risk")
+
+    def test_no_credit_path(self):
+        for mode in ("paid", "balance", "unlimited"):
+            with self.subTest(mode=mode):
+                self.held(mode, "credit_risk")
+
+    def test_allowance(self):
+        for mode in ("limit", "plan", "reached", "unknown", "negative", "numeric",
+                     "denied", "expired", "duration", "reserve", "changed",
+                     "inconsistent", "spend", "flag", "special"):
+            with self.subTest(mode=mode):
+                self.held(mode, "allowance")
+        self.held("missing", "protocol")
+        self.held("api", "account")
+        self.held("team", "account")
+        with patch.object(adapter, "_FRESH", 0):
+            self.held("ok", "stale")
+
+    def test_isolation(self):
+        for mode in ("fast", "tools", "network", "persistent", "provider", "model"):
+            with self.subTest(mode=mode):
+                self.held(mode, "isolation")
+
+    def test_protocol_fails_closed(self):
+        for mode, code in (("version", "version"), ("duplicate", "invalid_json"),
+                           ("server_request", "rpc"), ("oversize", "size")):
+            self.held(mode, code)
+        self.mode = "rpc"
+        meta = adapter.status()
+        self.assertFalse(meta["available"])
+        self.assertNotIn("synthetic-sensitive-value", json.dumps(meta))
+        for mode, code in (("disconnect", "disconnected"), ("reroute", "unexpected_event"),
+                           ("approval", "protocol"), ("tool", "tool"), ("foreign", "protocol"),
+                           ("empty", "incomplete"), ("multiple", "ambiguous"),
+                           ("failed", "incomplete"), ("update", "allowance")):
+            with self.subTest(mode=mode):
+                self.held(mode, code, True)
+
+    def test_invalid_json_and_contract(self):
+        for raw in ('{"ok":true,"ok":false}', 'NaN', '1e999', '{}{}', 'no', '```{}'):
+            self.raw = raw
+            self.held("ok", "invalid_json", True)
+        for output in ([], {}, dict(ANSWER, extra=1), dict(ANSWER, ok=1),
+                       *(dict(ANSWER, steps=s) for s in ([True], [-1], [5], [], [1]*4))):
+            self.raw = json.dumps(output)
+            self.held("ok", "invalid_output", True)
+
+    def test_invalid_schema_never_starts(self):
+        for schema in ({}, dict(SCHEMA, required=[]), dict(SCHEMA, additionalProperties=True),
+                       dict(SCHEMA, anyOf=[]), dict(SCHEMA, required=["ok", "ok"]),
+                       {"type":"string"}, dict(SCHEMA, properties={"ok":{}, "steps":{}})):
+            with self.assertRaises(adapter.AdapterError):
+                adapter.invoke(PROMPT, schema)
+        self.assertFalse(self.children)
+
+    def test_nested_contract(self):
+        node = {"type": "object", "properties": {
+            "label": {"type": "string", "minLength": 2, "maxLength": 3,
+                      "enum": ["a", "ab", "long"]},
+            "result": SCHEMA, "version": {"type": "integer", "const": 1}},
+            "required": ["label", "result", "version"], "additionalProperties": False}
+        adapter._schema(node)
+        data = dict(label="ab", version=1, result=ANSWER)
+        self.assertTrue(adapter._matches(data, node))
+        for bad in (dict(label="a"), dict(label="long"), dict(label="xyz"),
+                    dict(result=dict(ANSWER, unexpected=True)), dict(version=True),
+                    dict(version=2)):
+            self.assertFalse(adapter._matches(dict(data, **bad), node))
+
+    def test_busy_and_immediate_cancel(self):
+        with adapter._LOCK:
+            self.held("ok", "busy")
+            self.assertEqual(adapter.status()["reason"], "busy")
+        self.held("ok", "cancelled", cancel=lambda: True)
+        self.held("ok", "cancelled", cancel=lambda: 0)
+        def broken():
+            raise RuntimeError("synthetic-sensitive-value")
+        self.held("ok", "cancelled", cancel=broken)
+        self.assertFalse(self.children)
+
+    def test_timeout_and_cancel_cleanup(self):
+        with patch.object(adapter, "_PROBE_TIMEOUT", 0.2):
+            self.held("silent", "timeout")
+        with patch.object(adapter, "_TIMEOUT", 1):
+            self.held("hang", "timeout", True)
+        start = time.monotonic()
+        self.held("hang", "cancelled", True, lambda: time.monotonic() - start > 1)
+        self.assertLess(time.monotonic() - start, 3)
+        self.prompt = "x" * 65536
+        with patch.object(adapter, "_TIMEOUT", 1):
+            self.held("blocked", "timeout", True)
+
+
+if __name__ == "__main__":
+    unittest.main()
