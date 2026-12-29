@@ -1,0 +1,288 @@
+"""Studio graph format 1. This module has no provider or filesystem access."""
+import hashlib
+import json
+import math
+import re
+from collections import defaultdict
+
+TYPES = ('text', 'object', 'boolean', 'number', 'array')
+SLUG = re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,47}')
+CONFIG = {'input': '', 'human': 'prompt', 'agent': 'prompt fields',
+          'review': 'criteria target', 'cycle': 'pin', 'script': 'op arg',
+          'loop': 'op arg until limit', 'check': 'op arg'}
+LIMIT = 2_000_000
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def loads(raw):
+    def pairs(items):
+        result = dict(items)
+        require(len(items) == len(result), 'Duplicate key')
+        return result
+
+    def bad(value):
+        raise ValueError('Non-finite number')
+
+    value = json.loads(raw, object_pairs_hook=pairs, parse_constant=bad)
+    encode(value)
+    return value
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True,
+                      separators=(',', ':'), allow_nan=False).encode()
+
+
+def digest(value):
+    return hashlib.sha256(encode(value)).hexdigest()
+
+
+def matches(value, kind):
+    return {str: 'text', dict: 'object', bool: 'boolean', int: 'number',
+            float: 'number', list: 'array'}.get(type(value)) == kind and (
+                type(value) is not float or math.isfinite(value))
+
+
+def slug(value):
+    return (type(value) is str and SLUG.fullmatch(value)
+            and value not in ('constructor', 'prototype', 'toString', 'hasOwnProperty'))
+
+
+def string(value):
+    return type(value) is str and bool(value.strip())
+
+
+def shape(obj, keys, where):
+    require(type(obj) is dict and set(obj) == set(keys.split()),
+            where + ' requires exactly ' + keys)
+
+
+def effects(g):
+    if any(n['kind'] in ('agent', 'review') or
+           (n['kind'] == 'cycle' and effects(g['packages'][n['config']['pin']]))
+           for n in g['nodes']):
+        return ['inference']
+    return []
+
+
+def validate(g):
+    require(len(encode(g)) <= LIMIT, 'Graph exceeds 2 MB')
+    versions = {}
+    fuel = [256]
+    iterations = [256]
+
+    def visit(graph, ancestry):
+        shape(graph, 'format name version nodes edges packages', 'Graph')
+        require(type(graph['format']) is int and graph['format'] == 1, 'Expected format 1')
+        name, version = graph['name'], graph['version']
+        require(string(name) and len(name) <= 120 and type(version) is str and
+                re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version), 'Check name and x.y.z version')
+        require(len(ancestry) < 8 and name not in ancestry, 'Recursive or too deep cycle ' + name)
+        key = (name, version)
+        require(versions.setdefault(key, digest(graph)) == digest(graph),
+                'Conflicting content for ' + name + ' ' + version)
+        nodes, edges, packages = graph['nodes'], graph['edges'], graph['packages']
+        require(type(nodes) is list and nodes and type(edges) is list and len(edges) <= 512
+                and type(packages) is dict, 'Expected nodes, edges and packages')
+        fuel[0] -= len(nodes)
+        require(fuel[0] >= 0, 'More than 256 expanded nodes')
+        by_id, children = {}, {}
+        for n in nodes:
+            shape(n, 'id label kind x y out config', 'Node')
+            i, kind, c = n['id'], n['kind'], n['config']
+            require(slug(i) and i not in by_id, 'Invalid or duplicate node ID ' + str(i))
+            by_id[i] = n
+            require(string(n['label']) and len(n['label']) <= 160 and
+                    all(type(n[k]) is int and abs(n[k]) <= 100000 for k in ('x', 'y')),
+                    i + ': check label or coordinates')
+            require(n['out'] in TYPES and string(kind) and kind in CONFIG, i + ': unknown kind or type')
+            fields = CONFIG[kind]
+            if kind == 'human' and type(c) is dict and 'target' in c:
+                fields += ' target'
+            shape(c, fields, i + ' config')
+            if kind == 'cycle':
+                pin = c['pin']
+                require(string(pin) and pin in packages and digest(packages[pin]) == pin,
+                        i + ': missing or changed package')
+                children[pin] = visit(packages[pin], ancestry + (name,))
+        require(set(children) == set(packages), 'Remove unreferenced packages')
+        incoming, outgoing = defaultdict(dict), defaultdict(set)
+        for e in edges:
+            shape(e, 'from to port type when', 'Edge')
+            a, b, p = e['from'], e['to'], e['port']
+            require(slug(a) and slug(b) and a in by_id and b in by_id, 'Unknown endpoint')
+            require(slug(p) and p not in incoming[b], b + ': duplicate or invalid port ' + str(p))
+            require(e['type'] == by_id[a]['out'], a + ': wire type must match output')
+            require(e['when'] == 'always' or (e['type'] == 'boolean' and e['when'] in ('true', 'false')),
+                    a + ': route requires a Boolean')
+            incoming[b][p] = e
+            outgoing[a].add(b)
+        ancestors = {}
+        pending = list(by_id)
+        while pending:
+            for i in pending.copy():
+                parents = {e['from'] for e in incoming[i].values()}
+                if parents <= ancestors.keys():
+                    ancestors[i] = parents.union(*(ancestors[a] for a in parents))
+                    pending.remove(i)
+                    _contract(by_id[i], incoming[i], ancestors[i], by_id, children)
+                    if by_id[i]['kind'] == 'loop':
+                        iterations[0] -= by_id[i]['config']['limit']
+                        require(iterations[0] >= 0, 'More than 256 iterations across expanded graph')
+                    break
+            else:
+                raise ValueError('Circular dependencies. Use a bounded loop node.')
+        if ancestry:
+            sources = [n for n in nodes if n['kind'] == 'input']
+            sinks = [n for n in nodes if not outgoing[n['id']]]
+            require(len(sources) == len(sinks) == 1, name + ': package needs one input and one sink')
+            return sources[0]['out'], sinks[0]['out']
+
+    visit(g, ())
+    return g
+
+
+def _contract(n, incoming, ancestors, nodes, children):
+    i, k, out, c = n['id'], n['kind'], n['out'], n['config']
+    types = [e['type'] for e in incoming.values()]
+
+    def check(ok, reason='incompatible ports or operation'):
+        require(ok, i + ': ' + reason)
+
+    if k == 'input':
+        check(not types, 'an input cannot have incoming wires')
+        return
+    check(types, 'connect an input')
+    if 'prompt' in c:
+        check(string(c['prompt']), 'supply a prompt')
+    if 'target' in c:
+        check(slug(c['target']) and c['target'] in ancestors and nodes[c['target']]['kind'] == 'agent',
+              'target must be an upstream agent')
+    if k == 'human':
+        check(types == [out])
+    elif k == 'cycle':
+        source, sink = children[c['pin']]
+        check(types == [source] and out == sink)
+    elif k in ('agent', 'review'):
+        values = c['fields' if k == 'agent' else 'criteria']
+        check(out == 'object' and type(values) is list and 1 <= len(values) <= 50
+              and all((slug(v) if k == 'agent' else string(v)) for v in values)
+              and len(values) == len(set(values)), 'expected distinct fields or criteria and object output')
+        if k == 'review':
+            check(types == ['object'] and next(iter(incoming.values()))['from'] == c['target'],
+                  'review must read directly from its agent')
+    else:
+        op, arg = c['op'], c['arg']
+        check(string(op) and type(arg) is str)
+        if k == 'loop':
+            check(types == ['text'] and out == 'text' and op in ('upper', 'lower', 'trim', 'append')
+                  and type(c['limit']) is int and 0 <= c['limit'] <= 25 and type(c['until']) is str)
+        elif k == 'check':
+            check(types == [out] and (op == 'nonempty' or (out == 'text' and op in ('contains', 'equals'))))
+        elif op == 'program':
+            from program import validate_program
+            validate_program(arg, {name: edge['type'] for name, edge in incoming.items()}, out)
+        elif op == 'identity':
+            check(types == [out])
+        elif op in ('collect', 'bundle'):
+            check(out == 'object' and (op != 'bundle' or 'manifest' not in incoming))
+        elif op == 'field':
+            check(types == ['object'] and string(arg))
+        elif op == 'template':
+            check(out == 'text' and set(re.findall(r'\{([\w-]+)\}', arg)) <= incoming.keys())
+        elif op == 'join':
+            check(out == 'text' and set(types) == {'text'})
+        elif op == 'count':
+            check(len(types) == 1 and types[0] in ('object', 'array', 'text') and out == 'number')
+        elif op == 'fixture':
+            mapping = loads(arg)
+            check(types == ['text'] and out == 'object' and type(mapping) is dict
+                  and all(type(item) is dict for item in mapping.values()))
+        elif op in ('equals', 'contains'):
+            check(types == ['text'] and out == 'boolean')
+        else:
+            check(op in ('trim', 'upper', 'lower') and types == ['text'] and out == 'text')
+
+
+def check_aggregate(values, separator=''):
+    """Bound the encoded inputs before joining, packaging or copying them."""
+    size = 2 + max(len(values) - 1, 0) * max(1, len(encode(separator)) - 2)
+    lengths = {}
+    for key, value in values.items():
+        mark = id(value)
+        if mark not in lengths:
+            lengths[mark] = len(encode(value))
+        size += len(encode(key)) + 1 + lengths[mark]
+        require(size <= LIMIT, 'Combined inputs exceed 2 MB')
+
+
+def compute(node, values):
+    """Pure operations only. Validate dynamic results before reuse."""
+    c = node['config']
+    op, arg = c['op'], c['arg']
+    check_aggregate(values, arg if op == 'join' else '')
+    value = next(iter(values.values()))
+    if node['kind'] == 'check':
+        if op == 'nonempty':
+            passed = value not in ('', [], {}, None)
+        else:
+            passed = arg in value if op == 'contains' else value == arg
+        require(passed, node['label'] + ' failed')
+    elif node['kind'] == 'loop':
+        for _ in range(c['limit']):
+            if c['until'] and c['until'] in value:
+                break
+            value = transform(op, value, arg)
+            require(len(value) <= LIMIT, 'Loop output too large')
+        require(not c['until'] or c['until'] in value, 'Loop limit reached')
+    elif op == 'bundle':
+        from packet import bundle
+        value = bundle(values)[0]
+    elif op == 'program':
+        from program import execute
+        value = execute(arg, values, node['out'])
+    elif op == 'collect':
+        value = dict(values)
+    elif op == 'join':
+        value = arg.join(values.values())
+    elif op == 'template':
+        def substitute(m):
+            v = values.get(m[1])
+            require(v is not None, 'Missing port ' + m[1])
+            return v if isinstance(v, str) else encode(v).decode()
+        lengths = {}
+        size = len(arg.encode())
+        for match in re.finditer(r'\{([\w-]+)\}', arg):
+            port = match[1]
+            if port not in lengths:
+                lengths[port] = len(substitute(match).encode())
+            size += lengths[port] - len(match[0])
+            require(size <= LIMIT, 'Template output too large')
+        value = re.sub(r'\{([\w-]+)\}', substitute, arg)
+    elif op == 'field':
+        require(arg in value, 'Missing field ' + arg)
+        value = value[arg]
+    elif op == 'fixture':
+        mapping = loads(arg)
+        require(value in mapping, 'Missing offline fixture')
+        value = mapping[value]
+    elif op == 'count':
+        value = len(value)
+    elif op == 'contains':
+        value = arg in value
+    elif op == 'equals':
+        value = value == arg
+    elif op != 'identity':
+        value = transform(op, value, arg)
+    require(matches(value, node['out']) and len(encode(value)) <= LIMIT, 'Invalid output type or size')
+    return value
+
+
+def transform(op, value, arg):
+    if op == 'append':
+        return value + arg
+    return {'upper': str.upper, 'lower': str.lower, 'trim': str.strip}[op](value)

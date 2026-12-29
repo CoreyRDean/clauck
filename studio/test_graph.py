@@ -1,0 +1,130 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import builder
+import examples
+import graph
+import intake
+import legacy
+
+
+class Contracts(unittest.TestCase):
+    def test_import(self):
+        data = (b'---\r\ncron: "* * * * *"\r\nproducers:\r\n  - a\r\n  - b\r\n'
+                b'external_triggers:\r\n  - {type: command_succeeds, run: exit}\r\n'
+                b'unmodeled: true\r\n---\r\n$(exit)')
+        report = legacy.inspect_job(data)
+        self.assertEqual(report['producers'], ['  - a', '  - b'])
+        self.assertEqual(len(report['triggers']), 2)
+        self.assertIn('unmodeled', str(report['diagnostics']))
+        self.assertEqual(legacy.restore(report), data)
+        with self.assertRaises(ValueError):
+            legacy.restore(dict(report, disabled=False))
+        with self.assertRaises(ValueError):
+            graph.validate(report)
+
+    def test_clip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'sources'
+            folder.mkdir()
+            f = folder / 'draft.md'
+            f.write_bytes(b'First\r\nMiddle\r\nLast')
+            inv = Path(tmp) / 'inventory'
+            inv.write_text(json.dumps(intake.scan(folder)[0]))
+            pin = intake.sha(inv.read_bytes())
+            self.assertEqual(intake.capture(folder, inv, pin)[0]['text'].encode(), f.read_bytes())
+            for bad in ('First\r\nLast', 'First\r\nMuddle\r\nLast'):
+                f.write_bytes(bad.encode())
+                with self.assertRaises(ValueError):
+                    intake.capture(folder, inv, pin)
+            inv.write_text(json.dumps(intake.scan(folder)[0]))
+            with self.assertRaises(ValueError):
+                intake.capture(folder, inv, pin)
+
+    def test_boundary(self):
+        for raw in ['{"a":1,"a":1}', '[NaN]', '[1e900]']:
+            with self.assertRaises(ValueError):
+                graph.loads(raw)
+        for n in (True, -1, 26, 1.0, '3'):
+            with self.assertRaises(ValueError):
+                self.loop(n)
+        for n in (0, 25):
+            g = self.loop(n)
+            self.assertEqual(graph.compute(g['nodes'][1], {'a': 'v'}), 'v' + '!'*n)
+
+    def loop(self, limit):
+        return examples.cycle('L', [examples.node('a','A','input',0),
+            examples.node('b','B','loop',1, op='append',arg='!',until='',limit=limit)], [('a','b')])
+
+    def test_bad_graph(self):
+        for mutate in [
+            lambda g: g.update(format=True),
+            lambda g: g['edges'].append(dict(g['edges'][0])),
+            lambda g: g['edges'][0].update(type='boolean'),
+            lambda g: g['edges'][0].update(when='true'),
+            lambda g: g['edges'][0].update({'from':'card'}),
+            lambda g: next(iter(g['packages'].values())).update(name='swap'),
+            lambda g: g['nodes'][1].update(config={'pin':'bad'}),
+            lambda g: g['nodes'][2]['config'].update(op='exec'),
+            lambda g: g['nodes'][2]['config'].update(extra='unexpected'),
+        ]:
+            g = examples.library()[0]
+            mutate(g)
+            with self.assertRaises(ValueError):
+                graph.validate(g)
+
+    def test_proposal(self):
+        g = examples.library()[0]
+        def invoke(prompt, schema):
+            self.assertIn('Change title', prompt)
+            return dict(graph=json.dumps(dict(g, packages={}, name='New')),
+                        summary='rename', question=''), {}
+        self.assertEqual(builder.propose(g, 'Change title', invoke)['graph'], dict(g, name='New'))
+        self.assertNotEqual(g['name'], 'New')
+
+
+class Programs(unittest.TestCase):
+    def run_script(self, steps):
+        arg = json.dumps(dict(version=1, steps=steps, result='card'))
+        g = examples.cycle('Program', [
+            examples.node('title', 'Title', 'input', 0),
+            examples.node('card', 'Card', 'script', 1, out='object', op='program', arg=arg)
+        ], [('title','card')])
+        return graph.compute(g['nodes'][1], {'title':'  Example  '})
+
+    def test_structured(self):
+        self.assertEqual(self.run_script([
+            dict(let='clean', op='trim', args=['title'], type='text'),
+            dict(let='length', op='count', args=['clean'], type='number'),
+            dict(let='card', op='record', args=['clean','length'], type='object')
+        ]), {'clean':'Example', 'length':7})
+
+    def test_forbidden(self):
+        for op in ('exec','shell','read','import','eval','add'):
+            with self.assertRaises(ValueError):
+                self.run_script([dict(let='card', op=op, args=['title'], type='object')])
+
+
+class Packages(unittest.TestCase):
+    def test_nested_fuel_and_independent_pins(self):
+        def child(n):
+            return examples.cycle('Strip', [
+                examples.node('raw','Raw','input',0),
+                examples.node('loop','Loop','loop',1,op='trim',arg='',limit=n,until='')
+            ], [('raw','loop')])
+        def parent(children):
+            return examples.cycle('Set', [examples.node('start','Start','input',0)] + [
+                examples.node('c'+str(i),'Strip','cycle',1,pin=graph.digest(c))
+                for i,c in enumerate(children)
+            ], [('start','c'+str(i)) for i in range(len(children))],children)
+        parent([child(25)]*10)
+        with self.assertRaisesRegex(ValueError,'iterations'):
+            parent([child(25)]*11)
+        with self.assertRaisesRegex(ValueError,'Conflicting'):
+            parent([child(1),child(2)])
+        old,new=child(1),dict(child(2),version='1.0.1')
+        g=parent([old,new])
+        self.assertEqual(g['nodes'][1]['config']['pin'],graph.digest(old))
+        self.assertEqual(g['nodes'][2]['config']['pin'],graph.digest(new))

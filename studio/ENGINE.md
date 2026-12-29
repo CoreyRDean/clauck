@@ -1,0 +1,116 @@
+# Studio engine
+
+Use `Engine(root, invoke)` from `engine.py` with the Studio directory on the Python import path.
+Supply a private local runs directory and a thread-safe adapter. The engine imports
+`graph` for validation, canonical digests, effect discovery and deterministic computation.
+It has no default adapter or background service.
+
+## Run a graph
+
+1. Call `rid = engine.create(graph, inputs, grants)`. Supply exactly the root input IDs
+   and their typed JSON values. Use `[]` for local computation and `["inference"]` to
+   permit agent and review calls. Creation validates grants across pinned children.
+   It writes the initial snapshot and returns a 32-character lowercase hex ID.
+2. Call `engine.advance(rid, step=False)` on a worker thread. It blocks until the run
+   finishes, pauses, or has no more independent work. With `step=True` it dispatches at
+   most one node attempt, including at most one review criterion, then pauses if more
+   work is ready. Skips do not count as attempts.
+3. Inspect `engine.read(rid)`. For a decision, use
+   `engine.action(rid, command, node="", token="", note="")`. Both `action` and
+   `advance` return run snapshots. Start another advance after resume, approve,
+   revise or retry. A paused run still requires resume.
+
+Snapshots contain `id`, `graph`, `digest`, `inputs`, `grants`, `status`, `states` and
+`events`. Use slash paths such as `outer/inner/check` as state keys and action node IDs.
+Each state has a status and counts for attempts, retries and revisions. Completed
+states have `output` and `version`. The `versions` map records active source versions by
+input port. Waiting states expose `candidate` and `token`. Inspect individual states
+for simultaneous holds. At rest, uncertain takes precedence over failed, then waiting.
+An explicit pause persists across restarts. Completed, cancelled and rejected runs
+are terminal. Invalid transitions and stale tokens raise `ValueError`. Storage errors
+propagate to the caller.
+
+| Command | Inputs and result |
+| --- | --- |
+| `pause` | Let dispatched work settle. Stop further dispatch. |
+| `resume` | Clear a pause. All unresolved holds still apply. |
+| `cancel` | End the run. Signal active adapters and discard late results. |
+| `approve` | Supply the waiting human node and its current token. Forward the exact candidate. |
+| `reject` | Supply the waiting human node and token. End the run. |
+| `revise` | Supply a waiting human node with a configured target, or a denied review node, and its token. A human revision needs a nonblank note. |
+| `retry` | Supply a failed node. For an uncertain node, also supply its token and a nonblank note acknowledging possible duplicate cost. |
+
+Notes are limited to 4,000 characters. A node has two retries per run. A target
+has two revisions per run, shared across its gates. Invalidation preserves these
+counters. A denied review requires revision. There are no automatic model retries.
+At a limit, cancel the run or inspect the failure before starting a new run.
+
+## Branches and decisions
+
+The engine runs up to four independent attempts in each batch per run. A join waits
+for all predecessors to complete or skip. It receives only active ports and skips
+when none are active. A pinned cycle connects its incoming edge to the child input
+and forwards the child sink. Each instance has separate states. The engine checks
+the package digest before using the child.
+
+Each completion gets a digest of the run ID, qualified node ID, attempt number,
+source versions and output. Identical text on a later attempt has a new version.
+A revision clears the target and its downstream states, including old assessments
+and approval tokens. Revising a cycle also clears its contents. Upstream and
+unrelated branches retain their results. The target must have contributed to the
+current candidate. Settle any running or uncertain attempts in that scope first.
+
+The target receives the prior result, note and failed findings as feedback. For a
+non-agent target, contributing agents within the affected scope also receive their
+own prior output and the feedback. A purely deterministic path with unchanged
+inputs can produce the same result again.
+
+## Adapter contract
+
+Implement `invoke(prompt, schema, cancel=None) -> (output, provenance)`. Start a
+fresh context on **every** call. Poll `cancel()` for cancellation or rejection.
+The adapter owns isolation, timeouts, spending controls and cost reporting.
+Return JSON objects. The engine records valid provenance even when output validation
+fails. Keep credentials out of responses, provenance and error messages.
+
+Agent output must have exactly the configured string fields. Each review criterion
+gets a separate call with only its criterion, the artifact and its target version,
+plus evaluation instructions and a strict schema. Return exactly a boolean `pass`,
+a string `evidence` and a nonblank string `feedback`. Evidence must be a nonblank,
+case-sensitive substring of one artifact field value. The engine checks the literal
+quote. The reviewer judges relevance. Each assessment records its criterion,
+attempt and target version. All must pass before the artifact moves on. A malformed
+response fails the attempt. A retry resumes at the unfinished criterion.
+
+## Persistence and recovery
+
+Keep `<id>.json`, `<id>.lock` and `<id>.worker` together on a local filesystem.
+The worker lock serializes advances. A separate short file lock protects each
+snapshot transaction so reads and actions can proceed during computation. Every
+dispatch is durable before execution. Each result commits separately. A transaction
+writes the snapshot and ordered event journal to one temporary file, syncs it,
+replaces the JSON file atomically and syncs the directory. Events include sequence
+numbers, Unix timestamps, node paths and transition details. Invalidations retain
+prior states. The file checksum detects accidental changes. Anyone with write
+access can recompute it. Treat the directory as trusted and private.
+
+After worker loss, read, action or advance detects orphaned attempts. Local work
+can run again. An interrupted model attempt becomes `uncertain` even if the worker
+died just before calling the adapter. Further dispatch stops. Inspect the events and
+possible charges. To accept the risk of a duplicate call, use the latest token.
+
+```python
+state = engine.read(rid)["states"][node]
+engine.action(rid, "retry", node, state["token"], "I accept possible duplicate cost")
+engine.advance(rid)
+```
+
+Resolve each uncertain attempt separately or cancel. Cancellation cannot undo a
+charge. A crash may leave an unused temporary file. The engine rewrites the full
+journal on each transaction, so storage and write costs grow with run history.
+
+## Local tests
+
+Run `/usr/bin/python3 -ISB studio/test_engine.py -v` from the repository root.
+Tests use a synthetic graph module and adapter, including a child Python process
+that exits during a review. They do not exercise live inference or server integration.

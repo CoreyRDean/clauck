@@ -1,0 +1,131 @@
+"""Build and inspect deterministic local evidence archives. Never extract or dispatch."""
+import argparse
+import hashlib
+import io
+from pathlib import Path
+import zipfile
+
+import graph
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def packet(files):
+    buffer = io.BytesIO()
+    graph.require('manifest.json' not in files, 'Reserved archive name')
+    entries = dict(files)
+    entries['manifest.json'] = graph.encode({k: sha(v) for k, v in files.items()})
+    with zipfile.ZipFile(buffer, 'w') as z:
+        for name in sorted(entries):
+            z.writestr(zipfile.ZipInfo(name), entries[name])
+    return buffer.getvalue()
+
+
+def verify(raw, pin):
+    graph.require(sha(raw) == pin, 'Archive digest mismatch')
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        names = z.namelist()
+        graph.require('manifest.json' in names and len(names) == len(set(names)) <= 512, 'Invalid inventory')
+        graph.require(all(i.compress_type == zipfile.ZIP_STORED and i.file_size <= len(raw)
+                          and i.filename.isascii() and i.filename.replace('.', '').replace('-', '').replace('_', '').isalnum()
+                          and '..' not in i.filename for i in z.infolist()), 'Unexpected archive entry')
+        files = {name: z.read(name) for name in names}
+    manifest = graph.loads(files.pop('manifest.json'))
+    graph.require(manifest == {name: sha(content) for name, content in files.items()},
+                  'Manifest does not match contents')
+    graph.require(packet(files) == raw, 'Noncanonical archive')
+    return files
+
+
+def bundle(values):
+    files = {key + '.json': graph.encode(value) for key, value in values.items()}
+    files['START-HERE.md'] = ('# Private handoff\n\nOpen the JSON files as text. '
+                             'This packet confers no authority to act.\n\n' +
+                             '\n'.join('- ' + name for name in sorted(files)) + '\n').encode()
+    raw = packet(files)
+    pin = sha(raw)
+    graph.require(verify(raw, pin) == files, 'Offline reopening failed')
+    return dict(sha256=pin, bytes=len(raw), documents=values), raw
+
+
+def evidence(run):
+    from engine import _Plan
+    graph.validate(run['graph'])
+    graph.require(run['status'] == 'completed' and run['digest'] == graph.digest(run['graph']),
+                  'Run is incomplete or changed')
+    graph.require(run['grants'] == graph.effects(run['graph']), 'Grant mismatch')
+    plan = _Plan(run['graph'])
+    states = run['states']
+    graph.require(states.keys() == plan.nodes.keys(), 'Missing node')
+    for key, node in plan.nodes.items():
+        state = states[key]
+        active = plan.inputs(states, key)
+        if active is False:
+            graph.require(state['status'] == 'skipped', 'Expected a skipped node')
+            continue
+        graph.require(active and state['status'] == 'completed', 'Missing output ' + key)
+        values, versions = active
+        out = state['output']
+        version = graph.digest([run['id'], key, state['attempts'], versions, out])
+        graph.require(graph.matches(out, node['out']) and state['version'] == version
+                      and state['versions'] == versions, 'Wrong output version ' + key)
+        kind = node['kind']
+        if kind == 'agent':
+            graph.require(set(out) == set(node['config']['fields']) and all(type(v) is str for v in out.values()),
+                          'Invalid structured output')
+            continue
+        if kind == 'review':
+            criteria, records = node['config']['criteria'], state['reviews']
+            graph.require([r['criterion'] for r in records] == criteria, 'Missing criterion')
+            for record in records:
+                graph.require(record['pass'] is True and record['version'] == next(iter(versions.values()))
+                              and record['feedback'].strip() and record['evidence'].strip()
+                              and any(record['evidence'] in text for text in out.values()),
+                              'Missing or stale judgment')
+        if kind == 'human':
+            graph.require(any(e['event'] == 'approve' and e['node'] == key and e.get('version') == version
+                              for e in run['events']), 'Missing approval')
+        if kind in ('check', 'loop', 'script'):
+            expected = graph.compute(node, values)
+        elif kind == 'input' and '/' not in key:
+            expected = run['inputs'][key]
+        else:
+            expected = next(iter(values.values()))
+        graph.require(graph.digest(expected) == graph.digest(out), 'Replay mismatch ' + key)
+    return packet({'graph.json': graph.encode(run['graph']), 'journal.json': graph.encode(run)})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('file', type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--output', type=Path)
+    parser.add_argument('--confirm-private-full-journal', action='store_true',
+                        help='Include inputs, notes, earlier revisions and every response in a private ZIP')
+    mode.add_argument('--verify', metavar='SHA256')
+    args = parser.parse_args()
+    if args.output and not args.confirm_private_full_journal:
+        parser.error('Review private content and specify --confirm-private-full-journal to export')
+    raw = args.file.read_bytes()
+    if args.verify:
+        files = verify(raw, args.verify)
+        if 'journal.json' in files:
+            graph.require(evidence(graph.loads(files['journal.json'])) == raw, 'Evidence changed')
+        print('Verified', sorted(files))
+    else:
+        run = graph.loads(raw)
+        checksum = run.pop('checksum')
+        graph.require(checksum == graph.digest(run), 'Run changed')
+        data = evidence(run)
+        with args.output.open('xb') as stream:
+            stream.write(data)
+        verify(args.output.read_bytes(), sha(data))
+        print(sha(data))
+
+
+if __name__ == '__main__':
+    import os
+    os.umask(0o077)
+    main()
