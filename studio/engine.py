@@ -345,8 +345,27 @@ def _save(path, run):
     retention.atomic(path, data)
 
 
+def _binding(run):
+    """Keep the original creation record. Early journals lacked request IDs."""
+    created = run["events"][0]
+    version = run.get("protocol", 1)
+    _require(type(version) is int and version in (1, 2, 3, 4) and
+             created.get("protocol") == run.get("protocol") and
+             created["event"] == "created" and created["digest"] == run["digest"] and
+             not created["node"], "invalid creation record")
+    if version == 1 and "request" not in created:
+        _require(set(created) - {"protocol"} == {"seq", "event", "node", "time", "digest"},
+                 "incomplete historical record")
+        return spec.digest(["unkeyed-v1", run["id"], created, run["inputs"], run["grants"]])
+    _require(type(created.get("step")) is bool and (version == 1 or created.get("occurrence") == run["id"])
+             and created.get("request") == caps.request(run["graph"], run["inputs"], run["grants"],
+                                                      created["step"], created.get("callLimit")),
+             "request changed")
+    return created["request"]
+
+
 def _checkpoint(path, run, *, new=False):
-    retention.commit(path.with_suffix(".lock"), run["events"][0]["request"], spec.digest(run),
+    retention.commit(path.with_suffix(".lock"), _binding(run), spec.digest(run),
                      lambda: _save(path, run), new=new)
 
 
@@ -419,7 +438,7 @@ class Engine:
             if (run.get("protocol") == 4 or "callBudget" in run or "callHold" in run or
                     run["events"][0].get("protocol") == 4):
                 caps.verify(run, {k for k, n in _Plan(run["graph"]).nodes.items() if uses_model(n)})
-            if not retention.verify(path.with_suffix(".lock"), run["events"][0]["request"], checksum,
+            if not retention.verify(path.with_suffix(".lock"), _binding(run), checksum,
                                     inspect_only=inspect_only):
                 if run["status"] not in FINAL:
                     run["needsBaseline"] = checksum
@@ -446,7 +465,7 @@ class Engine:
             with self._edit(path, inspect_only=True) as run:
                 _require(expected and run.get("needsBaseline") == expected,
                          "Reopen this journal and check the current evidence")
-                retention.baseline(path.with_suffix(".lock"), run["events"][0]["request"], expected)
+                retention.baseline(path.with_suffix(".lock"), _binding(run), expected)
 
     def action(self, run_id, command, node="", token="", note="", *, answers=None, candidate=None, draft_guard=None, add=None):
         privacy.screen([note, answers])

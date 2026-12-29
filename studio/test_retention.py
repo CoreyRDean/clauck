@@ -80,6 +80,39 @@ class Retention(unittest.TestCase):
             self.out.deliver(self.key, 'local', self.rid, content(), True)
         self.assertFalse((folder/'local.zip').exists())
 
+    def test_historical_creation_without_occurrence_is_inspectable(self):
+        import graph
+        self.runs.create_once(*self.job)
+        path = self.runs._path(self.rid)
+        snapshot = self.runs.read(self.rid)
+        snapshot.pop('protocol')
+        for key in ('request','step','occurrence','protocol'):
+            snapshot['events'][0].pop(key)
+        path.with_suffix('.head').unlink()
+        path.with_suffix('.lock').write_bytes(b'')
+        engine._save(path, snapshot)
+        original = path.read_bytes()
+        held = self.runs.read(self.rid)
+        self.assertEqual(held['needsBaseline'], graph.digest(snapshot))
+        with self.assertRaises(ValueError):
+            self.runs.advance(self.rid)
+        self.assertEqual(path.read_bytes(),original)
+        with self.assertRaises(ValueError):
+            self.runs.create_once(*self.job)
+        self.runs.baseline(self.rid,held['needsBaseline'],True)
+        self.assertFalse(self.calls)
+        self.assertEqual(path.read_bytes(),original)
+        self.assertEqual(self.runs.read(self.rid),snapshot)
+
+    def test_modern_missing_request_cannot_look_like_a_legacy_journal(self):
+        self.runs.create_once(*self.job)
+        path = self.runs._path(self.rid)
+        snapshot = self.runs.read(self.rid)
+        snapshot['events'][0].pop('request')
+        engine._save(path, snapshot)
+        with self.assertRaises(ValueError):
+            self.runs.read(self.rid)
+
     def test_partial_head_and_missing_mark_are_holds(self):
         self.runs.create_once(*self.job)
         path = self.runs._path(self.rid)
