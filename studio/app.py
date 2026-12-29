@@ -4,6 +4,7 @@ import base64
 import secrets
 import packet
 import privacy
+import provider
 import trial_state
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -47,7 +48,18 @@ class Studio:
         self.delivery = delivery.Delivery(home / "exports")
         self.initial = initial
         self.open_inbox = open_inbox
+        self.home = home
+        self.provider_error = ''
+        self.builds = 0
+        self.selecting = False
         self.invoke = invoke or codex_adapter.invoke
+        if invoke is None:
+            try:
+                saved = provider.read(home)
+                if saved is not None:
+                    self.invoke = provider.Selected(home, saved)
+            except codex_adapter.AdapterError as err:
+                self.provider_error = err.code
         # Local graph branches can run concurrently. This one Codex account
         # needs a fresh allowance check after the previous turn settles.
         self.route_lock = threading.Lock()
@@ -62,6 +74,8 @@ class Studio:
 
     def infer(self, prompt, schema, cancel=None):
         privacy.screen([prompt, schema])
+        if self.provider_error:
+            raise codex_adapter.AdapterError(self.provider_error)
         if self.invoke is not codex_adapter.invoke:
             return self.invoke(prompt, schema, cancel=cancel)
         with self.route_lock:
@@ -118,6 +132,41 @@ class Studio:
             info.update(saved=digest in saved, runs=frozen.get(digest, []))
         return dict(report, current=graph.digest(current), warnings=warnings)
 
+    def provider_info(self):
+        selected = isinstance(self.invoke, provider.Selected)
+        protected = isinstance(self.invoke, codex_adapter.GuardedTrial)
+        return dict(remembered=selected, configured=protected,
+                    canSelect=(self.invoke is codex_adapter.invoke and not self.provider_error and
+                               codex_adapter.description().get("adapter") == "codex"),
+                    reason=self.provider_error, reserve=self.invoke.reserve if protected else 45,
+                    label=(f'Personal Codex · {self.invoke.reserve}% reserve' if protected else
+                           'Personal ChatGPT · included allowance only'))
+
+    def select_provider(self, data):
+        graph.shape(data, 'choice', 'Choose a provider')
+        choice = data['choice']
+        graph.require(choice in ('personal-codex-45', 'forget'), 'Select a provider in Studio.')
+        with self.mutex:
+            graph.require(not self.stopping and not self.selecting and not self.active and not self.builds,
+                          'Wait for active work to finish before changing providers.')
+            info = self.provider_info()
+            graph.require(info['remembered'] if choice == 'forget' else info['canSelect'],
+                          'Reopen provider settings.')
+            self.selecting = True
+        try:
+            if choice == 'forget':
+                provider.forget(self.home, self.invoke.choice)
+                route = codex_adapter.invoke
+            else:
+                route = provider.remember(self.home)
+            with self.mutex:
+                self.invoke = route
+                self.previews.clear()
+                return self.provider_info()
+        finally:
+            with self.mutex:
+                self.selecting = False
+
     def bootstrap(self):
         runs, warnings = [], []
         graphs = self.saved_graphs(warnings)
@@ -134,7 +183,7 @@ class Studio:
         if self.initial:
             items = [self.initial] + [g for g in items if g != self.initial]
         pins = {graph.digest(g) for g in graphs}
-        return dict(graphs=items, route=codex_adapter.description(), savedPins=[digest if digest in pins else None
+        return dict(graphs=items, provider=self.provider_info(), route=codex_adapter.description(), savedPins=[digest if digest in pins else None
                                            for digest in map(graph.digest, items)],
                     runs=runs, warnings=warnings, openInbox=self.open_inbox,
                     codex=(f'Guarded trial · {self.invoke.reserve}% reserve · shared allowance risk' if
@@ -202,17 +251,29 @@ class Studio:
 
     def request(self, op, data):
         graph.require(type(data) is dict, 'Expected a JSON object')
+        if op == 'select-provider':
+            return self.select_provider(data)
+        if op == 'provider':
+            return self.provider_info()
         if op == 'build':
             # Track admission and shutdown without holding the run lock during
             # an interactive model call. Keep pause and cancel available.
             with self.mutex:
                 graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
+                graph.require(not self.selecting, 'Finish choosing a provider first.')
                 work = self.pool.submit(self._request, op, data)
-            return work.result()
+                self.builds += 1
+            try:
+                return work.result()
+            finally:
+                with self.mutex:
+                    self.builds -= 1
         if op in ('start', 'action', 'save', 'report', 'defer', 'baseline', 'extract-save', 'version-save'):
             # Keep checkpoint mutation and work admission on one side of stop().
             with self.mutex:
                 graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
+                if op == 'start' or (op == 'action' and data.get('command') not in ('pause', 'cancel')):
+                    graph.require(not self.selecting, 'Finish choosing a provider first.')
                 return self._request(op, data)
         return self._request(op, data)
 
@@ -258,7 +319,7 @@ class Studio:
         if op == 'update-readiness':
             graph.shape(data, '', 'Update readiness')
             with self.mutex:
-                return dict(busy=bool(self.active) or self.stopping)
+                return dict(busy=bool(self.active or self.selecting or self.builds) or self.stopping)
         if op == 'consumers':
             return self.consumers(data)
         if op == 'inspect-evidence':
@@ -280,6 +341,8 @@ class Studio:
             privacy.screen(material)
             return graph.validate(material)
         if op == 'status':
+            if self.provider_error:
+                raise codex_adapter.AdapterError(self.provider_error)
             if isinstance(self.invoke, codex_adapter.GuardedTrial):
                 return self.invoke.status()
             return codex_adapter.status()
@@ -528,7 +591,7 @@ class Handler(BaseHTTPRequestHandler):
 def adapter_failure(err):
     reason = ('The turn may have started. Check the run and account usage before retrying.'
               if err.attempted else 'No turn was sent for this request.')
-    return dict(error='Codex held · ' + err.code + '. ' + reason, attempted=err.attempted)
+    return dict(error='Codex held · ' + err.code + '. ' + reason, code=err.code, attempted=err.attempted)
 
 
 def reconcile_trial(native):

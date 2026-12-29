@@ -131,8 +131,10 @@ def _probe(server):
     trial = server.personal_trial
     if trial is not None:
         _require(isinstance(trial, GuardedTrial), "credit_risk")
-        trial.bind(limits)
-    balance = trial.balance if trial is not None else None
+        balance = trial.bind(limits)
+        trial.policy_balance = balance
+    else:
+        balance = None
     reserve = trial.reserve if trial is not None else 75
     _allowance(limits["rateLimits"], plan, balance, reserve)
     by_id = limits.get("rateLimitsByLimitId")
@@ -233,8 +235,14 @@ class _Server:
                     _require(time.monotonic() - self.checked < _FRESH, "stale")
                     if not self.attempted and self.trial_log is not None:
                         self.trial_log.begin()
-                        self.check()
-                        _require(time.monotonic() - self.checked < _FRESH, "stale")
+                        try:
+                            self.check()
+                            _require(time.monotonic() - self.checked < _FRESH, "stale")
+                        except AdapterError:
+                            # No call to write() has been made for this turn. A
+                            # crash or any uncertainty after here keeps the hold.
+                            self.trial_log.cancel_unsent()
+                            raise
                     self.attempted = True
                 count = self.proc.stdin.write(data)
                 if count:
@@ -278,7 +286,7 @@ class _Server:
         if method == "account/rateLimits/updated":
             _require(self.plan is not None, "account")
             trial = self.personal_trial
-            _allowance(frame["params"]["rateLimits"], self.plan, trial.balance if trial else None,
+            _allowance(frame["params"]["rateLimits"], self.plan, trial.policy_balance if trial else None,
                        trial.reserve if trial else 75)
         elif method == "error":
             # Do not wait for a provider retry or record free-form service details.
@@ -316,7 +324,7 @@ class _Server:
             raise AdapterError("unexpected_event")
         return False
 
-    def start(self, proc, cwd):
+    def start(self, proc, cwd, *, account_only=False):
         self.proc = proc
         info = self.rpc("initialize", {
             "clientInfo": {"name": "clauck_studio", "version": "1"},
@@ -324,6 +332,8 @@ class _Server:
         _require(re.search("/" + re.escape(_VERSION) + r"(?:\s|$)", info["userAgent"]), "version")
         self.send({"method": "initialized", "params": {}})
         self.plan, self.checked = _probe(self)
+        if account_only:
+            return
         result = self.rpc("thread/start", {
             "cwd": cwd, "ephemeral": True, "approvalPolicy": "never",
             "sandbox": "read-only", "modelProvider": "openai", "model": _MODEL,
@@ -420,7 +430,20 @@ def _run(prompt=None, schema=None, cancel=None, personal_trial=None):
                     _require(time.monotonic() - server.checked < _FRESH, "stale")
                     return metadata
                 server.deadline = started + _TIMEOUT
-                output = server.invoke(prompt, schema)
+                try:
+                    output = server.invoke(prompt, schema)
+                except Exception:
+                    # Try a fresh read-only account check on a failed guarded
+                    # turn. Never re-send the request or settle a missing reply.
+                    if server.attempted and personal_trial is not None:
+                        try:
+                            audit = _Server(time.monotonic() + min(5, _PROBE_TIMEOUT), None)
+                            audit.personal_trial = personal_trial
+                            with _process() as (check, folder):
+                                audit.start(check, folder, account_only=True)
+                        except Exception:
+                            pass  # The pending record and original failure remain.
+                    raise
                 _probe(server)
                 metadata.update(allowanceUsedPercent=server.used, includedCheck=True,
                                 callDigest=hashlib.sha256(_encode([server.thread, server.turn_id])).hexdigest(),
@@ -474,6 +497,7 @@ class GuardedTrial:
         self._reserve = reserve
         self.account = None
         self.balance = None
+        self.policy_balance = None
         self.stopped = False
         self.lock = threading.Lock()
 
@@ -489,6 +513,7 @@ class GuardedTrial:
         if self.account is None:
             self.account, self.balance = account, balance
         _require(account == self.account and balance == self.balance, "balance_changed")
+        return balance
 
     def status(self):
         unavailable = dict(_ROUTE, reservePercent=self.reserve, guardedTrial=True, available=False)
@@ -498,7 +523,7 @@ class GuardedTrial:
             try:
                 return _run(personal_trial=self)
             except AdapterError as exc:
-                self.stopped = True
+                self.stopped = exc.attempted or exc.code not in ("busy", "stale", "allowance", "credit_risk")
                 return dict(unavailable, reason=exc.code)
 
     def __call__(self, prompt, schema, cancel=None):
@@ -506,6 +531,10 @@ class GuardedTrial:
             _require(not self.stopped, "trial_stopped")
             try:
                 return _invoke(prompt, schema, cancel, self)
+            except AdapterError as exc:
+                self.stopped = exc.attempted or exc.code not in (
+                    "busy", "stale", "allowance", "credit_risk", "size", "prompt", "schema", "cancelled")
+                raise
             except Exception:
                 # If the post-check is missing, permit no further dispatch.
                 self.stopped = True

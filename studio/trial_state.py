@@ -84,6 +84,14 @@ class Ledger:
             self.require_clear()
             _require(self._read() == self.record)
             self._write(dict(version=1,id=secrets.token_hex(16),at=int(time.time()),status='pending'))
+            self._reserved = self.record['id']
+
+    def cancel_unsent(self):
+        """Only the writer can cancel a reservation before its first write."""
+        with _storage():
+            _require(self.pending() and self._read() == self.record and
+                     getattr(self, '_reserved', None) == self.record['id'])
+            self._write(dict(version=1, id='', at=0, status='ready'))
 
     def finish(self):
         with _storage():

@@ -41,13 +41,30 @@ The account and limits check must take less than ten seconds and remain that
 fresh through the last write. Missing evidence, a denied ordinary-usage flag,
 a conflicting limit or a reported restriction blocks dispatch.
 
-**By default, accounts with spendable credits are held even when included capacity
-remains.** Both credit flags must be false and the reported balance must be
+**Before provider selection, the default route holds accounts with spendable credits.** Both credit flags must be false and the reported balance must be
 null or zero. The standard route does not persist or return the balance. No atomic
 per-turn billing lock was established for this CLI. A fresh snapshot cannot
 prove future billing, prevent changes from other clients or verify the
 service's cache age. Require an account without paid overage or automatic
 top-ups. If a hard zero-charge guarantee is required, keep live use disabled.
+
+### Choose a provider
+
+To use the existing personal Codex login, select **Codex** and send your first
+request or choose **Settings → Use personal Codex**. The first account check
+sends no prompt. Successful selection stores a private choice with a random salt,
+a change detector for the account and balance, and the 45% reserve. Studio stores
+this record in `codex-choice.json` in the workspace. It contains no raw account,
+balance, prompt or credentials. Opening Studio does not start inference.
+A graph, package or proposal cannot set this preference. **Settings → Forget
+provider** removes the local preference. It never modifies the account.
+
+With credits, this choice requires a personal Pro account with a weekly allowance
+and automatic reload off. Studio cannot check the reload switch. Other clients
+could exhaust the allowance and spend credits during a turn. The adapter checks
+before sending, at dispatch and after success. It stops on a change of account
+or balance. When a sent request fails it attempts a bounded account check and
+keeps the uncertain attempt on hold. Never use a new selection to skip a hold.
 
 ### Session-only guarded trial
 
@@ -60,7 +77,7 @@ The client cannot check that setting or lock the shared allowance.
 Type `TRIAL` to keep at least 75% of the weekly allowance in reserve.
 The separate `TRIAL45` choice allows use down to 45% remaining. A lower
 reserve gives other clients less room. Both choices require the weekly-only
-layout, a stable account and an unchanged balance. The choice applies only
+layout, a stable account and an unchanged balance. The Terminal and File menu trial choices apply only
 to this session. A graph cannot select or change the reserve. The trial holds both values in memory for the session. An attempted turn can fail before a final check. It serializes calls. It checks
 before dispatch and after a response. An error or missing check stops the
 session. Closing Studio ends the opt-in. Another client can still consume

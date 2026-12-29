@@ -28,10 +28,14 @@ The local parser supports a short sequence of text operations. Try these request
 
 Unknown local commands leave the draft unchanged. Select **Codex** for free-form requests. For example, ask for a text input, a trim step, a check for blank text and a human review. Then ask to count the trimmed characters in parallel.
 
-1. Choose **Exact prompt and output schema**. Review the request, root layout, labels, port names and package summaries. A clarification includes the previous question and request. Studio leaves out run history and child definitions.
+Press Return or choose the arrow to send one request. The first send checks your personal account and remembers Codex in this private workspace. It sends your prompt, layout, labels, port names and package summaries. A clarification includes the previous question and request. Studio leaves out run history, child definitions and existing node settings. Use **Settings** to check allowance or forget the provider. Keep automatic credit reload off. Other clients can exhaust the shared allowance during a turn.
+
+For an optional preview before sending, use these steps.
+
+1. Choose the sliders beside the arrow, then **Exact prompt and output schema**. Check the proposed message.
 2. Enable **Include editable node settings** only to send current prompts, form definitions or rules. Settings over 1,024 bytes stay local. Hidden settings appear as digests. The model must preserve those references to keep the existing configuration.
 3. Decide separately whether to **Keep a private proposal receipt**. This saves the full original graph, request and exact reply on disk. With the option off, copy or apply the proposal before closing the session.
-4. Choose **Send one turn**. The preview expires after five minutes. Studio checks the reviewed message and consumes the confirmation once. A failure needs fresh review. Never assume a lost response was free.
+4. Choose **Send one turn**. The preview expires after five minutes. Studio checks the reviewed message and consumes the confirmation once. Studio retains your prompt on failure. Check usage before retrying an uncertain request.
 5. Check **Exact changes**, especially removed gates, routes, pins, prompts and grants. Ask a follow-up or choose **Discard** or **Apply revision**. To revisit a saved receipt, open **Graphs → Local proposals**. Reopening verifies the recorded reply without another turn.
 
 The preview applies to a single builder request. Grants and caps for a running Cycle are separate. Read [eligibility and cost](ADAPTER.md#eligibility-and-cost) first.

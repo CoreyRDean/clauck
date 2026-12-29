@@ -200,7 +200,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 return
             }
             let title = (rollback ? "Restore " : "Install ") + "Clauck Studio " + target.version + "?"
-            let message = target.notes + "\n\nBuild " + String(target.build) + " · prepared locally. Studio will verify the app and restart in a standard session. Your workspace stays in place. Changing versions does not restore old data.\n\nSHA-256 " + target.sha256
+            let message = target.notes + "\n\nBuild " + String(target.build) + " · prepared locally. Studio will verify the app and restart with your saved provider settings. Your workspace stays in place. Changing versions does not restore old data.\n\nSHA-256 " + target.sha256
             guard self.ask(title, message, rollback ? "Restore and Restart" : "Install and Restart"),
                   self.web === view, !self.closing else { return }
             self.applyingBuild = true
@@ -312,7 +312,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         add(file,"Save Graph","s",#selector(saveGraph), to: self)
         file.addItem(.separator())
         add(file,"Start Guarded Session…","",#selector(useTrial), to: self)
-        add(file,"Return to Standard Session…","",#selector(standard), to: self)
+        add(file,"Reopen with Saved Settings…","",#selector(standard), to: self)
         file.addItem(.separator())
         add(file,"Close","w",#selector(NSWindow.performClose(_:)))
         let edit = group("Edit")

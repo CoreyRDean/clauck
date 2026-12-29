@@ -4,7 +4,7 @@ Build a workflow on your Mac. Describe what you want, edit the graph, and decide
 
 **Open-source preview for macOS · [MIT](LICENSE)**
 
-The editor and deterministic steps work offline. Optional Codex calls send the prompts, schemas and selected workflow data to OpenAI. The builder shows its exact message before you send it. Studio keeps local files in plaintext.
+The editor and deterministic steps work offline. Optional Codex calls send the prompts, schemas and selected workflow data to OpenAI. Select Codex and press Return to propose an edit. Use the sliders to inspect the exact message first. Studio keeps local files in plaintext.
 
 ![A pinned Clean text Cycle feeds a headline and a character count in parallel. Compose card combines their outputs.](docs/studio.png)
 
@@ -56,7 +56,7 @@ Design your own form in the inspector. A model can also arrange questions or des
 
 ## Before you enable Codex
 
-The current adapter requires the pinned Apple Silicon Codex CLI and an eligible personal ChatGPT login. The standard route holds on unknown allowance or spendable credits. It has no API-key, paid tier or alternative provider fallback. A separate guarded trial carries a risk of spending existing credits if shared capacity runs out. **Keep live use off if you require a guarantee of zero charges.** Read [eligibility, privacy and limitations](studio/ADAPTER.md).
+The current adapter requires the pinned Apple Silicon Codex CLI and an eligible personal ChatGPT login. Choosing Codex and sending remembers this provider for the private workspace. Studio checks included allowance before and after each turn. It has no API-key, paid tier or alternative provider fallback. Keep automatic reload off. With a credit balance, the adapter requires a weekly personal Pro allowance and keeps 45% in reserve. Other clients could exhaust shared capacity and spend credits during a turn. **Keep live use off if you require a guarantee of zero charges.** Read [eligibility, privacy and limitations](studio/ADAPTER.md).
 
 Only use data you are allowed to send. A second model opinion can be wrong. Review the original evidence. A completed Cycle gives no authority to publish, spend or deploy.
 

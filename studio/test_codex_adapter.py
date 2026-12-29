@@ -85,6 +85,7 @@ for i in range(2):
     if mode.startswith("trial_"):
         rate.update(primary=dict(window(10080), usedPercent=24), secondary=None,
                     credits=dict(hasCredits=True, unlimited=False, balance="1.5"))
+    if mode == "zero_event": rate["credits"]["balance"]="0"
     if mode == "absent_policy": del rate["spendControlReached"]
     if mode == "limit": rate["limitId"] = "other"
     if mode == "plan": rate["planType"] = "plus"
@@ -140,6 +141,8 @@ if mode in ("service", "limited"):
 if mode == "approval": send(method="item/tool/call", id=15, params={})
 if mode == "tool": notify("item/started", threadId="t", turnId="u",
                           item={"type":"commandExecution"})
+if mode in ("zero_event", "plus", "trial_clean"):
+    notify("account/rateLimits/updated", rateLimits=rate)
 if mode == "update":
     rate["primary"]["usedPercent"] = 100
     notify("account/rateLimits/updated", rateLimits=rate)
@@ -170,6 +173,7 @@ if True:
     if mode.startswith("trial_"):
         rate.update(primary=dict(window(10080), usedPercent=24), secondary=None,
                     credits=dict(hasCredits=True, unlimited=False, balance="1.5"))
+    if mode == "zero_event": rate["credits"]["balance"]="0"
     if mode == "absent_policy": del rate["spendControlReached"]
     if mode == "limit": rate["limitId"] = "other"
     if mode == "plan": rate["planType"] = "plus"
@@ -312,6 +316,40 @@ class Offline(unittest.TestCase):
         self.assertEqual(first["reason"], "account")
         self.assertTrue(first["guardedTrial"])
         self.assertEqual(first["reservePercent"], 75)
+
+    def test_selected_route_probes_before_and_after_send(self):
+        import provider
+        for mode in ('weekly_paid', 'weekly', 'plus', 'zero_event', 'trial_clean'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                self.mode = mode
+                chosen = provider.remember(folder)
+                self.assertEqual(chosen.reserve, 45)
+                reopened = provider.Selected(folder, provider.read(folder))
+                self.assertEqual(reopened(PROMPT, SCHEMA)[0], ANSWER)
+                self.assertFalse(reopened.stopped)
+                if mode == 'trial_clean':
+                    self.mode = 'trial_spent'
+                    with self.assertRaisesRegex(adapter.AdapterError, 'balance_changed') as problem:
+                        reopened(PROMPT, SCHEMA)
+                    self.assertTrue(problem.exception.attempted)
+                    with adapter.trial_state.locked() as ledger:
+                        self.assertIsNotNone(ledger.pending())
+
+    def test_unsent_guarded_cancellation_keeps_the_selection_usable(self):
+        self.mode = 'trial_clean'
+        trial = adapter.GuardedTrial(reserve=45)
+        started = []
+        original = adapter.trial_state.Ledger.begin
+        def begin(journal):
+            original(journal)
+            started.append(True)
+        with patch.object(adapter.trial_state.Ledger, 'begin', begin):
+            with self.assertRaisesRegex(adapter.AdapterError, 'cancelled') as caught:
+                trial(PROMPT, SCHEMA, cancel=lambda:bool(started))
+        self.assertFalse(caught.exception.attempted)
+        self.assertTrue(trial.status()['available'])
+        with adapter.trial_state.locked() as journal:
+            self.assertIsNone(journal.pending())
 
     def test_explicit_reserve_checked_again_at_dispatch_and_after_reply(self):
         for option in (44, True, 45.0, "45", 0, 76):

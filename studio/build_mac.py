@@ -34,7 +34,7 @@ def build(destination, smoke=False):
     info = dict(CFBundlePackageType='APPL',CFBundleExecutable='ClauckStudio',
                 CFBundleName='Clauck Studio',CFBundleDisplayName='Clauck Studio',
                 CFBundleIdentifier='org.clauck.studio.preview',
-                CFBundleShortVersionString='0.1.2',CFBundleVersion='3',
+                CFBundleShortVersionString='0.1.3',CFBundleVersion='4',
                 ClauckLocalUpdate=not smoke,
                 NSHighResolutionCapable=True,LSMinimumSystemVersion='14.0',
                 CFBundleIconFile='Studio.icns',

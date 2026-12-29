@@ -73,7 +73,17 @@ g text{font-size:12px;fill:#455a79;stroke:#f7f9fc;stroke-width:5;paint-order:str
 #compose{bottom:76px;left:50%;transform:translateX(-50%);width:min(540px,90%);background:white;border:1px solid #d6ddea;border-radius:16px;box-shadow:0 3px 6px #293d6408,0 12px 38px #273c6414}
 #compose:focus-within{border-color:#789afa}
 #ask{padding:10px;gap:6px}
-#history{color:var(--blue)}
+#history,#providerSettings{color:var(--blue)}
+#providerLine{display:flex;align-items:center;gap:6px;padding:0 14px 9px 17px;color:#4f6076;font-size:11px}
+#sendScope{flex:1}
+#providerSettings{font-size:11px;min-height:22px;padding:2px 5px}
+#reviewSend{color:#52677e}
+#thread .messageBody{white-space:pre-wrap;max-height:150px;overflow:auto}
+#thread .messageBody.error{color:#98271e}
+#compose:has(#providerLine:not([hidden])) #ask{padding-bottom:5px}
+#sendStatus{margin:4px 0 12px;color:var(--blue)}
+#providerState{border-top:1px solid var(--line);padding-top:12px}
+#providerState strong{color:#087468}
 #intent{border:none;box-shadow:none;resize:none;line-height:21px;padding:6px 0;outline:none;max-height:94px}
 #thread{max-height:40vh;overflow:auto;padding:16px;border-bottom:1px solid var(--line)}
 #panel,#outline{overflow:auto}

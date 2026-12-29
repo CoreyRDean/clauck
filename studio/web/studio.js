@@ -163,6 +163,7 @@ let library=[], savedPins=[], runs=[], run=null, snapshot=null, polling, adapter
 let outline=false, tab='inspect', pending='', drag=null, view={x:0,y:0,z:1};
 // The native host checks this before closing or replacing the session.
 Object.defineProperty(window,'studioSavePending',{get:()=>saving});
+let providerChoice={},providerDefault='',preparingBuilder=false;
 let saving=false, messages=[], proposal=null, epoch=0, revision=0, builderEpoch=0, noticeTimer;
 const current = () => typeof selection==='string'?node(selection):null;
 const edge = () => typeof selection==='number'?graph.edges[selection]:null;
@@ -207,7 +208,10 @@ async function requestStudio(op,body){
     method:'POST',headers:{...sessionHeaders,'Content-Type':'application/json','X-Clauck':'1'},body:JSON.stringify(body)
   });
   const data=await r.json();
-  if(!r.ok) throw Error(data.error||r.statusText);
+  if(!r.ok){
+    const message=data.code?explain(data.code)+(data.attempted?' Check the run and account before retrying.':' No turn was sent.'):data.error;
+    throw Object.assign(Error(message||r.statusText),{code:data.code,attempted:data.attempted});
+  }
   return data;
 }
 function guard(fn){
@@ -271,6 +275,7 @@ function context(){
 function restore(c){
   ({graph,saved,selection,past,future,locked,edition,repair,builderUpdate,view,messages,proposal}=c);
   $('mode').value=c.builderMode;
+  updateComposer();
   $('intent').placeholder=c.builderMode==='local'?'Try “Add a human gate”':'Describe a workflow or change…';
   $('intent').value=c.intent;
   switchScope();
@@ -297,8 +302,8 @@ function loadGraph(g,readOnly=false,isSaved=true){
   selection=graph.nodes[0]?.id??null;
   past=[];future=[];messages=[];proposal=null;
   locked=readOnly;
-  $('mode').value='local';
-  $('intent').placeholder='Try “Add a human gate”';
+  $('mode').value=providerDefault||'local';
+  updateComposer();
   $('intent').value='';
   switchScope();
   fit();
@@ -878,7 +883,10 @@ function jsonModal(){
 async function bootstrap(){
   const data=await api('bootstrap');
   Contracts.route(data.route);
-  library=data.graphs;savedPins=data.savedPins||[];runs=data.runs;adapter=data.codex;
+  providerChoice=data.provider||{};
+  if(!providerDefault) providerDefault=providerChoice.configured?'codex':'local';
+  library=data.graphs;savedPins=data.savedPins||[];runs=data.runs;adapter=providerChoice.label||data.codex;
+  updateComposer();
   if(data.warnings?.length) notify(data.warnings.join(' · '));
   return data;
 }
@@ -1012,17 +1020,65 @@ async function proposalLibrary(){
       if(data.question) messages.push(['Question',data.question,data.intent]);
       proposal=same(graph,data.graph)?null:data.graph;
       $('intent').value='';
-      $('mode').value='codex';
+      $('mode').value='codex';updateComposer();
       $('intent').placeholder='Describe a workflow or change…';
       $('thread').hidden=false;thread();$('thread').scrollTop=$('thread').scrollHeight;
     });
   }));
 }
+function updateComposer(){
+  const use=$('mode').value==='codex',btn=$('send');
+  $('providerLine').hidden=$('reviewSend').hidden=!use;
+  $('intent').placeholder=use?'Describe a workflow or change…':'Try “Add a human gate”';
+  btn.title=use?'Send one turn to Codex':'Propose a local revision';
+  btn.setAttribute('aria-label',btn.title);
+  $('sendScope').textContent=providerChoice.reason?explain(providerChoice.reason):
+    providerChoice.configured?'Included usage · '+providerChoice.reserve+'% reserve · Settings and history stay local':
+    'Personal Codex · Auto-reload must be off. Shared use can spend credits. Send remembers your choice.';
+}
+async function chooseProvider(choice){
+  const picked=await api('select-provider',{choice});
+  providerChoice=picked;
+  adapter=picked.label;
+  providerDefault=picked.configured?'codex':'local';
+  updateComposer();
+}
+function providerSettings(){
+  modal('Codex settings',`<p>Use the existing personal ChatGPT login. A request uses included allowance. Studio never selects a paid fallback or changes your account.</p>
+    <div id="providerState"><strong>${esc(providerChoice.label||adapter)}</strong>
+      <p>${providerChoice.remembered?'Remembered in this private workspace. A different account or balance blocks dispatch.':providerChoice.configured?'Active for this session.':'Choosing Codex and sending a request remembers this provider for the workspace.'}</p>
+      <p>Keep automatic credit reload off. Other clients can exhaust the allowance during a turn. Codex cannot lock credits. Studio checks before and after each turn and holds uncertain attempts.</p>
+      <p>Send includes the prompt, labels, wires and package interfaces. The sliders beside Send let you review the exact request, share editable settings or keep a receipt. A proposal never runs the workflow.</p>
+      <p id="providerStatus" role="status"></p><div class="row wrap">
+      ${providerChoice.remembered?button('forgetChoice','Forget provider'):''}
+      <span class="grow"></span>${providerChoice.canSelect?button('chooseCodex','Use personal Codex','primary'):button('testCodex','Check allowance','primary')}</div></div>`);
+  const status=$('providerStatus');
+  function connect(id,choice){
+    if(!$(id)) return;
+    click(id,async()=>{
+      const sender=$(id);
+      sender.disabled=true;
+      status.textContent=choice==='forget'?'Removing choice…':'Checking the account without sending a prompt…';
+      try{
+        if(choice){
+          await chooseProvider(choice);
+          if(!sender.isConnected||!$('modal').open) return;
+          $('mode').value=providerDefault;
+          updateComposer();closeModal();$('intent').focus();
+        }else{
+          const data=await api('status',{});
+          status.textContent=data.available?'Included allowance is available. No turn was sent.':explain(data.reason);
+        }
+      }finally{sender.disabled=false;}
+    });
+  }
+  connect('chooseCodex','personal-codex-45');connect('forgetChoice','forget');connect('testCodex','');
+}
 function thread(){
   $('thread').innerHTML='<div class="row"><h3>Revisions</h3><span class="grow"></span>'+
     (parents.length||snapshot?'':button('pastProposals','Local proposals','quiet'))+button('collapse','Hide','')+'</div>'+
-    (messages.length?messages.map(([who,msg])=>'<div class="caps">'+esc(who)+'</div><p class="mono">'+esc(msg)+'</p>').join(''):'<p>Describe a change. Review the diff before applying it.</p>')+
-    ($('send').disabled?'<p role="status">Preparing preview…</p>':'')+
+    (messages.length?messages.map(([who,msg])=>'<div class="caps">'+esc(who)+'</div><p class="messageBody '+(who==='Error'?'error':'')+'">'+esc(msg)+'</p>').join(''):'<p>Describe a change. Review the diff before applying it.</p>')+
+    ($('send').disabled?'<p id="sendStatus" role="status">'+($('mode').value==='codex'?'Waiting for the Codex proposal…':'Preparing preview…')+'</p>':'')+
     (proposal?'<details><summary>Exact changes</summary>'+diff(graph,proposal)+'</details>'+effectChanges(graph,proposal)+'<div class="row">'+button('apply','Apply revision','primary')+button('discard','Discard')+'</div>':'');
   click('collapse',()=>$('thread').hidden=true);
   if($('pastProposals')) click('pastProposals',proposalLibrary);
@@ -1083,8 +1139,9 @@ function reviewBuilderRequest(request,send){
   });
   preview();
 }
-async function build(e){
+async function build(e,review=false){
   e.preventDefault();
+  if(preparingBuilder) return;
   const intent=$('intent').value.trim();
   if(!intent||locked||$('send').disabled) return;
   const scope=epoch,rev=revision;
@@ -1117,8 +1174,44 @@ async function build(e){
       thread();$('thread').scrollTop=$('thread').scrollHeight;
     }
   }
-  if(mode==='codex') reviewBuilderRequest(payload,send);
-  else await send(payload);
+  if(mode!=='codex') return send(payload);
+  async function prepare(action){
+    if(preparingBuilder) return;
+    preparingBuilder=true;
+    try{
+      if(providerChoice.reason) throw Error(explain(providerChoice.reason));
+      if(providerChoice.canSelect){
+        $('sendScope').textContent='Checking included allowance…';
+        await chooseProvider('personal-codex-45');
+      }
+      if(locked||rev!==revision||scope!==epoch||generation!==builderEpoch||
+         intent!==$('intent').value.trim()||!same(payload.graph,proposal||graph))
+        throw Error('The draft changed. Send the current version when ready.');
+      await action();
+    }catch(error){
+      if(scope===epoch&&generation===builderEpoch){
+        messages.push(['Error',error.message]);
+        $('thread').hidden=false;thread();$('thread').scrollTop=$('thread').scrollHeight;
+      }
+    }finally{preparingBuilder=false;updateComposer();}
+  }
+  if(review) return reviewBuilderRequest(payload,async approved=>{
+    if(providerChoice.canSelect){
+      // Binding the account invalidates preview tickets. Recreate and compare
+      // the material before using the user's exact approval.
+      await prepare(async()=>{
+        const fresh=await api('build-preview',approved);
+        if(fresh.material!==approved.material) throw Error('Request changed. Review the current prompt.');
+        await send({...approved,ticket:fresh.ticket});
+      });
+    }else await send(approved);
+  });
+  await prepare(async()=>{
+    const options={...payload,share:false,keep:false};
+    const preview=await api('build-preview',options);
+    if($('modal').open) throw Error('Close the dialog before sending.');
+    await send({...options,confirmed:true,ticket:preview.ticket,material:preview.material});
+  });
 }
 // Preserve the exact submitted text until the server has checked duplicate keys.
 function attachInputs(inputs){
@@ -1171,7 +1264,9 @@ function explain(code){
     sensitive_material:'Possible credential. Remove sensitive values and inspect the run before continuing.',
     account:'Use an eligible personal ChatGPT sign-in.',
     allowance:'Included capacity is low or cannot be established. Wait for a fresh allowance.',
-    credit_risk:'This route cannot verify the required credit safeguards. See the adapter guide.',
+    credit_risk:'Studio could not verify the selected reserve. Check the weekly allowance and personal Pro account in Codex settings.',
+    provider_changed:'Your saved provider changed. Reopen Studio before sending.',
+    preference_unavailable:'Studio cannot verify the saved Codex preference. Check its private file and permissions.',
     prior_attempt:'An earlier turn may have used allowance. Check the run and account, then open a new guarded session to reconcile it.',
     trial_storage:'Studio cannot verify the guarded session record. Keep the files intact and check the private store.',
     trial_stopped:'The guarded session stopped. Reconcile your account before another session.',
@@ -1658,7 +1753,7 @@ function shortcuts(){
 window.studioUpdateReadiness=async()=>{
   document.activeElement?.blur();
   const {busy}=await api('update-readiness',{});
-  if(busy||pendingWrites||$('send').disabled) return 'Wait for current work to finish, or pause the run before updating.';
+  if(busy||preparingBuilder||pendingWrites||$('send').disabled) return 'Wait for current work to finish, or pause the run before updating.';
   if(saving||window.studioSaveFailed) return 'Confirm the save before updating.';
   if($('modal').open||Inbox.dirty()||CycleEditor.active()) return 'Finish or close the open editor first.';
   const root=snapshot||{graph,saved,parents,locked,proposal,intent:$('intent').value};
@@ -1684,10 +1779,13 @@ function init(){
   for(const [id,fn] of Object.entries(handlers)) click(id,fn);
   $('mode').onchange=()=>{
     builderEpoch++;builderUpdate=null;
-    $('intent').placeholder=$('mode').value==='local'?'Try “Add a human gate”':'Describe a workflow or change…';
+    providerDefault=$('mode').value;
+    updateComposer();
     messages=[];proposal=null;thread();$('thread').hidden=true;
   };
   $('ask').onsubmit=guard(build);
+  click('reviewSend',e=>build(e,true));
+  click('providerSettings',providerSettings);
   $('intent').oninput=e=>{e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px';};
   $('intent').onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('ask').requestSubmit();}

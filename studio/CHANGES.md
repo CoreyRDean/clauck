@@ -2,6 +2,13 @@
 
 ## Unreleased Mac preview
 
+### Personal Codex
+
+- Choose Codex and send a request. Studio checks the account, remembers the choice locally and returns a proposal. Review or undo changes before starting a run.
+- Use the sliders to preview the message or share additional settings. Use **Settings** to verify eligibility or forget a selection.
+- Keep an uncertain call on hold across restarts. A cancellation before the first write leaves the provider usable.
+- The builder now receives the requested version rule and valid document naming rules.
+
 ### Build a Cycle
 
 - A normal build now produces a universal Mac app. The optional Codex route still requires the pinned Apple silicon CLI.
@@ -15,7 +22,7 @@
 - Compare selected originals against a separately retained inventory and SHA-256. Root collections are checked before scheduling parallel inference.
 - Open a completed evidence ZIP without importing it. Check its digest, inspect approved documents, and search current and superseded assessments.
 - Inspect task dependencies, simulate a hold and export revision-specific feedback in **Reading rehearsal**. Reopen the same projection in the evidence reader.
-- If you explicitly accept shared usage risk, choose a 75% or 45% reserve for one guarded session. Standard sessions continue to refuse spendable credits.
+- If you explicitly accept shared usage risk, choose a 75% or 45% reserve for one guarded session. The unconfigured route refuses spendable credits.
 - An uncertain guarded turn now blocks later guarded sessions on this Mac until you reconcile that exact attempt.
 - Define structured output schemas. Use deterministic transforms, source checks, separate assessments and revision-bound approvals.
 - Build forms by hand or let an agent arrange or design them. Compare alternatives, edit inputs and save private drafts in the decision inbox.
