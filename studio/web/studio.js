@@ -150,6 +150,8 @@ function diff(a,b){
 let graph=empty(), saved='', selection=null, past=[], future=[], parents=[], locked=false;
 let library=[], savedPins=[], runs=[], run=null, snapshot=null, polling, adapter='', runNode='';
 let outline=false, tab='inspect', pending='', drag=null, view={x:0,y:0,z:1};
+// The native host checks this before closing or replacing the session.
+Object.defineProperty(window,'studioSavePending',{get:()=>saving});
 let saving=false, messages=[], proposal=null, epoch=0, revision=0, builderEpoch=0, noticeTimer;
 const current = () => typeof selection==='string'?node(selection):null;
 const edge = () => typeof selection==='number'?graph.edges[selection]:null;
@@ -204,6 +206,10 @@ function modal(title,body){
   $('heading').textContent=title;
   $('content').innerHTML='<p class="bad" id="error" role="alert" hidden></p>'+body;
   if(!$('modal').open) $('modal').showModal();
+  else{
+    $('heading').tabIndex=-1;
+    $('heading').focus();
+  }
   $('modal').scrollTop=0;
 }
 function closeModal(){
@@ -293,6 +299,8 @@ function renderChrome(){
   $('compose').hidden=locked;
   $('canvasTab').classList.toggle('active',!outline);
   $('outlineTab').classList.toggle('active',outline);
+  $('canvasTab').setAttribute('aria-pressed',String(!outline));
+  $('outlineTab').setAttribute('aria-pressed',String(outline));
   $('stage').hidden=$('zoom').hidden=outline;
   $('outline').hidden=!outline;
   const counts=graph.nodes.length+' node'+(graph.nodes.length===1?'':'s')+'  ·  '+graph.edges.length+' wire'+(graph.edges.length===1?'':'s');
@@ -383,11 +391,14 @@ function wires(){
 function draw(){
   transform();
   wires();
+  const selectedWire=edge();
+  if(selectedWire) $('stage').setAttribute('aria-description','Selected connection: '+selectedWire.from+' → '+selectedWire.to+'.'+selectedWire.port+' · '+selectedWire.when);
+  else $('stage').removeAttribute('aria-description');
   $('nodes').innerHTML=graph.nodes.map(n=>{
     const state=displayState(n);
     const child=pinned(n)?graph.packages[n.config.pin]:null;
     const desc=child?(n.kind==='repeat'?n.config.limit+'× ':'')+'v'+child.version+' · '+child.nodes.length+' nodes · '+n.config.pin.slice(0,7):n.config.prompt||n.config.op||n.config.criteria?.join(' · ')||kinds[n.kind][0];
-    return `<div role="button" tabindex="0" aria-label="${esc(n.label+' '+n.kind)}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(state?.status||'')} ${selection===n.id?'selected':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
+    return `<div role="button" tabindex="0" aria-pressed="${selection===n.id}" aria-label="${esc(n.label+' '+n.kind)}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(state?.status||'')} ${selection===n.id?'selected':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
       <div class="nodeHead">${tile(n.kind)}<div class="cut"><div class="kicker">${esc(n.kind)}</div><strong class="cut">${esc(n.label)}</strong></div></div>
       <div class="desc cut">${esc(desc)}</div>
       <div class="row foot"><span class="cut">${state?badge(state.status):esc(n.id)}</span><span>${esc(n.out)} →</span></div>
@@ -398,9 +409,9 @@ function draw(){
   if(outline){
     $('outline').innerHTML='<h2>Nodes</h2>'+
       (graph.nodes.length?'':'<p>Add a node or describe a graph below.</p>')+graph.nodes.map(n=>
-      `<button class="item ${selection===n.id?'active':''}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(n.label)}</span><small>${esc(n.kind)} · ${esc(n.out)}</small>${displayState(n)?badge(displayState(n).status):''}</button>`
+      `<button class="item ${selection===n.id?'active':''}" aria-pressed="${selection===n.id}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(n.label)}</span><small>${esc(n.kind)} · ${esc(n.out)}</small>${displayState(n)?badge(displayState(n).status):''}</button>`
     ).join('')+'<hr><h2>Wires</h2>'+graph.edges.map((e,i)=>
-      `<button class="item ${selection===i?'active':''}" data-edge="${i}">${esc(e.from+' → '+e.to+'.'+e.port)}<span class="grow"></span>${esc(e.when)}</button>`
+      `<button class="item ${selection===i?'active':''}" aria-pressed="${selection===i}" data-edge="${i}">${esc(e.from+' → '+e.to+'.'+e.port)}<span class="grow"></span>${esc(e.when)}</button>`
     ).join('');
   }
 }
@@ -410,6 +421,7 @@ function wire(from,to){
 function focusSelection(){
   const el=$(outline?'outline':'nodes').querySelector('.selected,.active');
   if(el) el.focus({preventScroll:true});
+  else if(!outline) $('stage').focus({preventScroll:true});
   if(outline) el?.scrollIntoView({block:'nearest'});
   else if(current()){
     const {w,h}=bounds(),n=current();
@@ -626,13 +638,19 @@ function live(id,apply){
 }
 function bind(id,apply,refresh=false){
   $(id).onchange=guard(e=>{
+    const focused=document.activeElement===e.target;
     try{edit(()=>apply(e.target.value),refresh);}
-    catch(error){render();throw error;}
+    finally{
+      const replacement=$(id);
+      if(focused&&replacement&&replacement!==e.target&&!replacement.disabled) replacement.focus();
+    }
   });
 }
 function renderPanel(){
   $('inspectTab').classList.toggle('active',tab==='inspect');
   $('runsTab').classList.toggle('active',tab==='runs');
+  $('inspectTab').setAttribute('aria-pressed',String(tab==='inspect'));
+  $('runsTab').setAttribute('aria-pressed',String(tab==='runs'));
   const panel=$('panel');
   panel.scrollTop=0;
   if(tab==='runs'){runPanel();return;}
@@ -723,7 +741,7 @@ function inspectNode(n){
     const ids=graph.nodes.filter(a=>a!==n&&a.kind!=='input').map(a=>a.id);
     if(!ids.length) throw Error('Add a destination node first.');
     modal('Connect '+n.label,field('dest','Destination',ids[0],ids)+button('make','Connect','primary'));
-    click('make',()=>{wire(n.id,$('dest').value);closeModal();});
+    click('make',()=>{wire(n.id,$('dest').value);closeModal();$('from')?.focus();});
   });
 }
 function pickFile(fn){
@@ -1388,9 +1406,11 @@ function key(e){
   const id=e.target.closest('[data-node]')?.dataset.node;
   const index=e.target.closest('[data-edge]')?.dataset.edge;
   const focused=id??(index===undefined?selection:Number(index));
+  const inGraph=e.target.closest('#stage,#outline');
   if(['backspace','delete'].includes(k)){
+    if(!inGraph) return;
     e.preventDefault();
-    if(locked||e.target.closest('aside,header,nav,#compose,#crumbs')) return;
+    if(locked) return;
     selection=focused;
     remove();
     return;
@@ -1404,7 +1424,7 @@ function key(e){
     else focusSelection();
     return;
   }
-  if(!['arrowup','arrowdown','arrowleft','arrowright'].includes(k)) return;
+  if(!inGraph||!['arrowup','arrowdown','arrowleft','arrowright'].includes(k)) return;
   e.preventDefault();
   const sign=['arrowup','arrowleft'].includes(k)?-1:1;
   if(outline){

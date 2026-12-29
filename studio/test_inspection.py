@@ -205,6 +205,19 @@ class InspectionTests(unittest.TestCase):
             with patch.object(app.subprocess,'run',return_value=SimpleNamespace(returncode=code,stdout=reply)):
                 self.assertIs(app.confirm_native_trial(),ok)
 
+    def test_close_surfaces_unreadable_or_unwritten_checkpoint(self):
+        from unittest.mock import patch
+        rid=self.studio.engine.create(self.g, {'inbox': {}}, ['inference'])
+        self.studio.active[rid]=1
+        with patch.object(self.studio.engine,'read',side_effect=OSError('unavailable')):
+            with self.assertRaisesRegex(RuntimeError,'journal checkpoint'):
+                self.studio.stop()
+        with patch.object(self.studio.engine,'action',side_effect=OSError('write failed')):
+            with self.assertRaisesRegex(RuntimeError,'safe stop'):
+                self.studio.stop()
+        self.assertEqual(self.studio.engine.read(rid)['status'],'ready')
+        self.assertFalse(self.calls)
+
     def test_close_checkpoints_only_owned_work(self):
         import threading
         stop = threading.Event()

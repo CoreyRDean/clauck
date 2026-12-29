@@ -127,14 +127,23 @@ class Studio:
         with self.mutex:
             self.stopping = True
             active = list(self.active)
+        uncertain = set()
         for key in active:
             try:
                 if self.engine.read(key)['status'] in ('ready', 'running'):
                     self.engine.action(key, 'pause', note='Window closed')
             except (ValueError, OSError):
-                # Another worker may have finished between the read and action.
-                pass
+                # A concurrent finish is fine. Recheck durable state after the
+                # pool has drained so other failures reach the native window.
+                uncertain.add(key)
         self.pool.shutdown(wait=True)
+        for key in active:
+            try:
+                status = self.engine.read(key)['status']
+            except (ValueError, OSError) as exc:
+                raise RuntimeError('Could not verify the last journal checkpoint') from exc
+            if status in ('ready', 'running') or (key in uncertain and status not in engine.FINAL):
+                raise RuntimeError('Could not confirm a safe stop. Inspect the run journal.')
 
     def advance(self, key, step):
         try:

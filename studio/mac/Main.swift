@@ -19,6 +19,12 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var guarded = false
     private var generation = UUID()
     private var loading = false
+    private var checkingSave = false
+    private var saveCheckID = UUID()
+    private var saveDispatches = 0
+    private var quitApproved = false
+    private var startupFailed = false
+    private var shutdownNotice: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if SMOKE
@@ -119,7 +125,13 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     @objc private func saveGraph() {
-        web?.evaluateJavaScript("document.activeElement?.blur();if(!document.querySelector('dialog[open]'))document.getElementById('save').click()")
+        guard let view = web, !closing, !checkingSave, !loading else { return }
+        saveDispatches += 1
+        view.evaluateJavaScript("document.activeElement?.blur();if(!document.querySelector('dialog[open]'))document.getElementById('save').click()") { [weak self] _, error in
+            guard let self = self, self.web === view else { return }
+            self.saveDispatches -= 1
+            if error != nil { _ = self.ask("Save could not be confirmed", "Check the graph and try saving again before closing.") }
+        }
     }
     @objc private func undoGraph() {
         web?.evaluateJavaScript("if(document.activeElement.matches('input,textarea'))document.execCommand('undo');else if(!document.querySelector('dialog[open]'))document.getElementById('undo').click()")
@@ -140,33 +152,65 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         if let proceed = proceed { alert.addButton(withTitle: proceed) }
         return alert.runModal() == .alertSecondButtonReturn
     }
+    private func afterSaveCheck(_ proceed: @escaping (String?) -> Void) {
+        guard !closing, !checkingSave, nextSession == nil else { return }
+        guard let view = web else { proceed(nil); return }
+        guard saveDispatches == 0 else {
+            _ = ask("Save in progress", "Keep this session open until saving finishes, then try again.")
+            return
+        }
+        checkingSave = true
+        let ticket = UUID()
+        saveCheckID = ticket
+        let id = generation
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self = self, self.generation == id, self.saveCheckID == ticket, self.checkingSave else { return }
+            self.checkingSave = false
+            _ = self.ask("Save status unavailable", "The editor has not responded. The session remains open. Try again when it responds.")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: timeout)
+        view.evaluateJavaScript("(() => { if (typeof window.studioSavePending !== 'boolean') return 'unknown'; if (window.studioSavePending) return 'pending'; return 'ready:' + (document.body.dataset.savedDigest || ''); })()") { [weak self] value, error in
+            guard let self = self, !timeout.isCancelled, self.saveCheckID == ticket, self.checkingSave, self.generation == id, self.web === view else { return }
+            timeout.cancel()
+            self.checkingSave = false
+            guard error == nil, let status = value as? String, status.hasPrefix("ready:") else {
+                if value as? String == "pending" {
+                    _ = self.ask("Save in progress", "Keep this session open until saving finishes, then try again.")
+                } else {
+                    _ = self.ask("Save status unavailable", "The session remains open. Check the editor and try again.")
+                }
+                return
+            }
+            let pin = String(status.dropFirst(6))
+            proceed(pin.range(of: "^[0-9a-f]{64}$", options: .regularExpression) == nil ? nil : pin)
+        }
+    }
     private func confirmRestart() -> Bool {
-        return !closing && !loading && (web == nil || ask("Start a new local session?",
+        return !closing && !checkingSave && !loading && (web == nil || ask("Start a new local session?",
             "Save changes first. Unsaved edits will close. Active runs will pause after work already in progress.", "Continue"))
     }
     @objc private func openGraph() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url, confirmRestart() else { return }
-        graphURL = url
-        savedDigest = nil
-        guarded = false
-        replaceSession()
+        afterSaveCheck { [weak self] _ in
+            guard let self = self else { return }
+            self.graphURL = url
+            self.savedDigest = nil
+            self.guarded = false
+            self.replaceSession()
+        }
     }
     @objc private func useTrial() { switchMode(true) }
     @objc private func standard() { switchMode(false) }
 
     private func switchMode(_ trial: Bool) {
-        guard !loading, !closing else { return }
-        guard let view = web else { guarded = trial; replaceSession(); return }
-        view.evaluateJavaScript("document.body.dataset.savedDigest || ''") { [weak self] value, error in
-            guard let self = self, self.web === view, !self.closing, !self.loading else { return }
-            let pin = value as? String ?? ""
-            let saved = pin.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil
-            let message = saved ? "Studio will reopen your saved graph. Unsaved changes will close." :
-                                  "Studio will reload the original file or starter graph. Save first to reopen an edited graph."
-            guard self.ask("Start a new local session?", message + " Active work will pause at its next checkpoint.", "Continue") else { return }
-            self.savedDigest = saved ? pin : nil
+        guard !loading, !closing, !checkingSave else { return }
+        guard web != nil else { guarded = trial; replaceSession(); return }
+        guard ask("Start a new local session?", "Studio will reopen the saved graph if available, otherwise the original file or starter graph. Unsaved changes will close. Active work will pause at its next checkpoint.", "Continue") else { return }
+        afterSaveCheck { [weak self] pin in
+            guard let self = self else { return }
+            self.savedDigest = pin
             self.guarded = trial
             self.replaceSession()
         }
@@ -186,14 +230,31 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         web?.uiDelegate = nil
         window.contentView = nil
         web = nil
+        checkingSave = false
+        saveDispatches = 0
         window.title = "Clauck Studio — saving checkpoints"
         loading = true
         try? control?.fileHandleForWriting.close()
         control = nil
+        shutdownNotice?.cancel()
+        guard let process = child else { return }
+        let status = NSTextField(labelWithString: "Waiting for active work and checkpoints to finish…")
+        status.alignment = .center
+        status.frame = NSRect(x: 0, y: 0, width: 830, height: 560)
+        window.contentView = status
+        let notice = DispatchWorkItem { [weak self, weak process] in
+            guard let self = self, let process = process, self.child === process, self.control == nil else { return }
+            self.window.title = "Clauck Studio — still waiting for active work"
+            status.stringValue = "Active work is taking longer than expected. Studio will wait for the local process to exit safely."
+        }
+        shutdownNotice = notice
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: notice)
     }
 
     private func start() {
-        guard let resource = Bundle.main.resourceURL else { return }
+        guard child == nil else { return }
+        guard let resource = Bundle.main.resourceURL else { loading = false; failed(); return }
+        startupFailed = false
         loading = true
         window.title = "Clauck Studio — starting"
         let pipe = Pipe(), output = Pipe(), p = Process()
@@ -210,6 +271,13 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         #endif
         if showInbox { args.append("--inbox") }
         p.arguments = args
+        let inherited = ProcessInfo.processInfo.environment
+        var environment = ["HOME": FileManager.default.homeDirectoryForCurrentUser.path,
+                           "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+        for key in ["TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"] {
+            if let value = inherited[key], !value.isEmpty { environment[key] = value }
+        }
+        p.environment = environment
         p.currentDirectoryURL = resource
         p.standardInput = pipe
         p.standardOutput = output
@@ -221,11 +289,22 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         p.terminationHandler = { [weak self] process in
             DispatchQueue.main.async {
                 guard let self = self, self.generation == id else { return }
+                self.shutdownNotice?.cancel()
+                self.shutdownNotice = nil
                 self.child = nil
                 self.loading = false
                 self.control = nil
+                self.checkingSave = false
+                if self.closing || self.nextSession != nil {
+                    #if !SMOKE
+                    if process.terminationReason != .exit || process.terminationStatus != 0 {
+                        _ = self.ask("Local session ended unexpectedly", "Checkpoint completion could not be verified. Inspect the journal before resuming work.")
+                    }
+                    #endif
+                }
                 if self.closing { NSApp.reply(toApplicationShouldTerminate: true); return }
                 if let next = self.nextSession { self.nextSession = nil; next(); return }
+                if self.startupFailed { return }
                 if self.guarded && process.terminationStatus == 0 && self.web == nil {
                     self.guarded = false
                     self.start()
@@ -235,16 +314,29 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         do { try p.run() } catch {
             child = nil; control = nil; loading = false; failed(); return
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (guarded ? 135.0 : 20.0)) { [weak self] in
+            guard let self = self, self.generation == id, self.child === p, self.loading, self.control != nil, !self.closing else { return }
+            self.startupFailure("The local session did not finish starting in time.")
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             var data = Data()
+            var complete = false
             while data.count < 512 {
                 let byte = output.fileHandleForReading.readData(ofLength: 1)
-                if byte.isEmpty || byte.first == 10 { break }
+                if byte.isEmpty { break }
+                if byte.first == 10 { complete = true; break }
                 data.append(byte)
             }
-            guard let line = String(data: data, encoding: .utf8), let url = URL(string: line),
-                  url.scheme == "http", url.host == "127.0.0.1", url.port != nil, url.path == "/",
-                  url.user == nil, url.password == nil, url.query == nil, (url.fragment?.count ?? 0) >= 32 else { return }
+            guard complete, let line = String(data: data, encoding: .utf8), let url = URL(string: line),
+                  url.scheme == "http", url.host == "127.0.0.1", let port = url.port, (1...65535).contains(port), url.path == "/",
+                  url.user == nil, url.password == nil, url.query == nil, (url.fragment?.count ?? 0) >= 32 else {
+                guard !data.isEmpty || complete else { return }
+                DispatchQueue.main.async {
+                    guard self.generation == id, self.control != nil, !self.closing, p.isRunning else { return }
+                    self.startupFailure("The local session returned an invalid startup response.")
+                }
+                return
+            }
             DispatchQueue.main.async {
                 guard self.generation == id, self.control != nil, !self.closing else { return }
                 self.open(url)
@@ -252,11 +344,29 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
     }
 
+    private func startupFailure(_ detail: String) {
+        guard !startupFailed, !closing, nextSession == nil else { return }
+        startupFailed = true
+        stop()
+        loading = false
+        #if SMOKE
+        finishSmoke(false)
+        #else
+        window.title = "Clauck Studio — startup failed"
+        if ask("Studio could not start", detail + " Retry will wait for the previous local process to finish safely.", "Retry") { replaceSession() }
+        #endif
+    }
     private func failed() {
         #if SMOKE
         finishSmoke(false)
         #else
         origin = nil
+        web?.navigationDelegate = nil
+        web?.uiDelegate = nil
+        web = nil
+        saveDispatches = 0
+        checkingSave = false
+        window.contentView = nil
         window.title = "Clauck Studio — stopped"
         _ = ask("The local session stopped", "Check the graph file, your private workspace permissions and the system Python installation. Open a graph or start a standard session to retry.")
         #endif
@@ -270,9 +380,42 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         new.uiDelegate = self
         window.contentView = new
         web = new
+        new.load(URLRequest(url: url))
+    }
+    #if !SMOKE
+    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+        guard view === web, !closing else { return }
         loading = false
         window.title = guarded ? "Clauck Studio — guarded session" : "Clauck Studio"
-        new.load(URLRequest(url: url))
+    }
+    #endif
+    func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard view === web, !closing else { return }
+        if loading { startupFailure("The editor could not connect to the local session.") }
+        else { _ = ask("Navigation failed", "The current editor remains open. Check your changes before trying again.") }
+    }
+    func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard view === web, !closing else { return }
+        recoverEditor("The editor could not finish loading.")
+    }
+    func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
+        guard view === web, !closing else { return }
+        recoverEditor("The editor process stopped. Unsaved edits may have been lost.")
+    }
+    private func recoverEditor(_ detail: String) {
+        if loading { startupFailure(detail); return }
+        #if SMOKE
+        finishSmoke(false)
+        #else
+        web?.navigationDelegate = nil
+        web?.uiDelegate = nil
+        web = nil
+        checkingSave = false
+        saveDispatches = 0
+        window.contentView = nil
+        window.title = "Clauck Studio — editor unavailable"
+        if ask("Editor unavailable", detail + " Save completion cannot be verified. Retry waits for accepted work to finish before reopening.", "Retry") { replaceSession() }
+        #endif
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -322,18 +465,39 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         if closing { return .terminateLater }
         if child == nil && web == nil { return .terminateNow }
         #if !SMOKE
-        guard ask("Close Studio?", "Unsaved edits will close. Active runs pause after the current work settles. You can reopen saved definitions and journals later.", "Quit") else { return .terminateCancel }
+        if checkingSave { return .terminateCancel }
+        if !quitApproved {
+            guard ask("Close Studio?", "Unsaved edits will close. Active runs pause after the current work settles. You can reopen saved definitions and journals later.", "Quit") else { return .terminateCancel }
+            if web != nil && !loading {
+                afterSaveCheck { [weak self] _ in
+                    guard let self = self else { return }
+                    self.quitApproved = true
+                    NSApp.terminate(nil)
+                }
+                return .terminateCancel
+            }
+        }
+        quitApproved = false
         #endif
         if child == nil { return .terminateNow }
         closing = true
+        nextSession = nil
         stop()
         return .terminateLater
     }
 
     #if SMOKE
     private var tested = false
-    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) { probe(view) }
+    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+        guard view === web else { return }
+        loading = false
+        probe(view)
+    }
     private func probe(_ view: WKWebView) {
+        if !showInbox && ProcessInfo.processInfo.environment["CLAUCK_TEST_SAVE"] == "1" {
+            probeSave(view)
+            return
+        }
         let script = showInbox ? """
         (()=>{
           const id = k => document.getElementById(k)
@@ -354,12 +518,48 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
             else { DispatchQueue.main.asyncAfter(deadline: .now()+0.2) { self.probe(view) } }
         }
     }
+    private func probeSave(_ view: WKWebView) {
+        let script = """
+        (()=>{
+          const id = k => document.getElementById(k)
+          if(document.querySelectorAll('#nodes .node').length !== 5) return "waiting"
+          if(document.body.dataset.savedDigest) return "saved"
+          if(window.studioSavePending) return "waiting"
+          if(window.saveTestStarted) return "failed"
+          window.saveTestStarted = true
+          id("save").click()
+          return window.studioSavePending ? "waiting" : "failed"
+        })()
+        """
+        view.evaluateJavaScript(script) { value, error in
+            guard view === self.web else { return }
+            if error != nil { self.finishSmoke(false); return }
+            switch value as? String {
+            case "waiting":
+                DispatchQueue.main.asyncAfter(deadline: .now()+0.1) { self.probeSave(view) }
+            case "saved":
+                self.afterSaveCheck { pin in
+                    guard let pin = pin else { self.finishSmoke(false); return }
+                    if let previous = self.savedDigest {
+                        if previous == pin { print("Native WebKit saved and reopened the same graph after process replacement.") }
+                        self.finishSmoke(previous == pin)
+                    } else {
+                        self.savedDigest = pin
+                        self.replaceSession()
+                    }
+                }
+            default: self.finishSmoke(false)
+            }
+        }
+    }
     private func finishSmoke(_ success: Bool) {
         if tested { return }
         tested = true
         let result = showInbox ? "Native WebKit opened two pending decisions and inspected the first." :
                                  "Native WebKit opened and validated the default graph."
-        print(success ? result : "Native validation failed.")
+        if ProcessInfo.processInfo.environment["CLAUCK_TEST_SAVE"] != "1" || !success {
+            print(success ? result : "Native validation failed.")
+        }
         if !success { try? control?.fileHandleForWriting.close(); exit(1) }
         NSApp.terminate(nil)
     }
