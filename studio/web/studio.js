@@ -1100,6 +1100,8 @@ function explain(code){
     account:'Use an eligible personal ChatGPT sign-in.',
     allowance:'Included capacity is low or cannot be established. Wait for a fresh allowance.',
     credit_risk:'This route cannot verify the required credit safeguards. See the adapter guide.',
+    prior_attempt:'An earlier turn may have used allowance. Check the run and account, then open a new guarded session to reconcile it.',
+    trial_storage:'Studio cannot verify the guarded session record. Keep the files intact and check the private store.',
     trial_stopped:'The guarded session stopped. Reconcile your account before another session.',
     version:'The installed Codex version differs from the tested release.',
     busy:'Another Codex call is in progress. Wait for it to finish.',

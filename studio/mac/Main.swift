@@ -365,7 +365,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         do { try p.run() } catch {
             child = nil; control = nil; loading = false; failed(); return
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + (guarded ? 135.0 : 20.0)) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (guarded ? 255.0 : 20.0)) { [weak self] in
             guard let self = self, self.generation == id, self.child === p, self.loading, self.control != nil, !self.closing else { return }
             self.startupFailure("The local session did not finish starting in time.")
         }

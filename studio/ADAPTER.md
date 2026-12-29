@@ -67,6 +67,26 @@ session. Closing Studio ends the opt-in. Another client can still consume
 shared capacity between checks. Never retry an uncertain attempt without
 checking usage and the recorded output first.
 
+### Reconcile an interrupted trial
+
+Guarded sessions in this version share a single local record across windows,
+checkouts and `--home` folders for this Mac user. Before sending a turn,
+Studio records a random reference, time and pending state under
+`~/Library/Application Support/Clauck Studio/guarded-turn.*`. It stores
+no account identifier, balance, prompt or output there. A verified response
+and a successful postflight settle the marker. Uncertainty survives a crash.
+Other clients, older builds and other users or machines do not share the lock.
+
+If a turn might have started, check the run history, service usage and any
+result before continuing. If the outcome is unknown or credits changed, stop.
+To acknowledge your check, open a fresh guarded session and enter the
+reference shown in the separate prompt. The reference applies to that one
+attempt. This records your acknowledgment only. It cannot refund a charge,
+prove the result or start a retry. An unreadable marker holds the route.
+Preserve the record with the workspace. Never delete it to continue.
+A person with control over the entire store could replace or erase all its
+files. It provides local recovery, without independent identity assurance.
+
 ## Data contract
 
 Use a closed JSON object at the root and for each nested object. List every

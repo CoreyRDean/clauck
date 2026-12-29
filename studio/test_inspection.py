@@ -206,6 +206,45 @@ class InspectionTests(unittest.TestCase):
             with patch.object(app.subprocess,'run',return_value=SimpleNamespace(returncode=code,stdout=reply)):
                 self.assertEqual(app.confirm_native_trial(),ok)
 
+    def test_builder_errors_distinguish_preflight_and_dispatch(self):
+        for attempted in (True,False):
+            problem = app.codex_adapter.AdapterError('timeout',attempted)
+            report = app.adapter_failure(problem)
+            self.assertIs(report['attempted'],attempted)
+            self.assertEqual('may have started' in report['error'],attempted)
+
+    def test_reconciliation_requires_a_current_deliberate_answer(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        storage = app.trial_state
+        with patch.object(storage, 'STORE', Path(self.folder.name)/'trial'):
+            with storage.locked() as ledger:
+                ledger.begin()
+                first = ledger.pending()
+            reply = first['id'][:10]
+            with patch.object(app.sys.stdin,'isatty',return_value=False), patch('builtins.input') as ask:
+                self.assertFalse(app.reconcile_trial(False))
+                ask.assert_not_called()
+            with patch.object(app.subprocess, 'run',return_value=SimpleNamespace(returncode=0,stdout=b'TRIAL\n')):
+                self.assertFalse(app.reconcile_trial(True))
+            def changed(*args,**kwargs):
+                with storage.locked() as ledger:
+                    ledger.acknowledge(first)
+                    ledger.begin()
+                return SimpleNamespace(returncode=0,stdout=(reply+'\n').encode())
+            with patch.object(app.subprocess,'run',side_effect=changed):
+                with self.assertRaisesRegex(storage.StateError,'prior_attempt'):
+                    app.reconcile_trial(True)
+            with storage.locked() as ledger:
+                current = ledger.pending()
+                self.assertNotEqual(first, current)
+            with patch.object(app.sys.stdin,'isatty',return_value=True), patch('builtins.input',return_value=current['id'][:10]):
+                self.assertTrue(app.reconcile_trial(False))
+            with patch.object(app.subprocess,'run') as dialog:
+                self.assertTrue(app.reconcile_trial(True))
+                dialog.assert_not_called()
+            self.assertEqual(self.calls, [])
+
     def test_close_surfaces_unreadable_or_unwritten_checkpoint(self):
         from unittest.mock import patch
         rid=self.studio.engine.create(self.g, {'inbox': {}}, ['inference'])

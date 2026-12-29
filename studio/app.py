@@ -4,6 +4,7 @@ import base64
 import secrets
 import packet
 import privacy
+import trial_state
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -478,7 +479,7 @@ class Handler(BaseHTTPRequestHandler):
             data = graph.loads(self.rfile.read(size).decode())
             result = self.server.studio.request(self.path[5:], data)
         except codex_adapter.AdapterError as err:
-            return self.reply(dict(error='Codex held · ' + err.code), 409)
+            return self.reply(adapter_failure(err), 409)
         except OSError:
             return self.reply(dict(error='Cannot access local storage. Check permissions and available space.'), 500)
         except ValueError as err:
@@ -486,6 +487,44 @@ class Handler(BaseHTTPRequestHandler):
         except (KeyError, TypeError, RecursionError, IndexError):
             return self.reply(dict(error='Invalid request structure'), 400)
         self.reply(result)
+
+
+def adapter_failure(err):
+    reason = ('The turn may have started. Check the run and account usage before retrying.'
+              if err.attempted else 'No turn was sent for this request.')
+    return dict(error='Codex held · ' + err.code + '. ' + reason, attempted=err.attempted)
+
+
+def reconcile_trial(native):
+    # Do not hold the file lock across an operator interaction. Opening the
+    # ledger again below checks the exact occurrence, even with two windows.
+    with trial_state.locked() as journal:
+        pending = journal.pending()
+    if pending is None:
+        return True
+    when = time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(pending['at']))
+    marker = pending['id'][:10]
+    message = ('An earlier Codex attempt on this Mac may have used allowance or credits. '
+               'Check the run and account history for ' + when + '. If the outcome is unclear, stop here. '
+               'To acknowledge your check for this attempt only, type ' + marker + '. '
+               'This will not retry the request, approve work or mark it successful.')
+    if native:
+        script = '''on run argv
+        set answer to display dialog (item 1 of argv) default answer "" buttons {"Cancel", "Acknowledge check"} default button "Cancel" cancel button "Cancel" with title "Check previous Codex use"
+        return text returned of answer
+        end run'''
+        try:
+            response = subprocess.run(['/usr/bin/osascript','-e',script,message], stdin=subprocess.DEVNULL,
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120)
+        except (OSError,subprocess.TimeoutExpired):
+            return False
+        if response.returncode or response.stdout != (marker+'\n').encode():
+            return False
+    elif not sys.stdin.isatty() or input(message+' ') != marker:
+        return False
+    with trial_state.locked() as journal:
+        journal.acknowledge(pending)
+    return True
 
 
 def confirm_native_trial():
@@ -547,6 +586,13 @@ def main():
         if reserve is None:
             return
         route = codex_adapter.GuardedTrial(reserve=reserve)
+    if route is not None:
+        try:
+            if not reconcile_trial(args.native_trial):
+                return
+        except trial_state.StateError as err:
+            parser.error('Guarded session unavailable · ' + str(err) +
+                         '. Check active sessions and the private store.')
     initial = None
     if args.snapshot is not None:
         if not re.fullmatch('[a-f0-9]{64}',args.snapshot):

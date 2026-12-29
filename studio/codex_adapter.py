@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import json
 import structured
+import trial_state
 import graph
 import os
 from pathlib import Path
@@ -203,6 +204,7 @@ def _process():
 
 class _Server:
     personal_trial = None
+    trial_log = None
     def __init__(self, deadline, cancel):
         self.deadline = deadline
         self.cancel = cancel
@@ -229,6 +231,10 @@ class _Server:
             if select.select([], [self.proc.stdin], [], 0.05)[1]:
                 if message["method"] == "turn/start":
                     _require(time.monotonic() - self.checked < _FRESH, "stale")
+                    if not self.attempted and self.trial_log is not None:
+                        self.trial_log.begin()
+                        self.check()
+                        _require(time.monotonic() - self.checked < _FRESH, "stale")
                     self.attempted = True
                 count = self.proc.stdin.write(data)
                 if count:
@@ -381,6 +387,16 @@ class _Server:
                 answer = item["text"]
 
 
+@contextmanager
+def _admit(trial):
+    if trial is None:
+        yield None
+    else:
+        with trial_state.locked() as journal:
+            journal.require_clear()
+            yield journal
+
+
 def _run(prompt=None, schema=None, cancel=None, personal_trial=None):
     _require(personal_trial is None or isinstance(personal_trial, GuardedTrial), "credit_risk")
     started = time.monotonic()
@@ -394,7 +410,8 @@ def _run(prompt=None, schema=None, cancel=None, personal_trial=None):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise AdapterError("busy")
-            with _process() as (proc, cwd):
+            with _admit(personal_trial) as journal, _process() as (proc, cwd):
+                server.trial_log = journal
                 server.start(proc, cwd)
                 metadata = dict(_ROUTE, plan=server.plan, available=True)
                 if personal_trial is not None:
@@ -410,7 +427,11 @@ def _run(prompt=None, schema=None, cancel=None, personal_trial=None):
                                 outputDigest=graph.digest(output),
                                 elapsedMs=int((time.monotonic() - started) * 1000),
                                 attempted=True, outcome="completed")
+                if journal is not None:
+                    journal.finish()
                 return output, metadata
+    except trial_state.StateError as exc:
+        code = str(exc)
     except AdapterError as exc:
         code = exc.code
     except Exception:

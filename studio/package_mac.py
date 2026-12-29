@@ -24,7 +24,7 @@ FILES = [
     'studio/privacy.py', 'studio/test_privacy.py',
     'studio/shadow.py', 'studio/test_shadow.py',
     'studio/intake.py', 'studio/legacy.py', 'studio/registry.py',
-    'studio/codex_adapter.py', 'studio/packet.py',
+    'studio/codex_adapter.py', 'studio/trial_state.py', 'studio/packet.py',
     'studio/dependencies.py', 'studio/test_dependencies.py',
     'studio/web/sources.js', 'studio/test_sources.py',
     'studio/web/evidence.js', 'studio/web/contracts.js', 'studio/test_contracts.py',

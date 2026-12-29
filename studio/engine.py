@@ -771,6 +771,7 @@ class Engine:
                 error = code if code in {
                     "sensitive_material", "account", "allowance", "credit_risk", "stale", "busy", "cancelled", "timeout",
                     "isolation", "size", "unexpected_event", "service_error", "trial_stopped", "protocol", "rpc", "invalid_output",
+                    "prior_attempt", "trial_storage",
                     "balance_changed", "unavailable", "version", "prompt", "disconnected", "tool"
                 } else "Inference or output validation failed"
             elif type(exc) is ValueError:

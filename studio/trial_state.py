@@ -1,0 +1,128 @@
+"""One guarded turn at a time across cooperating Studio installs on this Mac.
+
+No prompt, account, login, service ID or balance is written here. The marker
+describes local uncertainty, never a claim about a remote bill or outcome.
+"""
+from contextlib import ExitStack, contextmanager
+import fcntl
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+import time
+
+import graph
+import retention
+
+
+STORE = Path.home() / 'Library/Application Support/Clauck Studio'
+BINDING = graph.digest('studio-guarded-turn-v1')
+
+
+class StateError(Exception):
+    """Fixed public errors only."""
+
+
+def _private(info):
+    return info.st_uid == os.getuid() and not info.st_mode & 0o077
+
+
+def _require(ok):
+    if not ok:
+        raise StateError('trial_storage')
+
+
+@contextmanager
+def _storage():
+    try:
+        yield
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
+        raise StateError('trial_storage') from None
+
+
+class Ledger:
+    def __init__(self, lock, new):
+        self.lock = lock
+        self.path = lock.with_suffix('.json')
+        if new:
+            _require(not os.path.lexists(self.path))
+            self._write(dict(version=1, id='', at=0, status='ready'), new=True)
+        self.record = self._read()
+
+    def _read(self):
+        with os.fdopen(os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
+            info = os.fstat(stream.fileno())
+            _require(_private(info) and stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 512)
+            raw = stream.read(513)
+        entry = graph.loads(raw)
+        graph.shape(entry, 'version id at status', 'Guarded attempt')
+        _require(raw == graph.encode(entry) and type(entry['version']) is int and entry['version'] == 1
+                 and type(entry['at']) is int and 0 <= entry['at'] < 10**11
+                 and type(entry['id']) is str and (
+                     (entry['status'] == 'ready' and entry['id'] == '' and entry['at'] == 0) or
+                     (entry['status'] in ('pending', 'checked', 'acknowledged')
+                      and re.fullmatch('[a-f0-9]{32}',entry['id']) and entry['at'] > 0)))
+        retention.verify(self.lock, BINDING, graph.digest(entry))
+        return entry
+
+    def _write(self, entry, new=False):
+        retention.commit(self.lock, BINDING, graph.digest(entry),
+                         lambda: retention.atomic(self.path, graph.encode(entry)), new=new)
+        self.record = self._read()
+        _require(self.record == entry)
+
+    def pending(self):
+        return self.record.copy() if self.record['status'] == 'pending' else None
+
+    def require_clear(self):
+        if self.pending():
+            raise StateError('prior_attempt')
+
+    def begin(self):
+        with _storage():
+            self.require_clear()
+            _require(self._read() == self.record)
+            self._write(dict(version=1,id=secrets.token_hex(16),at=int(time.time()),status='pending'))
+
+    def finish(self):
+        with _storage():
+            _require(self.pending() and self._read() == self.record)
+            self._write(dict(self.record, status='checked'))
+
+    def acknowledge(self, expected):
+        # The operator has separately checked the possible effect. Never mark
+        # the turn successful, repeat a request or resume a workflow here.
+        if not self.pending() or not isinstance(expected,dict) or graph.encode(expected) != graph.encode(self.record):
+            raise StateError('prior_attempt')
+        with _storage():
+            _require(self._read() == self.record)
+            self._write(dict(self.record, status='acknowledged'))
+
+
+@contextmanager
+def locked():
+    """Hold the same user-wide lock through postflight, also across --home roots."""
+    with ExitStack() as stack:
+        with _storage():
+            STORE.mkdir(mode=0o700, parents=True, exist_ok=True)
+            info = STORE.lstat()
+            _require(stat.S_ISDIR(info.st_mode) and _private(info))
+            lock = STORE / 'guarded-turn.lock'
+            flags = os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW
+            try:
+                fd = os.open(lock, flags | os.O_CREAT | os.O_EXCL, 0o600)
+                new = True
+            except FileExistsError:
+                fd = os.open(lock, flags)
+                new = False
+            stream = stack.enter_context(os.fdopen(fd, 'r+b'))
+            info = os.fstat(stream.fileno())
+            _require(stat.S_ISREG(info.st_mode) and _private(info) and info.st_nlink == 1)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise StateError('busy') from None
+            _require(os.path.samestat(info, lock.lstat()))
+            ledger = Ledger(lock, new)
+        yield ledger

@@ -16,6 +16,7 @@
 - Open a completed evidence ZIP without importing it. Check its digest, inspect approved documents, and search current and superseded assessments.
 - Inspect task dependencies, simulate a hold and export revision-specific feedback in **Reading rehearsal**. Reopen the same projection in the evidence reader.
 - If you explicitly accept shared usage risk, choose a 75% or 45% reserve for one guarded session. Standard sessions continue to refuse spendable credits.
+- An uncertain guarded turn now blocks later guarded sessions on this Mac until you reconcile that exact attempt.
 - Define structured output schemas. Use deterministic transforms, source checks, separate assessments and revision-bound approvals.
 - Build forms by hand or let an agent arrange or design them. Compare alternatives, edit inputs and save private drafts in the decision inbox.
 - Limit model attempts per run. Pause, cancel, reconcile interrupted work and recover unaffected results. Earlier unmarked runs require an explicit check before continuing.

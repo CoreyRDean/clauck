@@ -132,6 +132,7 @@ notify("turn/started", threadId="t", turn={"id":"u"})
 notify("skills/changed")
 reply(turn={"id":"u", "status":"inProgress"})
 if mode == "hang": time.sleep(10)
+if mode == "trial_disconnect": sys.exit(0)
 if mode == "reroute": notify("model/rerouted")
 if mode in ("service", "limited"):
     notify("error", threadId="t", turnId="u", willRetry=True, error=dict(
@@ -205,7 +206,12 @@ class Offline(unittest.TestCase):
         self.roots = []
         self.children = []
         directory = tempfile.TemporaryDirectory
-        popen = adapter.subprocess.Popen
+        custody = directory()
+        self.addCleanup(custody.cleanup)
+        location = patch.object(adapter.trial_state, 'STORE', Path(custody.name)/'guard')
+        location.start()
+        self.addCleanup(location.stop)
+        popen = self.real_popen = adapter.subprocess.Popen
 
         def local_directory(**kwargs):
             temp = directory(dir=os.getcwd())
@@ -299,6 +305,8 @@ class Offline(unittest.TestCase):
         self.assertEqual(problem.exception.code, "balance_changed")
         self.assertEqual(trial.status()["reason"], "trial_stopped")
         self.assertEqual(trial.status()["reservePercent"], 75)
+        with adapter.trial_state.locked() as journal:
+            journal.acknowledge(journal.pending())
         self.mode = "no_id"
         first = adapter.GuardedTrial().status()
         self.assertEqual(first["reason"], "account")
@@ -321,9 +329,78 @@ class Offline(unittest.TestCase):
         self.assertEqual(problem.exception.code, "credit_risk")
         self.assertEqual(trial.status()["reason"], "trial_stopped")
         self.assertEqual(trial.status()["reservePercent"], 45)
+        with adapter.trial_state.locked() as journal:
+            journal.acknowledge(journal.pending())
         self.mode = "trial_spent"
         with self.assertRaisesRegex(adapter.AdapterError, "balance_changed"):
             adapter.GuardedTrial(reserve=45)(PROMPT, SCHEMA)
+
+    def test_guarded_disconnect_requires_exact_reconciliation_across_sessions(self):
+        storage = adapter.trial_state
+        self.mode = "trial_disconnect"
+        for reserve in (75, 45):
+            with self.assertRaises(adapter.AdapterError) as problem:
+                adapter.GuardedTrial(reserve=reserve)(PROMPT, SCHEMA)
+            self.assertTrue(problem.exception.attempted)
+            self.assertEqual(problem.exception.code, "disconnected")
+            count = len(self.children)
+            with storage.locked() as journal:
+                exact = journal.pending()
+                self.assertEqual(set(exact), {"id","at","status","version"})
+                with self.assertRaisesRegex(storage.StateError, "prior_attempt"):
+                    journal.acknowledge(dict(exact,at=0))
+                self.assertEqual(adapter.GuardedTrial().status()["reason"], "busy")
+            self.assertEqual(adapter.GuardedTrial().status()["reason"], "prior_attempt")
+            with self.assertRaisesRegex(adapter.AdapterError, "prior_attempt") as stale:
+                adapter.GuardedTrial(reserve=45)(PROMPT, SCHEMA)
+            self.assertFalse(stale.exception.attempted)
+            self.assertEqual(len(self.children), count)
+            with storage.locked() as journal:
+                journal.acknowledge(exact)
+                with self.assertRaises(storage.StateError):
+                    journal.acknowledge(exact)
+        self.mode = "trial_clean"
+        self.assertEqual(adapter.GuardedTrial()(PROMPT, SCHEMA)[0],ANSWER)
+        with storage.locked() as journal:
+            self.assertIsNone(journal.pending())
+            self.assertEqual(journal.record["status"], "checked")
+
+    def test_trial_preflight_failure_never_opens_an_attempt(self):
+        self.mode = 'trial_clean'
+        with patch.object(adapter, '_FRESH', 0):
+            self.assertEqual(adapter.GuardedTrial().status()['reason'], 'stale')
+        with adapter.trial_state.locked() as journal:
+            self.assertIsNone(journal.pending())
+            self.assertEqual(journal.record['status'], 'ready')
+        with self.assertRaisesRegex(ValueError, 'unrelated caller'):
+            with adapter.trial_state.locked():
+                raise ValueError('unrelated caller')
+
+    def test_guarded_process_death_retains_hold_and_lost_marker_stops(self):
+        # End the writer after the intent is durable and omit normal unwinding.
+        import subprocess
+        storage = adapter.trial_state
+        code = ("import sys,os; from pathlib import Path; sys.path.insert(0,sys.argv[1]); "
+                "import trial_state as t; t.STORE=Path(sys.argv[2]); "
+                "lock=t.locked(); journal=lock.__enter__(); journal.begin(); os._exit(23)")
+        child = self.real_popen([sys.executable, '-IB', '-c', code, str(Path(__file__).resolve().parent),
+                                str(storage.STORE)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL)
+        self.assertEqual(child.wait(timeout=8),23)
+        self.assertEqual(adapter.GuardedTrial().status()["reason"],"prior_attempt")
+        marker = storage.STORE/'guarded-turn.json'
+        prior = marker.read_bytes()
+        marker.unlink()
+        self.assertEqual(adapter.GuardedTrial().status()["reason"],"trial_storage")
+        marker.write_bytes(prior)
+        marker.chmod(0o600)
+        with storage.locked() as journal:
+            journal.acknowledge(journal.pending())
+        marker.write_bytes(prior)
+        self.assertEqual(adapter.GuardedTrial().status()["reason"],"trial_storage")
+        marker.unlink()
+        marker.symlink_to(storage.STORE/'guarded-turn.lock')
+        self.assertEqual(adapter.GuardedTrial().status()["reason"],"trial_storage")
+        self.assertFalse(self.children)
 
     def test_no_credit_path(self):
         for mode in ("paid", "balance", "unlimited"):
