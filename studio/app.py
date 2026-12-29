@@ -103,7 +103,7 @@ class Studio:
         return dict(graphs=items, route=codex_adapter.description(), savedPins=[digest if digest in pins else None
                                            for digest in map(graph.digest, items)],
                     runs=runs, warnings=warnings, openInbox=self.open_inbox,
-                    codex=('Guarded trial · 75% reserve · shared allowance risk' if
+                    codex=(f'Guarded trial · {self.invoke.reserve}% reserve · shared allowance risk' if
                            isinstance(self.invoke, codex_adapter.GuardedTrial) else 'Requires ChatGPT with no spendable credits'))
 
     def keep_proposal(self, record):
@@ -458,15 +458,17 @@ class Handler(BaseHTTPRequestHandler):
 def confirm_native_trial():
     # The native launcher supplies no assent. macOS asks the operator directly.
     script = """
-    set answer to display dialog "Use only your personal Pro account with automatic reload off. Studio requires at least 75% included allowance remaining. Other clients could still exhaust shared capacity and spend existing credits during a turn. Studio cannot lock credits. Type TRIAL to accept this risk for this window." default answer "" buttons {"Cancel", "Start guarded session"} default button "Cancel" cancel button "Cancel" with title "Clauck Studio"
+    set answer to display dialog "Use only your personal Pro account with automatic reload off. Other clients could still exhaust shared capacity and spend existing credits during a turn. Studio cannot lock credits. For this window only, type TRIAL to keep 75% in reserve. Type TRIAL45 to allow more use and keep 45%. Both choices accept this shared allowance risk." default answer "" buttons {"Cancel", "Start guarded session"} default button "Cancel" cancel button "Cancel" with title "Clauck Studio"
     return text returned of answer
     """
     try:
         answer = subprocess.run(['/usr/bin/osascript', '-e', script], stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120)
-        return answer.returncode == 0 and answer.stdout == b'TRIAL\n'
+        if answer.returncode == 0:
+            return {b'TRIAL\n': 75, b'TRIAL45\n': 45}.get(answer.stdout)
     except (OSError, subprocess.TimeoutExpired):
-        return False
+        pass
+    return None
 
 
 def watch_input(server):
@@ -489,25 +491,29 @@ def main():
     parser.add_argument('--watch-stdin', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--native-trial', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guarded-trial', action='store_true',
-                        help='Ask to use a shared Pro weekly allowance with a 75%% reserve')
+                        help='Ask to use a shared Pro weekly allowance with a 75%% or 45%% reserve')
     args = parser.parse_args()
     os.umask(0o077)
     route = None
     if args.native_trial:
         if not args.watch_stdin or not args.no_open or args.guarded_trial:
             parser.error('Use --guarded-trial from Terminal')
-        if not confirm_native_trial():
+        reserve = confirm_native_trial()
+        if reserve is None:
             return
-        route = codex_adapter.GuardedTrial()
+        route = codex_adapter.GuardedTrial(reserve=reserve)
     elif args.guarded_trial:
         if not sys.stdin.isatty():
             parser.error('Guarded trials require an interactive private terminal')
         print('Use only a personal Pro account with auto-reload off. '
               'Other clients can exhaust shared allowance during a turn. '
               'Existing credits could then be spent. The CLI has no atomic credit lock.')
-        if input('Type TRIAL to accept this session risk or press Return to stop. ') != 'TRIAL':
+        choice = input('Accept this risk for this session with TRIAL (75% reserve) or '
+                       'TRIAL45 (45% reserve). Press Return to stop. ')
+        reserve = {'TRIAL': 75, 'TRIAL45': 45}.get(choice)
+        if reserve is None:
             return
-        route = codex_adapter.GuardedTrial()
+        route = codex_adapter.GuardedTrial(reserve=reserve)
     initial = None
     if args.snapshot is not None:
         if not re.fullmatch('[a-f0-9]{64}',args.snapshot):

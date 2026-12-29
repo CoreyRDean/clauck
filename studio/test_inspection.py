@@ -201,9 +201,10 @@ class InspectionTests(unittest.TestCase):
     def test_native_prompt_requires_explicit_answer(self):
         from unittest.mock import patch
         from types import SimpleNamespace
-        for code, reply, ok in [(0,b'TRIAL\n',True),(1,b'TRIAL\n',False),(0,b'trial\n',False),(0,b'',False)]:
+        for code, reply, ok in [(0,b'TRIAL\n',75),(0,b'TRIAL45\n',45),(1,b'TRIAL45\n',None),
+                                (1,b'TRIAL\n',None),(0,b'trial\n',None),(0,b'',None),(0,b'TRIAL0\n',None)]:
             with patch.object(app.subprocess,'run',return_value=SimpleNamespace(returncode=code,stdout=reply)):
-                self.assertIs(app.confirm_native_trial(),ok)
+                self.assertEqual(app.confirm_native_trial(),ok)
 
     def test_close_surfaces_unreadable_or_unwritten_checkpoint(self):
         from unittest.mock import patch

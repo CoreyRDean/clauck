@@ -57,8 +57,11 @@ off. Do not use it if you need a hard prohibition on automatic credit use.
 The client cannot check that setting or lock the shared allowance.
 [OpenAI describes the order of use and automatic credits](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business).
 
-For the weekly-only layout, this route checks for at least 75% remaining,
-a stable account and an unchanged balance. The trial holds both values in memory for the session. An attempted turn can fail before a final check. It serializes calls. It checks
+Type `TRIAL` to keep at least 75% of the weekly allowance in reserve.
+The separate `TRIAL45` choice allows use down to 45% remaining. A lower
+reserve gives other clients less room. Both choices require the weekly-only
+layout, a stable account and an unchanged balance. The choice applies only
+to this session. A graph cannot select or change the reserve. The trial holds both values in memory for the session. An attempted turn can fail before a final check. It serializes calls. It checks
 before dispatch and after a response. An error or missing check stops the
 session. Closing Studio ends the opt-in. Another client can still consume
 shared capacity between checks. Never retry an uncertain attempt without

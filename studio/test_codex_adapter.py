@@ -186,6 +186,7 @@ if True:
     if mode == "duration": rate["primary"]["windowDurationMins"] = 15
     if mode == "reserve" or (mode == "changed" and i):
         rate["secondary"]["usedPercent"] = 56
+    if mode == "trial_boundary": rate["primary"]["usedPercent"] = 56
     if mode == "trial_spent": rate["credits"]["balance"]="1.4"
     mapped = dict(rate)
     if mode == "inconsistent": mapped["limitId"] = "other"
@@ -303,6 +304,26 @@ class Offline(unittest.TestCase):
         self.assertEqual(first["reason"], "account")
         self.assertTrue(first["guardedTrial"])
         self.assertEqual(first["reservePercent"], 75)
+
+    def test_explicit_reserve_checked_again_at_dispatch_and_after_reply(self):
+        for option in (44, True, 45.0, "45", 0, 76):
+            with self.assertRaises(adapter.AdapterError):
+                adapter.GuardedTrial(reserve=option)
+        self.mode = "weekly_paid"
+        self.assertFalse(adapter.GuardedTrial().status()["available"])
+        trial = adapter.GuardedTrial(reserve=45)
+        self.assertEqual(trial.status()["reservePercent"], 45)
+        self.assertEqual(trial(PROMPT, SCHEMA)[1]["reservePercent"], 45)
+        self.mode = "trial_boundary"
+        with self.assertRaises(adapter.AdapterError) as problem:
+            trial(PROMPT, SCHEMA)
+        self.assertTrue(problem.exception.attempted)
+        self.assertEqual(problem.exception.code, "credit_risk")
+        self.assertEqual(trial.status()["reason"], "trial_stopped")
+        self.assertEqual(trial.status()["reservePercent"], 45)
+        self.mode = "trial_spent"
+        with self.assertRaisesRegex(adapter.AdapterError, "balance_changed"):
+            adapter.GuardedTrial(reserve=45)(PROMPT, SCHEMA)
 
     def test_no_credit_path(self):
         for mode in ("paid", "balance", "unlimited"):

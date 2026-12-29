@@ -81,7 +81,7 @@ def _schema(node):
 _matches = structured.matches
 
 
-def _allowance(snapshot, plan, personal_trial=None):
+def _allowance(snapshot, plan, personal_trial=None, reserve=75):
     def check(ok):
         _require(ok, "allowance")
 
@@ -100,7 +100,8 @@ def _allowance(snapshot, plan, personal_trial=None):
         _require(weekly and plan == "pro" and credits["unlimited"] is False
                  and credits["hasCredits"] is True and type(balance) is str
                  and balance == personal_trial and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", balance)
-                 and snapshot["primary"]["usedPercent"] <= 25, "credit_risk")
+                 and type(reserve) is int and reserve in (45, 75)
+                 and snapshot["primary"]["usedPercent"] <= 100 - reserve, "credit_risk")
     else:
         _require(credits["hasCredits"] is False and credits["unlimited"] is False
                  and (balance is None or type(balance) is str and
@@ -131,10 +132,11 @@ def _probe(server):
         _require(isinstance(trial, GuardedTrial), "credit_risk")
         trial.bind(limits)
     balance = trial.balance if trial is not None else None
-    _allowance(limits["rateLimits"], plan, balance)
+    reserve = trial.reserve if trial is not None else 75
+    _allowance(limits["rateLimits"], plan, balance, reserve)
     by_id = limits.get("rateLimitsByLimitId")
     if by_id is not None:
-        _allowance(by_id["codex"], plan, balance)
+        _allowance(by_id["codex"], plan, balance, reserve)
     _require(time.monotonic() - start < _FRESH, "stale")
     account_id = limits.get("accountId")
     _require(type(account_id) is str and bool(account_id.strip()), "account")
@@ -270,7 +272,8 @@ class _Server:
         if method == "account/rateLimits/updated":
             _require(self.plan is not None, "account")
             trial = self.personal_trial
-            _allowance(frame["params"]["rateLimits"], self.plan, trial.balance if trial else None)
+            _allowance(frame["params"]["rateLimits"], self.plan, trial.balance if trial else None,
+                       trial.reserve if trial else 75)
         elif method == "error":
             # Do not wait for a provider retry or record free-form service details.
             info = frame.get("params", {}).get("error", {}).get("codexErrorInfo")
@@ -395,7 +398,7 @@ def _run(prompt=None, schema=None, cancel=None, personal_trial=None):
                 server.start(proc, cwd)
                 metadata = dict(_ROUTE, plan=server.plan, available=True)
                 if personal_trial is not None:
-                    metadata.update(reservePercent=75, guardedTrial=True)
+                    metadata.update(reservePercent=personal_trial.reserve, guardedTrial=True)
                 if prompt is None:
                     _require(time.monotonic() - server.checked < _FRESH, "stale")
                     return metadata
@@ -445,11 +448,17 @@ def _invoke(prompt, schema, cancel, personal_trial):
 
 class GuardedTrial:
     """Explicit per-session opt-in. Stop on uncertain account or credit state."""
-    def __init__(self):
+    def __init__(self, *, reserve=75):
+        _require(type(reserve) is int and reserve in (45, 75), "credit_risk")
+        self._reserve = reserve
         self.account = None
         self.balance = None
         self.stopped = False
         self.lock = threading.Lock()
+
+    @property
+    def reserve(self):
+        return self._reserve
 
     def bind(self, limits):
         account = limits.get("accountId")
@@ -461,7 +470,7 @@ class GuardedTrial:
         _require(account == self.account and balance == self.balance, "balance_changed")
 
     def status(self):
-        unavailable = dict(_ROUTE, reservePercent=75, guardedTrial=True, available=False)
+        unavailable = dict(_ROUTE, reservePercent=self.reserve, guardedTrial=True, available=False)
         with self.lock:
             if self.stopped:
                 return dict(unavailable, reason="trial_stopped")
