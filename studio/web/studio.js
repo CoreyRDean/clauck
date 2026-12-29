@@ -73,7 +73,7 @@ const unique = (base,used) => {
   return id;
 };
 function output(n,input){
-  if(['agent','review'].includes(n.kind)) return 'object';
+  if(['agent','review'].includes(n.kind)||(n.kind==='human'&&n.config.form)) return 'object';
   if(n.kind==='loop') return 'text';
   if(n.kind==='script'){
     const op=n.config.op;
@@ -191,13 +191,16 @@ function guard(fn){
 }
 function click(id,fn){ $(id).onclick=guard(fn); }
 function modal(title,body){
-  $('modal').classList.remove('reader');
+  $('modal').removeAttribute('aria-busy');
+  $('modal').classList.remove('reader','designer','decisions','stacked');
+  $('content').oninput=null;
   $('heading').textContent=title;
   $('content').innerHTML='<p class="bad" id="error" role="alert" hidden></p>'+body;
   if(!$('modal').open) $('modal').showModal();
   $('modal').scrollTop=0;
 }
 function closeModal(){
+  $('content').oninput=null;
   $('modal').close();
   $('content').replaceChildren();
 }
@@ -659,7 +662,7 @@ function inspectNode(n){
   const k=n.kind,c=n.config;
   const config=Object.keys(kinds[k][1]);
   if(k==='human') config.push('target','expiresAfter');
-  const names={expiresAfter:'Approval window in seconds · optional',op:'Operation',arg:'Argument',prompt:'Instructions',fields:'Output fields · one per line',
+  const names={expiresAfter:'Decision window in seconds · optional',op:'Operation',arg:'Argument',prompt:'Instructions',fields:'Output fields · one per line',
     criteria:'Criteria · one per line',limit:'Iterations · 0–25',until:'Stop at substring',target:k==='human'?'Revision target':'Agent to review'};
   const links=graph.edges.map((e,i)=>({e,i})).filter(({e})=>[e.from,e.to].includes(n.id));
   const targets=graph.nodes.filter(a=>a!==n&&a.kind==='agent').map(a=>a.id);
@@ -671,10 +674,12 @@ function inspectNode(n){
     ${config.length?'<hr><div class="caps">Configuration</div>':''}
     ${config.map(key=>key==='pin'?'<pre>'+esc(c.pin)+'</pre>'+button('openChild','Open pinned graph'):
       field('cfg-'+key,names[key],Array.isArray(c[key])?c[key].join('\n'):c[key],options[key])).join('')}
+    ${k==='human'?Forms.summary(n):''}
     <hr><div class="caps">Connections · ${links.length}</div>
     ${links.map(({e,i})=>button('link'+i,e.from===n.id?'→ '+e.to+' · '+e.port:'← '+e.from+' · '+e.port,'item')).join('')}
     ${locked?'':'<div class="row wrap">'+button('connect','Connect…','raised edit')+button('remove','Delete node','danger edit')+'</div>'}`;
   $('out').disabled=!free;
+  if(k==='human') Forms.mount(n);
   if(k==='review') $('cfg-target').disabled=true;
   live('label',v=>{n.label=v;$('nodeTitle').textContent=v;});
   bind('id',v=>{if(n.id!==v){rename(graph,n.id,v);selection=v;}},true);
@@ -727,9 +732,10 @@ function jsonModal(){
   if(locked) return;
   click('import',()=>pickFile(g=>{$('source').value=json(g);}));
   click('replace',async()=>{
-    const scope=epoch,g=await api('parse',{raw:$('source').value});
+    const scope=epoch,editor=$('source'),raw=editor.value;
+    const g=await api('parse',{raw});
     await api('validate',{graph:g});
-    if(scope!==epoch||!$('source')||!$('modal').open||!same(g,JSON.parse($('source').value))) return;
+    if(scope!==epoch||editor!==$('source')||!$('modal').open||raw!==editor.value) return;
     closeModal();
     tab='inspect';
     edit(()=>{graph=g;selection=null;});
@@ -740,6 +746,7 @@ async function bootstrap(){
   const data=await api('bootstrap');
   library=data.graphs;savedPins=data.savedPins||[];runs=data.runs;adapter=data.codex;
   if(data.warnings?.length) notify(data.warnings.join(' · '));
+  return data;
 }
 async function libraryModal(){
   await bootstrap();
@@ -876,6 +883,10 @@ function explain(code){
     busy:'Another Codex call is in progress. Wait for it to finish.',
     unavailable:'The tested local Codex CLI is unavailable. Check the installation path.',
     size:'The request or reply exceeded the route limit. Reduce the supplied text.',
+    service_error:'Codex reported an error. Check the run and allowance before deciding whether to retry.',
+    unexpected_event:'The adapter stopped on an unknown Codex event. Check the version and allowance.',
+    balance_changed:'The credit balance changed. Stop and check account usage.',
+    invalid_output:'The response did not match the requested fields. Check the output contract.',
     timeout:'The call timed out. Reconcile any possible use before deciding whether to retry.'
   })[code]||code;
 }
@@ -888,7 +899,7 @@ function planSummary(plan){
        '<p><strong>'+esc(c.node)+'</strong> · '+esc(c.kind)+' · '+c.turns+'</p>').join('')+
        '<p>Up to '+plan.revisions+' revisions per author and '+plan.retries+' retries per step. No automatic retries.</p></details>':'')+
     (plan.gates.length?'<details><summary>Human decisions</summary>'+plan.gates.map(g=>
-     '<p><strong>'+esc(g.node)+'</strong> · '+esc(g.prompt)+'</p>').join('')+'</details>':'')+'</div>';
+     '<p><strong>'+esc(g.node)+'</strong> · '+esc(g.mode)+' · '+esc(g.prompt)+'</p>').join('')+'</details>':'')+'</div>';
 }
 async function saveZip(proof,name){
   const bytes=Uint8Array.from(atob(proof.data),x=>x.charCodeAt(0));
@@ -914,44 +925,14 @@ function assessments(checks){
     '<blockquote>'+esc(c.evidence)+'</blockquote><div class="document">'+esc(c.feedback)+'</div>'+
     '<p class="mono">Revision '+esc(c.version)+'</p></details>').join('')+'</div>';
 }
-async function decisionReader(id,target,token,command,submit){
-  const decision=await api('decision',{id,node:target,token});
-  if(id!==run?.id||run.states[target]?.token!==token||runNode!==target) return;
-  const decisionText=command?command[0].toUpperCase()+command.slice(1):'Read';
-  const fileList=decision.bundles.map((b,i)=>'<div class="archive">'+
-      '<strong>'+esc(b.node)+' · '+b.bytes+' bytes</strong><p class="mono">SHA-256 '+esc(b.sha256)+'</p>'+
-      button('bundle'+i,'Download private review copy')+'</div>').join('');
-  modal(decisionText+' · '+target,
-    '<div class="scope">'+esc(decision.prompt)+'</div>'+fileList+
-    '<div class="row wrap viewTabs">'+button('showArtifact','Artifact','active')+
-    button('showChecks','Checks · '+decision.checks.length,'')+button('showSource','Exact data','')+'</div>'+
-    '<div class="reading" tabindex="0" id="reading"></div>'+
-    '<details><summary>Candidate · '+esc(decision.digest.slice(0,12))+'</summary>'+
-    showData({sha256:decision.digest,graph:decision.graphDigest,inputs:decision.versions})+'</details>'+
-    (command?field('note',command==='revise'?'Revision instructions':'Note (optional)','',2)+
-        '<div class="row wrap">'+button('confirmAction','Confirm '+command,command==='reject'?'danger raised':'primary')+
-        button('defer','Decide later')+'</div>':button('defer','Back to run')));
+async function decisionReader(id,target,token){
+  const ticket={id,node:target,token};
+  const decision=await api('decision',ticket);
+  if(id!==run?.id||run.states[target]?.token!==token||runNode!==target||$('modal').open) return;
+  modal('Read · '+target,'<div class="scope">'+esc(decision.prompt)+'</div>'+
+    Inbox.evidence(decision)+button('defer','Back to run'));
   $('modal').classList.add('reader');
-  function changeTab(selected){
-    for(const name of ['showArtifact','showChecks','showSource']){
-      $(name).classList.toggle('active',selected===name);
-      $(name).setAttribute('aria-pressed',String(name===selected));
-    }
-    $('reading').innerHTML=selected==='showArtifact'?documentView(decision.candidate):
-      selected==='showChecks'?assessments(decision.checks):showData(decision.candidate);
-    $('reading').scrollTop=0;
-  }
-  for(const name of ['showArtifact','showChecks','showSource']) click(name,()=>changeTab(name));
-  changeTab('showArtifact');
-  decision.bundles.forEach((b,i)=>click('bundle'+i,async()=>{
-    if(!confirm('Save an unapproved local copy for private review? It may contain confidential material.')) return;
-    const control=$('bundle'+i);
-    const data=await api('bundle',{id,node:target,token,bundle:b.node,confirmPrivate:true});
-    if(data.sha256!==b.sha256) throw Error('Review copy changed.');
-    await saveZip(data,'review-'+b.sha256.slice(0,12));
-    if(control.isConnected) control.textContent='Verified · download again';
-  }));
-  if(command) click('confirmAction',()=>submit($('note').value));
+  Inbox.bindEvidence(decision,ticket);
   click('defer',closeModal);
 }
 async function startDialog(){
@@ -990,6 +971,7 @@ async function startDialog(){
     if(scope!==epoch||!$('modal').open||$('begin')!==startButton){notify('Started run '+id);return;}
     closeModal();
     await openRun(id);
+    if(run?.id===id) Inbox.follow(id);
   }
   click('begin',()=>begin(false));
   click('step',()=>begin(true));
@@ -1087,6 +1069,7 @@ function decisions(state){
   if(!state||!current()||qualified(current().id)!==runNode) return [];
   if(state.status==='waiting'&&state.token){
     if(state.expiresAt && Date.now()>=1000*state.expiresAt) return ['refresh','reject'];
+    if(current()?.config.form) return ['respond','reject'];
     return current()?.config.target?['approve','revise','reject']:['approve','reject'];
   }
   if(state.denied) return ['revise'];
@@ -1094,14 +1077,14 @@ function decisions(state){
   return [];
 }
 function commandButton(cmd){
-  return button('cmd-'+cmd,cmd==='refresh'?'Renew decision window':cmd[0].toUpperCase()+cmd.slice(1),
-    ['cancel','reject'].includes(cmd)?'danger':['approve','resume'].includes(cmd)?'primary':'raised');
+  return button('cmd-'+cmd,cmd==='refresh'?'Renew decision window':cmd==='respond'?'Answer questions':cmd[0].toUpperCase()+cmd.slice(1),
+    ['cancel','reject'].includes(cmd)?'danger':['approve','resume','respond'].includes(cmd)?'primary':'raised');
 }
 function actionDialog(command,atNode){
   const id=run.id,target=atNode?runNode:'',state=run.states[target],token=state?.token||'';
   const confirmAction=['cancel','approve','revise','reject','retry'].includes(command);
-  if(state?.status==='waiting' && ['approve','revise','reject'].includes(command))
-    return decisionReader(id,target,token,command,submit);
+  if(state?.status==='waiting' && ['approve','revise','reject','respond','refresh'].includes(command))
+    return Inbox.open({id,node:target,token},command);
   if(confirmAction){
     modal(command[0].toUpperCase()+command.slice(1)+' '+(target||'run')+'?',
       (command==='retry'?'<p>Retrying can repeat previous effects. Check the evidence first.</p>':'')+
@@ -1128,6 +1111,7 @@ function actionDialog(command,atNode){
       if(result.id!==id) await openRun(result.id);
       else{
         await refreshRun();
+        if(['retry','resume','continue','revise'].includes(command)) Inbox.follow(id);
         if(!['ready','running'].includes(run?.status)) polling=setTimeout(guard(refreshRun),800);
       }
     }catch(error){
@@ -1273,6 +1257,7 @@ function key(e){
   const cmd=e.metaKey||e.ctrlKey,k=e.key.toLowerCase();
   const input=e.target.matches('input,textarea,select');
   if(cmd&&k==='s'){e.preventDefault();if(input) e.target.blur();return save();}
+  if(cmd&&k==='i'){e.preventDefault();return Inbox.show();}
   if(input) return;
   if(cmd&&k==='z'){e.preventDefault();return e.shiftKey?travel(future,past):travel(past,future);}
   if(cmd) return;
@@ -1314,7 +1299,7 @@ function key(e){
   focusSelection();
 }
 function shortcuts(){
-  modal('Keyboard shortcuts','<pre>⌘ S          Save graph\n⌘ Z          Undo\n⇧ ⌘ Z        Redo\nN            Add node\nO            Canvas or outline\nF            Fit graph\n+ / −        Zoom\nArrows       Move node or browse outline\n⇧ Arrows     Move 10 pixels\nDelete       Remove selection\nEsc          Cancel or deselect</pre><p>Drag the background or scroll to pan. Pinch to zoom. Drag an output onto a node, or use Connect in the inspector. Drag the input end of a selected wire to move it.</p>');
+  modal('Keyboard shortcuts','<pre>⌘ I          Decision inbox\n⌘ S          Save graph\n⌘ Z          Undo\n⇧ ⌘ Z        Redo\nN            Add node\nO            Canvas or outline\nF            Fit graph\n+ / −        Zoom\nArrows       Move node or browse outline\n⇧ Arrows     Move 10 pixels\nDelete       Remove selection\nEsc          Cancel or deselect</pre><p>Drag the background or scroll to pan. Pinch to zoom. Drag an output onto a node, or use Connect in the inspector. Drag the input end of a selected wire to move it.</p>');
 }
 function init(){
   document.querySelectorAll('[data-icon]').forEach(el=>{
@@ -1322,7 +1307,8 @@ function init(){
     if(el.title) el.setAttribute('aria-label',el.title);
   });
   const handlers={
-    save,validate,library:libraryModal,start:startDialog,json:jsonModal,keys:shortcuts,fit,close:closeModal,
+    save,validate,library:libraryModal,start:startDialog,json:jsonModal,keys:shortcuts,fit,
+    close:Inbox.dismiss,inbox:Inbox.show,
     undo:()=>travel(past,future),redo:()=>travel(future,past),add:palette,
     inspectTab:()=>{tab='inspect';renderPanel();},runsTab:showRuns,
     title:()=>{select(null);tab='inspect';render();$('name')?.focus();},
@@ -1362,14 +1348,17 @@ function init(){
   window.addEventListener('resize',fit);
   window.addEventListener('beforeunload',e=>{
     const root=snapshot||{graph,saved,parents};
-    if([root,...root.parents].some(c=>!c.locked&&JSON.stringify(c.graph)!==c.saved)){
+    if(Inbox.dirty()||[root,...root.parents].some(c=>!c.locked&&JSON.stringify(c.graph)!==c.saved)){
       e.preventDefault();e.returnValue='';
     }
   });
   render();
+  Inbox.init();
   const rev=revision,scope=epoch;
-  bootstrap().then(()=>{
-    if(scope===epoch&&rev===revision) loadGraph(library[0]||empty(),false,!!library.length);
+  bootstrap().then(data=>{
+    if(scope!==epoch||rev!==revision) return;
+    loadGraph(library[0]||empty(),false,!!library.length);
+    if(data.openInbox&&!$('modal').open) return Inbox.show();
   }).catch(error=>notify(error.message));
 }
 init();

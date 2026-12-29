@@ -63,6 +63,7 @@ def shape(obj, keys, where):
 
 def effects(g):
     if any(n['kind'] in ('agent', 'review') or
+           (n['kind'] == 'human' and n['config'].get('form', {}).get('mode') in ('guided', 'adaptive')) or
            (n['kind'] in ('cycle', 'repeat') and n['config'].get('limit', 1) > 0 and
             effects(g['packages'][n['config']['pin']]))
            for n in g['nodes']):
@@ -102,6 +103,8 @@ def validate(g):
                     i + ': check label or coordinates')
             require(n['out'] in TYPES and string(kind) and kind in CONFIG, i + ': unknown kind or type')
             fields = CONFIG[kind]
+            if kind == 'human' and type(c) is dict and 'form' in c:
+                fields += ' form'
             if kind == 'human' and type(c) is dict and 'target' in c:
                 fields += ' target'
             if kind == 'human' and type(c) is dict and 'expiresAfter' in c:
@@ -122,8 +125,11 @@ def validate(g):
                 # every expanded instance against the same budgets.
                 before = fuel[0], iterations[0]
                 if pin not in children:
+                    # Validate every definition separately, including a skipped
+                    # package at the outer limit. Charge only executed copies.
+                    fuel[0] = iterations[0] = 256
                     children[pin] = visit(packages[pin], ancestry + (name,))
-                    costs[pin] = before[0] - fuel[0], before[1] - iterations[0]
+                    costs[pin] = 256 - fuel[0], 256 - iterations[0]
                 fuel[0] = before[0] - count * costs[pin][0]
                 iterations[0] = before[1] - count * costs[pin][1]
                 if kind == 'repeat':
@@ -184,7 +190,12 @@ def _contract(n, incoming, ancestors, nodes, children):
         check(slug(c['target']) and c['target'] in ancestors and nodes[c['target']]['kind'] == 'agent',
               'target must be an upstream agent')
     if k == 'human':
-        check(types == [out])
+        if 'form' in c:
+            import gates
+            check(out == 'object', 'an answer gate returns an object')
+            gates.validate(c['form'], incoming)
+        else:
+            check(types == [out])
     elif k in ('cycle', 'repeat'):
         source, sink = children[c['pin']]
         check(types == [source] and out == sink)
@@ -292,7 +303,7 @@ def compute(node, values):
             if port not in lengths:
                 lengths[port] = len(substitute(match).encode())
             size += lengths[port] - len(match[0])
-            require(size <= LIMIT, 'Template output too large')
+        require(size <= LIMIT, 'Template output too large')
         value = re.sub(r'\{([\w-]+)\}', substitute, arg)
     elif op == 'field':
         require(arg in value, 'Missing field ' + arg)

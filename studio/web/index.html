@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Clauck Studio</title>
 <link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="decisions.css">
+<script defer src="forms.js"></script>
+<script defer src="inbox.js"></script>
 <script defer src="studio.js"></script>
 </head>
 <body>
@@ -13,6 +16,7 @@
   <button id="library" data-icon="folder">Graphs</button>
   <button id="title"></button>
   <span class="grow"></span>
+  <button id="inbox" aria-label="Decision inbox" title="Decision inbox (⌘ I)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 13 6 4h12l3 9v7H3zM3 13h5l2 3h4l2-3h5"/></svg>Inbox <span id="inboxCount" aria-live="polite">0</span></button>
   <span id="status" role="status"></span>
   <button id="save" class="raised" data-icon="save">Save</button>
   <button id="start" class="primary" data-icon="play">Run</button>
@@ -53,7 +57,7 @@
     <div id="panel"></div>
   </aside>
 </main>
-<dialog id="modal"><div class="row"><h2 id="heading"></h2><span class="grow"></span><button id="close" data-icon="close" title="Close"></button></div><div id="content"></div></dialog>
+<dialog id="modal" aria-labelledby="heading"><div class="row"><h2 id="heading"></h2><span class="grow"></span><button id="close" data-icon="close" title="Close"></button></div><div id="content"></div></dialog>
 <input type="file" id="file" accept=".json,application/json" hidden>
 <div id="toast" role="alert" hidden></div>
 </body>

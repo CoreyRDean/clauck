@@ -15,6 +15,7 @@ import tempfile
 import webbrowser
 
 import builder
+import decisions
 import delivery
 import codex_adapter
 import engine
@@ -29,7 +30,7 @@ MIME = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
 
 
 class Studio:
-    def __init__(self, home, invoke=None, initial=None):
+    def __init__(self, home, invoke=None, initial=None, open_inbox=False):
         home = Path(home)
         self.library = home / 'cycles'
         self.runs = home / 'runs'
@@ -39,11 +40,13 @@ class Studio:
                 raise ValueError('Select a private directory owned by you with permissions 0700')
         self.delivery = delivery.Delivery(home / "exports")
         self.initial = initial
+        self.open_inbox = open_inbox
         self.invoke = invoke or codex_adapter.invoke
         # Local graph branches can run concurrently. This one Codex account
         # needs a fresh allowance check after the previous turn settles.
         self.route_lock = threading.Lock()
         self.engine = engine.Engine(self.runs, self.infer)
+        self.inbox = decisions.Inbox(home,self.engine)
         self.pool = ThreadPoolExecutor(4)
         self.errors = {}
         self.mutex = threading.RLock()
@@ -91,7 +94,7 @@ class Studio:
         pins = {graph.digest(g) for g in graphs}
         return dict(graphs=items, savedPins=[digest if digest in pins else None
                                            for digest in map(graph.digest, items)],
-                    runs=runs, warnings=warnings,
+                    runs=runs, warnings=warnings, openInbox=self.open_inbox,
                     codex=('Guarded trial · 75% reserve · shared allowance risk' if
                            isinstance(self.invoke, codex_adapter.GuardedTrial) else 'ChatGPT · no spendable credits'))
 
@@ -130,7 +133,14 @@ class Studio:
 
     def request(self, op, data):
         graph.require(type(data) is dict, 'Expected a JSON object')
-        if op in ('start', 'action', 'save', 'report'):
+        if op == 'build':
+            # Track admission and shutdown without holding the run lock during
+            # an interactive model call. Keep pause and cancel available.
+            with self.mutex:
+                graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
+                work = self.pool.submit(self._request, op, data)
+            return work.result()
+        if op in ('start', 'action', 'save', 'report', 'defer'):
             # Keep checkpoint mutation and work admission on one side of stop().
             with self.mutex:
                 graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
@@ -147,7 +157,10 @@ class Studio:
         if op == 'build':
             if data.get("mode") != "codex":
                 return builder.local(data["graph"], data["intent"])
-            return builder.propose(data['graph'], data['intent'], self.infer)
+            def propose(prompt, schema):
+                graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
+                return self.infer(prompt, schema, cancel=lambda: self.stopping)
+            return builder.propose(data['graph'], data['intent'], propose)
         if op in ('save', 'pin', 'validate', 'start'):
             g = graph.validate(data['graph'])
             key = graph.digest(g)
@@ -181,10 +194,22 @@ class Studio:
             if created:
                 self.schedule(key, data.get('step', False))
             return dict(id=key, created=created)
+        if op == 'inbox':
+            warnings = []
+            return self.inbox.list(self.snapshots(self.runs,warnings),warnings)
+        if op == 'form':
+            import gates
+            form = gates.validate(data['form'],data['ports'])
+            return dict(form=form, digest=graph.digest(form))
         key = data['id']
-        if op in ('decision', 'bundle'):
-            if op == 'bundle':
-                graph.require(data.get('confirmPrivate') is True, 'Confirm private download')
+        if op == 'preview-answers':
+            return self.inbox.preview(data)
+        if op == 'defer':
+            return self.inbox.defer(data)
+        if op == 'decision':
+            return self.inbox.read(key, data['node'], data['token'])
+        if op == 'bundle':
+            graph.require(data.get('confirmPrivate') is True, 'Confirm private download')
             return inspection.decision(self.engine.read(key), data['node'], data['token'],
                                        data['bundle'] if op == 'bundle' else None)
         if op in ('deliver', 'reconcile'):
@@ -229,9 +254,18 @@ class Studio:
                 return dict(id=key)
             if command == 'step':
                 command = 'resume'
-            result = self.engine.action(key, command, **{
+            answers = data.get('answers')
+            if command == 'respond' and 'raw' in data:
+                parsed = self.inbox.preview(data)
+                graph.require('answers' not in data and parsed['digest'] == data['answerDigest'],
+                              'Review the exact response again.')
+                answers = parsed['answers']
+            result = self.engine.action(key, command, answers=answers,
+                                        candidate=data.get('candidate'),
+                                        draft_guard=lambda digest,seq:self.inbox.check_draft(
+                                            key,data['node'],data.get('draftVersion',''),digest,seq), **{
                 field: data.get(field, '') for field in ('node', 'token', 'note')})
-            if command in ('resume', 'approve', 'revise', 'retry') and result['status'] != 'paused':
+            if command in ('resume', 'approve', 'respond', 'revise', 'retry') and result['status'] != 'paused':
                 self.schedule(key, data['command'] == 'step')
             return dict(id=key)
         raise ValueError('Unknown operation')
@@ -337,11 +371,12 @@ def watch_input(server):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--home', type=Path, default=HOME)
     source = parser.add_mutually_exclusive_group()
     source.add_argument('--open', type=Path, help='Open a graph as a draft without running it')
     source.add_argument('--snapshot', help='Open a saved graph by full digest')
+    parser.add_argument('--inbox', action='store_true', help='Show pending local decisions on launch')
     parser.add_argument('--port', type=int, default=0)
     parser.add_argument('--no-open', action='store_true')
     parser.add_argument('--watch-stdin', action='store_true', help=argparse.SUPPRESS)
@@ -380,7 +415,7 @@ def main():
                 parser.error('Saved snapshot changed')
         except (ValueError, RecursionError, TypeError):
             parser.error('Invalid graph file')
-    studio = Studio(args.home, route, initial)
+    studio = Studio(args.home, route, initial, args.inbox)
     with Server(('127.0.0.1', args.port), Handler) as server:
         server.studio = studio
         server.session = secrets.token_urlsafe(32)

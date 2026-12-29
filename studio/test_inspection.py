@@ -69,6 +69,31 @@ class InspectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspection.decision(waiting, 'gate', target['token'])
 
+    def test_private_download_rechecks_later_assessments(self):
+        # The dependency order is independent of the node list order.
+        self.g['nodes'][2],self.g['nodes'][3] = self.g['nodes'][3],self.g['nodes'][2]
+        e = self.studio.engine
+        rid = e.create(self.g, {'inbox': {}}, ['inference'])
+        waiting = e.advance(rid)
+        token = waiting['states']['gate']['token']
+        self.assertTrue(inspection.decision(waiting,'gate',token,'zip')['data'])
+        waiting['states']['audit']['reviews'][0]['version'] = '0'*64
+        for download in (None,'zip'):
+            with self.assertRaisesRegex(ValueError,'stale assessment'):
+                inspection.decision(waiting,'gate',token,download)
+
+    def test_final_revision_offers_no_further_revision(self):
+        import engine
+        e = self.studio.engine
+        rid = e.create(self.g, {'inbox':{}}, ['inference'])
+        for i in range(engine.MAX_REVISIONS+1):
+            waiting = e.advance(rid)
+            token = waiting['states']['gate']['token']
+            can_revise = inspection.decision(waiting,'gate',token)['canRevise']
+            self.assertEqual(can_revise,i<engine.MAX_REVISIONS)
+            if can_revise:
+                e.action(rid,'revise','gate',token,'Check again')
+
     def test_recheck_source_bytes_against_independent_pin(self):
         import copy
         import json
@@ -141,6 +166,26 @@ class InspectionTests(unittest.TestCase):
         g['nodes'][1]['config']['expiresAfter'] = True
         with self.assertRaises(ValueError):
             graph.validate(g)
+
+    def test_builder_cannot_start_after_close(self):
+        self.studio.stop()
+        with self.assertRaisesRegex(ValueError,'closing'):
+            self.studio.request('build',dict(graph=self.g,intent='Rename this graph',mode='codex'))
+        self.assertFalse(self.calls)
+
+    def test_indirect_inference_consumers(self):
+        n=examples.node
+        g=examples.cycle('Forward', [
+            n('first','Input','input',0),n('gate','Allow','human',1,prompt='Use in the next steps'),
+            n('trim','Trim','script',2,op='trim',arg=''),
+            n('next','Next','agent',3,out='object',prompt='Read',fields=['reply'])
+        ], [('first','gate'),('gate','trim'),('trim','next')])
+        e=self.studio.engine
+        rid=e.create(g,{'first':'Example'},['inference'])
+        waiting=e.advance(rid)
+        result=inspection.decision(waiting,'gate',waiting['states']['gate']['token'])
+        self.assertEqual([n['node'] for n in result['downstream']],['trim'])
+        self.assertEqual([n['node'] for n in result['possibleCalls']],['next'])
 
     def test_native_prompt_requires_explicit_answer(self):
         from unittest.mock import patch

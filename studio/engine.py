@@ -22,6 +22,22 @@ DONE = {"completed", "skipped"}
 MODEL = {"agent", "review"}
 
 
+def answer_gate(node):
+    return node["kind"] == "human" and "form" in node["config"]
+
+
+def uses_model(node):
+    return node["kind"] in MODEL or (
+        answer_gate(node) and node["config"]["form"]["mode"] != "manual")
+
+
+def candidate_value(node, values, design=None):
+    if answer_gate(node):
+        import gates
+        return gates.prepare(node["config"]["form"], values, design)
+    return _one(values)
+
+
 def _json(value):
     return json.dumps(value, allow_nan=False, ensure_ascii=False, separators=(",", ":"))
 
@@ -176,11 +192,11 @@ def _approved(run, plan, key):
     result = []
     for event in run["events"]:
         name = event["node"]
-        if event["event"] != "approve" or name not in upstream:
+        if event["event"] not in ("approve", "respond") or name not in upstream:
             continue
         state = run["states"][name]
         if state.get("version") == event["version"] and state["status"] == "completed":
-            result.append(dict(node=name, event=event["seq"], decision="approved",
+            result.append(dict(node=name, event=event["seq"], decision="answered" if event["event"] == "respond" else "approved",
                                candidate=spec.digest(state["output"]), version=event["version"],
                                scope=plan.nodes[name]["config"]["prompt"]))
     return result
@@ -208,6 +224,9 @@ def _request(node, state, values, sources=None, decisions=None):
 
 def model_request(snapshot, plan, key, values, attempt):
     node = plan.nodes[key]
+    if answer_gate(node):
+        import gates
+        return gates.request(node, values)
     target = plan.targets[key] if node["kind"] == "review" else key
     decisions = _approved(snapshot, plan, target)
     sources = None
@@ -259,7 +278,7 @@ def _recover(run, plan):
     for key, state in run["states"].items():
         if state["status"] != "running":
             continue
-        if plan.nodes[key]["kind"] in MODEL:
+        if uses_model(plan.nodes[key]):
             state.update(status="uncertain", token=secrets.token_hex(16),
                          error="Interrupted inference may have incurred cost")
         else:
@@ -323,7 +342,7 @@ class Engine:
         spec.validate(graph)
         plan = _Plan(graph)
         required = set(spec.effects(graph))
-        if any(n["kind"] in MODEL for n in plan.nodes.values()):
+        if any(uses_model(n) for n in plan.nodes.values()):
             required.add("inference")
         _require(isinstance(grants, (list, tuple, set)) and all(type(g) is str for g in grants)
                  and required == set(grants) and len(grants) == len(required), "missing or unsupported grants")
@@ -374,7 +393,9 @@ class Engine:
         with self._edit(self._path(run_id), recover=True) as run:
             return run
 
-    def action(self, run_id, command, node="", token="", note=""):
+    def action(self, run_id, command, node="", token="", note="", *, answers=None, candidate=None, draft_guard=None):
+        _require(command == "respond" or answers is None and candidate is None,
+                 "answers require a response action")
         _require(all(type(v) is str for v in (command, node, token)), "invalid action arguments")
         _require(type(note) is str and len(note) <= 4000, "invalid note")
         _require(command not in ("pause", "resume", "cancel") or not (node or token),
@@ -384,6 +405,7 @@ class Engine:
             _require(status not in FINAL, "run has ended")
             states = run["states"]
             decision_time = None
+            binding = {}
             if command == "pause":
                 run["status"] = "paused"
             elif command == "resume":
@@ -403,15 +425,34 @@ class Engine:
                     if waiting:
                         _require(plan.nodes[node]["kind"] == "human", "not a human decision")
                         values, versions = plan.inputs(states, node)
+                        definition = plan.nodes[node]
+                        form = answer_gate(definition)
+                        design = state["candidate"]["design"] if form else None
+                        proposed = candidate_value(definition, values, design)
                         _require(versions == state["versions"] and
-                                 spec.digest(_one(values)) == spec.digest(state["candidate"]),
+                                 spec.digest(proposed) == spec.digest(state["candidate"]),
                                  "candidate or dependencies changed")
+                        if draft_guard is not None:
+                            occurrence = next(e["seq"] for e in reversed(run["events"])
+                                              if e["event"] == "waiting" and e["node"] == node)
+                            draft_guard(spec.digest(proposed), occurrence)
                     if command == "refresh" and waiting:
                         lifetime = plan.nodes[node]["config"].get("expiresAfter")
                         _require(lifetime and state["expiresAt"] <= time.time(), "gate is still current")
                         state["token"] = secrets.token_hex(16)
                         state["expiresAt"] = time.time() + lifetime
-                    elif command == "approve" and waiting:
+                    elif command == "respond" and waiting and form:
+                        import gates
+                        _require(type(candidate) is str and candidate == spec.digest(proposed),
+                                 "stale decision view")
+                        values = gates.answers(proposed, answers)
+                        decision_time = time.time()
+                        _require(state.get("expiresAt", math.inf) > decision_time, "gate expired")
+                        state["formEvidence"] = state.pop("candidate")
+                        binding = dict(candidate=candidate, answers=spec.digest(values))
+                        _complete(run, node, values)
+                        state.pop("token")
+                    elif command == "approve" and waiting and not form:
                         decision_time = time.time()
                         _require(state.get("expiresAt", math.inf) > decision_time, "gate expired")
                         _complete(run, node, state.pop("candidate"))
@@ -432,7 +473,7 @@ class Engine:
                         state.pop("token", None)
             _event(run, command, node, at=decision_time, note=note, status=run["status"],
                    version=states.get(node, {}).get("version"), graph=run["digest"],
-                   actor="local operator", expiresAt=states.get(node, {}).get("expiresAt"))
+                   actor="local operator", expiresAt=states.get(node, {}).get("expiresAt"), **binding)
             return run
 
     def attach(self, run_id, node, version, text):
@@ -580,7 +621,7 @@ class Engine:
         try:
             if hasattr(spec, "check_aggregate"):
                 spec.check_aggregate(values)
-            if kind in MODEL:
+            if uses_model(node):
                 _require("inference" in snapshot["grants"], "missing inference grant")
                 prompt, schema = model_request(snapshot, _Plan(snapshot["graph"]), key, values, attempt)
                 if cancelled():
@@ -589,7 +630,11 @@ class Engine:
                 output, metadata = self.invoke(prompt, json.loads(_json(schema)), cancel=cancelled)
                 _require(type(metadata) is dict, "invalid provenance")
                 provenance = _provenance(metadata)
-                _validate(output, schema)
+                model_output = output
+                if answer_gate(node):
+                    output = candidate_value(node, values, model_output)
+                else:
+                    _validate(output, schema)
                 if kind == "review":
                     quote = output["evidence"]
                     _require(quote.strip() and any(quote in v for v in _one(values).values()),
@@ -597,7 +642,9 @@ class Engine:
                     _require(output["feedback"].strip(), "missing review feedback")
             elif kind == "input" and "/" not in key:
                 output = snapshot["inputs"][key]
-            elif kind in {"input", "cycle", "repeat", "human"}:
+            elif kind == "human":
+                output = candidate_value(node, values)
+            elif kind in {"input", "cycle", "repeat"}:
                 output = _one(values)
             elif kind in {"script", "check", "loop"}:
                 output = spec.compute(node, values)
@@ -607,11 +654,11 @@ class Engine:
             _require(len(_json(output).encode()) <= 2_000_000, "Output exceeds 2 MB")
         except Exception as exc:
             error = "Operation failed"
-            if kind in MODEL:
+            if uses_model(node):
                 code = getattr(exc, "code", "")
                 error = code if code in {
                     "account", "allowance", "credit_risk", "stale", "busy", "cancelled", "timeout",
-                    "isolation", "size", "unexpected_event", "protocol", "rpc", "invalid_output",
+                    "isolation", "size", "unexpected_event", "service_error", "trial_stopped", "protocol", "rpc", "invalid_output",
                     "balance_changed", "unavailable", "version", "prompt", "disconnected", "tool"
                 } else "Inference or output validation failed"
             elif type(exc) is ValueError:
@@ -631,7 +678,7 @@ class Engine:
             state = run["states"][key]
             if provenance is not None:
                 _event(run, "inference", key, provenance=provenance, attempt=attempt["attempts"],
-                       request=spec.digest([prompt, schema]), response=spec.digest(output),
+                       request=spec.digest([prompt, schema]), response=spec.digest(model_output),
                        role=kind, configuration=spec.digest(node["config"]))
             if state["status"] != "running":
                 _event(run, "discarded", key)

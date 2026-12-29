@@ -77,7 +77,7 @@ def _trace(run, plan):
               type(e['time']) in (int, float), 'Sequence or timestamp')
         if index == 1:
             continue
-        if name in ('approve', 'revise', 'retry', 'refresh', 'pause', 'resume'):
+        if name in ('approve', 'respond', 'revise', 'retry', 'refresh', 'pause', 'resume'):
             check(e['graph'] == run['digest'] and e['actor'] == 'local operator'
                   and type(e['note']) is str, 'Decision scope or actor')
         if name in ('settled', 'recovered', 'pause', 'resume'):
@@ -120,7 +120,7 @@ def _trace(run, plan):
                   'Attempt number, ports or criterion')
             shadow[key] = dict(status='running', versions=e['versions'])
             request = None
-            if strict and kind in engine.MODEL:
+            if strict and engine.uses_model(node):
                 data = dict(snapshot, reviews=assessed[key])
                 prompt, schema = engine.model_request(dict(states=shadow, events=events[:index]),
                                                        plan, key, active[0], data)
@@ -134,13 +134,13 @@ def _trace(run, plan):
             check(key in running and key not in inferred, 'Unexpected failed attempt')
             running.pop(key)
             if name == 'interrupted':
-                check(e['status'] == ('uncertain' if kind in engine.MODEL else 'ready'),
+                check(e['status'] == ('uncertain' if engine.uses_model(node) else 'ready'),
                       'Incorrect recovery')
                 shadow[key] = dict(status=e['status'])
             else:
                 check(e['attempt'] == attempts[key], 'Wrong failed attempt')
                 outcome = e['status'] if strict else e.get('status', 'failed')
-                check(outcome == 'failed' or (outcome == 'uncertain' and kind in engine.MODEL),
+                check(outcome == 'failed' or (outcome == 'uncertain' and engine.uses_model(node)),
                       'Wrong failure status')
                 shadow[key] = dict(status=outcome)
         elif name == 'retry':
@@ -159,7 +159,7 @@ def _trace(run, plan):
                   'Missing or stale external evidence')
             reports[key] = e['digest']
         elif name == 'inference':
-            check(kind in engine.MODEL and key in running and key not in inferred
+            check(engine.uses_model(node) and key in running and key not in inferred
                   and e['attempt'] == attempts[key], 'Unbound inference')
             inferred[key] = e
         elif name == 'assessed':
@@ -184,8 +184,14 @@ def _trace(run, plan):
                   e['version'] == snapshot['target_version'], 'Unsupported denial')
             shadow[key] = dict(status='failed', denied=True)
         elif name == 'waiting':
-            start, _ = running.pop(key)
-            candidate = engine._one(plan.inputs(shadow, key)[0])
+            start, request = running.pop(key)
+            view = snapshot.get('formEvidence', snapshot.get('candidate'))
+            design = view['design'] if engine.answer_gate(node) else None
+            candidate = engine.candidate_value(node, plan.inputs(shadow, key)[0], design)
+            if engine.answer_gate(node):
+                check(graph.digest(view) == graph.digest(candidate), 'Wrong decision form')
+            if engine.uses_model(node):
+                receipt(inferred.pop(key), design, node, request, used, strict)
             check(kind == 'human' and start['versions'] == e['versions'] and
                   (not strict or e['candidate'] == graph.digest(candidate)), 'Wrong waiting candidate')
             waiting[key] = e.get('expiresAt')
@@ -212,7 +218,13 @@ def _trace(run, plan):
             done[key] = e['version']
             if kind != 'human':
                 shadow[key] = snapshot
-        elif name == 'approve':
+        elif name in ('approve', 'respond'):
+            check((name == 'respond') == engine.answer_gate(node), 'Wrong decision type')
+            if name == 'respond':
+                import gates
+                held = snapshot['formEvidence']
+                check(e['candidate'] == graph.digest(held) and e['answers'] == graph.digest(
+                      gates.answers(held, snapshot['output'])), 'Unbound response')
             expires = waiting.pop(key)
             check(kind == 'human' and done[key] == e['version'] and
                   (not strict or expires == e['expiresAt'] == snapshot.get('expiresAt')) and

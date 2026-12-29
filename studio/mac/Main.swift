@@ -11,6 +11,8 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var control: Pipe?
     private var origin: URL?
     private var graphURL: URL?
+    private var workspaceURL: URL?
+    private var showInbox = false
     private var savedDigest: String?
     private var closing = false
     private var nextSession: (() -> Void)?
@@ -46,6 +48,16 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         if let i = CommandLine.arguments.firstIndex(of: "--open"), i+1 < CommandLine.arguments.count {
             graphURL = URL(fileURLWithPath: CommandLine.arguments[i+1])
         }
+        if let i = CommandLine.arguments.firstIndex(of: "--home") {
+            guard i+1 < CommandLine.arguments.count, CommandLine.arguments[i+1].hasPrefix("/") else {
+                loading = false
+                _ = ask("Invalid workspace", "Select a private folder using its full path and reopen Studio.")
+                NSApp.terminate(nil)
+                return
+            }
+            workspaceURL = URL(fileURLWithPath: CommandLine.arguments[i+1])
+        }
+        showInbox = CommandLine.arguments.contains("--inbox")
         start()
     }
 
@@ -83,6 +95,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
             add(edit,name,key,NSSelectorFromString(selector))
         }
         let view = group("View")
+        add(view,"Decision Inbox","i",#selector(inbox), to: self)
         add(view,"Fit Graph","0",#selector(fitGraph), to: self)
         add(view,"Enter Full Screen","",#selector(NSWindow.toggleFullScreen(_:)))
         NSApp.mainMenu = main
@@ -96,6 +109,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
     @objc private func redoGraph() {
         web?.evaluateJavaScript("if(document.activeElement.matches('input,textarea'))document.execCommand('redo');else if(!document.querySelector('dialog[open]'))document.getElementById('redo').click()")
+    }
+    @objc private func inbox() {
+        web?.evaluateJavaScript("if(!document.querySelector('dialog[open]'))document.getElementById('inbox').click()")
     }
     @objc private func fitGraph() { web?.evaluateJavaScript("document.getElementById('fit').click()") }
 
@@ -172,7 +188,10 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         #if SMOKE
         guard let home = ProcessInfo.processInfo.environment["CLAUCK_TEST_HOME"] else { exit(2) }
         args += ["--home",home]
+        #else
+        if let workspace = workspaceURL { args += ["--home",workspace.path] }
         #endif
+        if showInbox { args.append("--inbox") }
         p.arguments = args
         p.currentDirectoryURL = resource
         p.standardInput = pipe
@@ -298,7 +317,16 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var tested = false
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) { probe(view) }
     private func probe(_ view: WKWebView) {
-        let script = """
+        let script = showInbox ? """
+        (()=>{
+          const id = k => document.getElementById(k)
+          if(id('inboxCount').textContent !== '2')return false
+          if(id('ticket0')) { id('ticket0').click();return false; }
+          return document.querySelectorAll('#responseBody .question').length === 2 &&
+                 document.querySelectorAll('#responseBody input:checked').length === 0 &&
+                 !!id('reviewAnswers') && !!id('later')
+        })()
+        """ : """
         (()=>{if(document.querySelectorAll('#nodes .node').length!==5)return false;
         if(!document.querySelector('dialog[open]'))document.getElementById('validate').click();
         return document.getElementById('heading').textContent==='Graph is valid';})()
@@ -312,7 +340,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private func finishSmoke(_ success: Bool) {
         if tested { return }
         tested = true
-        print(success ? "Native WebKit opened and validated the default graph." : "Native validation failed.")
+        let result = showInbox ? "Native WebKit opened two pending decisions and inspected the first." :
+                                 "Native WebKit opened and validated the default graph."
+        print(success ? result : "Native validation failed.")
         if !success { try? control?.fileHandleForWriting.close(); exit(1) }
         NSApp.terminate(nil)
     }

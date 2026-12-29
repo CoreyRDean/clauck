@@ -94,6 +94,14 @@ def evidence(run):
                               and record['feedback'].strip() and record['evidence'].strip()
                               and any(record['evidence'] in text for text in out.values()),
                               'Missing or stale judgment')
+        if kind == 'human' and 'form' in node['config']:
+            import gates
+            held = state['formEvidence']
+            exact = gates.prepare(node['config']['form'], values, held['design'])
+            graph.require(graph.digest(held) == graph.digest(exact) and
+                          graph.digest(gates.answers(exact, out)) == graph.digest(out),
+                          'Changed decision inputs or answers')
+            continue
         if kind == 'human':
             graph.require(any(e['event'] == 'approve' and e['node'] == key and e.get('version') == version
                               for e in run['events']), 'Missing approval')
@@ -108,7 +116,7 @@ def evidence(run):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('file', type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--output', type=Path)

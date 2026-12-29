@@ -40,11 +40,12 @@ def summary(g):
     calls = []
     gates = []
     for key, node in plan.nodes.items():
-        if node['kind'] in engine.MODEL:
-            calls.append(dict(node=key, kind=node['kind'],
+        if engine.uses_model(node):
+            calls.append(dict(node=key, kind='canvas' if node['kind']=='human' else node['kind'],
                               turns=len(node['config']['criteria']) if node['kind'] == 'review' else 1))
         if node['kind'] == 'human':
-            gates.append(dict(node=key, prompt=node['config']['prompt']))
+            gates.append(dict(node=key, prompt=node['config']['prompt'],
+                              mode=node['config'].get('form',{}).get('mode','approval')))
     return dict(turns=sum(x['turns'] for x in calls), calls=calls, gates=gates,
                 expanded=len(plan.nodes), revisions=engine.MAX_REVISIONS, retries=engine.MAX_RETRIES)
 
@@ -54,15 +55,18 @@ def decision(run, node, token, download=None):
     plan = engine._Plan(run['graph'])
     states = run['states']
     state = states.get(node, {})
-    graph.require(state.get('status') == 'waiting' and state.get('token') == token and token
+    graph.require(run['status'] not in engine.FINAL and state.get('status') == 'waiting' and state.get('token') == token and token
                   and plan.nodes[node]['kind'] == 'human', 'Decision has changed. Refresh the run.')
     values, versions = plan.inputs(states, node)
     candidate = state['candidate']
+    definition = plan.nodes[node]
+    is_form = engine.answer_gate(definition)
+    design = candidate['design'] if is_form else None
     graph.require(versions == state['versions'] and
-                  graph.digest(candidate) == graph.digest(next(iter(values.values()))),
+                  graph.digest(candidate) == graph.digest(engine.candidate_value(definition, values, design)),
                   'The candidate differs from its source')
     contributors = plan.contributors(states, node)
-    checks, bundles = [], []
+    checks, bundles, requested = [], [], None
     for key, definition in plan.nodes.items():
         if key not in contributors:
             continue
@@ -79,9 +83,23 @@ def decision(run, node, token, download=None):
             expected, raw = packet.bundle(plan.inputs(states, key)[0])
             graph.require(graph.digest(info) == graph.digest(expected), 'Bundle was changed')
             if download == key:
-                return dict(data=base64.b64encode(raw).decode(), sha256=info['sha256'])
+                requested = dict(data=base64.b64encode(raw).decode(), sha256=info['sha256'])
             bundles.append(dict(node=key, sha256=info['sha256'], bytes=info['bytes']))
+    if requested is not None:
+        return requested
     graph.require(download is None, 'No such bundle in this decision')
+    definition = plan.nodes[node]
     return dict(digest=graph.digest(candidate), graphDigest=run['digest'], checks=checks,
-                bundles=bundles, prompt=plan.nodes[node]['config']['prompt'],
-                candidate=candidate, versions=versions)
+                occurrence=next(e['seq'] for e in reversed(run['events'])
+                                if e['event']=='waiting' and e['node']==node),
+                bundles=bundles, prompt=definition['config']['prompt'],
+                label=definition['label'], isForm=is_form, expiresAt=state.get('expiresAt'),
+                downstream=[dict(node=k,label=plan.nodes[k]['label'],kind=plan.nodes[k]['kind'],
+                                 inference=engine.uses_model(plan.nodes[k]))
+                            for k in sorted(plan.children[node])],
+                possibleCalls=[dict(node=k,label=plan.nodes[k]['label'],kind=plan.nodes[k]['kind'])
+                               for k in sorted(plan.affected(node)-{node})
+                               if engine.uses_model(plan.nodes[k])],
+                canRevise=(node in plan.targets and plan.targets[node] in contributors
+                           and states[plan.targets[node]]['revisions'] < engine.MAX_REVISIONS),
+                target=plan.targets.get(node), candidate=candidate, versions=versions)

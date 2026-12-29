@@ -53,4 +53,30 @@ def library():
              prompt='Check the observation. Approve only the displayed sentence.')
     ], [('note','classify'), ('classify','season'), ('season','guide'), ('note','draft'),
         ('guide','draft'), ('draft','critic'), ('critic','accept')])
-    return [card, route, mixed, clean]
+    return [card, route, mixed, clean, compare()]
+
+
+def compare():
+    def form(*questions):
+        return dict(version=1, mode='manual', instructions='', fields=list(questions))
+
+    def question(key, title, kind, required=True, **options):
+        q = dict(id=key, label=title, kind=kind, required=required, help='', source='', options=[])
+        return dict(q, **options)
+
+    pick = question('pick', 'Which version reads better?', 'choice', options=[
+        dict(label='First draft', value='left', detail='', source='/left'),
+        dict(label='Second draft', value='right', detail='', source='/right')])
+    feedback = question('feedback', 'What would you change?', 'paragraph', False)
+    settings = question('includeTitle', 'Include the title?', 'toggle')
+    width = question('width', 'Line length', 'number', False, help='Enter a character count or leave blank.')
+    return cycle('Compare two drafts', [
+        node('left', 'First draft', 'input', 0, 55),
+        node('right', 'Second draft', 'input', 0, 275),
+        node('choose', 'Compare drafts', 'human', 1, 55, 'object', form=form(pick, feedback),
+             prompt='Choose the clearer opening for the next draft.'),
+        node('settings', 'Set the format', 'human', 1, 275, 'object', form=form(settings, width),
+             prompt='Choose the settings to save with your draft selection.'),
+        node('record', 'Decision record', 'script', 2, out='object', op='collect', arg='')
+    ], [('left','choose'), ('right','choose'), ('right','settings'),
+        ('choose','record'), ('settings','record')])

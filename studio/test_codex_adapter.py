@@ -127,6 +127,9 @@ notify("skills/changed")
 reply(turn={"id":"u", "status":"inProgress"})
 if mode == "hang": time.sleep(10)
 if mode == "reroute": notify("model/rerouted")
+if mode in ("service", "limited"):
+    notify("error", threadId="t", turnId="u", willRetry=True, error=dict(
+      message="synthetic-sensitive-value", codexErrorInfo="usageLimitExceeded" if mode=="limited" else "other"))
 if mode == "approval": send(method="item/tool/call", id=15, params={})
 if mode == "tool": notify("item/started", threadId="t", turnId="u",
                           item={"type":"commandExecution"})
@@ -298,6 +301,7 @@ class Offline(unittest.TestCase):
         for mode, code in (("disconnect", "disconnected"), ("reroute", "unexpected_event"),
                            ("approval", "protocol"), ("tool", "tool"), ("foreign", "protocol"),
                            ("empty", "incomplete"), ("multiple", "ambiguous"),
+                           ("service","service_error"), ("limited","allowance"),
                            ("failed", "incomplete"), ("update", "allowance")):
             with self.subTest(mode=mode):
                 self.held(mode, code, True)

@@ -46,6 +46,14 @@ def validate_program(raw, inputs, out):
     return program
 
 
+def _add(args):
+    # Preserve left-to-right replay results across interpreter versions.
+    result = 0
+    for value in args:
+        result += value
+    return result
+
+
 def execute(raw, values, out):
     types = {k: next(t for t in TYPES if matches(v, t)) for k, v in values.items()}
     program = validate_program(raw, types, out)
@@ -62,7 +70,7 @@ def execute(raw, values, out):
         else:
             functions = {'literal': lambda: args[0], 'upper': lambda: args[0].upper(),
                          'lower': lambda: args[0].lower(), 'trim': lambda: args[0].strip(),
-                         'concat': lambda: ''.join(args), 'add': lambda: sum(args),
+                         'concat': lambda: ''.join(args), 'add': lambda: _add(args),
                          'record': lambda: dict(zip(names, args)), 'array': lambda: args,
                          'count': lambda: len(args[0]), 'equals': lambda: encode(args[0]) == encode(args[1])}
             result = functions[op]()

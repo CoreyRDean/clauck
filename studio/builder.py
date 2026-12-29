@@ -18,6 +18,16 @@ type must equal source out. when is "always", or "true"/"false" from boolean onl
 DAG. Never use back edges. At least one wire into every node except input.
 Types text boolean number object array. Allowed kinds and exact configs:
 input {} with no predecessors. human {prompt} one input unchanged, optional target upstream agent ID.
+For an interactive human form, allow one or more inputs, out object, config {prompt,form}.
+form = {version:1,mode,instructions,fields}. Default manual mode has no model call and instructions "".
+Only when expressly asked, guided mode lets a model arrange the fixed questions and show evidence,
+adaptive mode lets it design new questions at run time (fields=[]). Each adds one turn per attempt.
+Manual and guided have 1..24 fields {id,label,kind,required,help,source,options}. Use slug id, boolean
+required. Kinds text, paragraph, number, toggle, object, array, choice, multiple. Use empty strings for
+unused help and source. Source is /port/key to prefill an editable answer from an input. For choice and
+multiple supply 2..24 options {label,value,detail,source}, distinct nonempty string labels and values.
+Use option source e.g. /left to show an original beside an option. Otherwise options=[].
+Answer fields are object keys. A form response is never an approval. Keep approval gates unchanged.
 agent {prompt,fields:["text"]} outputs object of named strings. review {criteria:[string],target}
 takes only the target agent object directly and returns it after independent review.
 script {op,arg} arg always string. trim lower upper take text to text. count text/object/array to number.

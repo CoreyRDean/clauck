@@ -53,6 +53,16 @@ class Repetition(unittest.TestCase):
         with self.assertRaises(ValueError):
             repeat(repeat(body(),25),25,'Outer')
 
+    def test_zero_body_at_expansion_boundary(self):
+        child = body()
+        nodes = [node('s'+str(i),'Start','input',0) for i in range(255)]
+        nodes.append(node('rep','Repeat','repeat',1,pin=graph.digest(child),limit=0))
+        g = cycle('Boundary',nodes,[('s0','rep')],[child])
+        self.assertEqual(len(engine._Plan(g).nodes),256)
+        nodes[-1]['config']['limit']=1
+        with self.assertRaisesRegex(ValueError,'256'):
+            cycle('Overflow',nodes,[('s0','rep')],[child])
+
     def test_nested_decision_restart_and_cancel(self):
         g = repeat(body(True),2)
         rid = self.e.create(g,{'initial':'x'},[])

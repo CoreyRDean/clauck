@@ -101,6 +101,38 @@ class Programs(unittest.TestCase):
             dict(let='card', op='record', args=['clean','length'], type='object')
         ]), {'clean':'Example', 'length':7})
 
+    def test_template_uses_final_size(self):
+        n=examples.node('result','Long text','script',0,op='template',arg='{a}'+'{b}'*100_000)
+        value='a'*1_800_000
+        self.assertEqual(graph.compute(n,{'a':value,'b':''}),value)
+        with self.assertRaisesRegex(ValueError,'too large'):
+            graph.compute(n,{'a':value,'b':'xyz'})
+
+    def test_replay_addition_order_is_explicit(self):
+        import program
+        raw = json.dumps(dict(version=1,steps=[
+            dict(let='total',op='add',args=['a','b','c'],type='number')], result='total'))
+        self.assertEqual(program.execute(raw,{'a':1e16,'b':1.0,'c':-1e16},'number'),0.0)
+
+    def test_reject_non_finite_constraints_and_values(self):
+        import structured
+        for value in (float('inf'),float('-inf'),float('nan')):
+            self.assertFalse(structured.matches(value,{'type':'number'}))
+            for keyword in ('minimum','maximum','enum','const'):
+                child = {'type':'number',keyword:[value] if keyword=='enum' else value}
+                with self.assertRaises(ValueError):
+                    structured.validate(dict(type='object',properties={'num':child},
+                                             required=['num'],additionalProperties=False))
+
+    def test_no_abbreviated_private_export_flag(self):
+        import packet, sys, io
+        from unittest.mock import patch
+        with patch.object(sys,'argv',['verify','run','--output','generated','--confirm']), \
+             patch.object(sys,'stderr',new_callable=io.StringIO) as err:
+            with self.assertRaises(SystemExit):
+                packet.main()
+        self.assertIn('unrecognized arguments',err.getvalue())
+
     def test_forbidden(self):
         for op in ('exec','shell','read','import','eval','add'):
             with self.assertRaises(ValueError):
