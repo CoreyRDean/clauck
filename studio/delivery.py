@@ -8,6 +8,7 @@ import time
 import engine
 import graph
 import packet
+import retention
 
 
 def private_dir(path):
@@ -48,6 +49,16 @@ class Delivery:
         receipt['copies'][name] = status
         receipt['events'].append(dict(target=name, time=time.time(), status=status))
 
+    @staticmethod
+    def _request(receipt):
+        return graph.digest([receipt['occurrence'], receipt['run'], receipt['sha256'],
+                             receipt['bytes'], sorted(receipt['copies'])])
+
+    def _checkpoint(self, path, receipt, *, new=False):
+        lock = self.root / (receipt['occurrence'] + '.lock')
+        retention.commit(lock, self._request(receipt), graph.digest(receipt),
+                         lambda: engine._save(path, receipt), new=new)
+
     def intent(self, key, run_id, raw, targets):
         """Freeze recipients and bytes. A missing ledger is never recreated."""
         folder, path = self.paths(key)
@@ -64,12 +75,13 @@ class Delivery:
                 graph.require(receipt['run'] == run_id and set(receipt['copies']) == set(targets),
                               'Changed request or destination')
                 return receipt
+            retention.unused(self.root / (key + '.lock'))
             folder.mkdir(mode=0o700)
             receipt = dict(format=1, occurrence=key, run=run_id, sha256=packet.sha(raw),
                            bytes=len(raw), copies={}, events=[])
             for name in targets:
                 self._record(receipt, name, 'intended')
-            engine._save(path, receipt)
+            self._checkpoint(path, receipt, new=True)
             return receipt
 
     def _read(self, key):
@@ -98,9 +110,11 @@ class Delivery:
         graph.require(seen and receipt['copies'] == seen and type(receipt['bytes']) is int and
                       receipt['bytes'] > 0 and re.fullmatch('[0-9a-f]{64}', receipt['sha256']),
                       'Incomplete delivery receipt')
+        retention.verify(self.root / (key + '.lock'), self._request(receipt), graph.digest(receipt))
         return receipt
 
     def inspect(self, key):
+        """Return historical evidence. Call reconcile for current file verification."""
         identifier(key)
         with engine._lock(self.root / (key + '.lock')):
             return self._read(key)
@@ -112,7 +126,7 @@ class Delivery:
             receipt = self._read(key)
             graph.require(receipt['copies'].get(name) == 'intended', 'Already attempted. Reconcile instead')
             self._record(receipt, name, 'cancelled')
-            engine._save(path, receipt)
+            self._checkpoint(path, receipt)
             return receipt
 
     @staticmethod
@@ -139,7 +153,7 @@ class Delivery:
             status = 'uncertain'
         if status != receipt['copies'][name]:
             self._record(receipt, name, status)
-            engine._save(path, receipt)
+            self._checkpoint(path, receipt)
         return receipt
 
     def reconcile(self, key, name):
@@ -168,13 +182,13 @@ class Delivery:
             dest = folder / (name + '.zip')
             graph.require(not os.path.lexists(dest), 'Destination already in use')
             self._record(receipt, name, 'attempted')
-            engine._save(path, receipt)
+            self._checkpoint(path, receipt)
             try:
                 self._write(dest, raw)
             except OSError:
                 self._record(receipt, name, 'uncertain')
-                engine._save(path, receipt)
+                self._checkpoint(path, receipt)
                 return receipt
             self._record(receipt, name, 'written')
-            engine._save(path, receipt)
+            self._checkpoint(path, receipt)
             return self._verify(path, receipt, name)

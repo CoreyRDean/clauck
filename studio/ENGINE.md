@@ -122,7 +122,21 @@ calls `create_once(graph, inputs, grants, occurrence, step)`. Repeating the same
 request with the same ID returns its existing run without starting work. Changing
 the inputs, graph, grants or stepping mode with the same ID is a conflict.
 After a lost response inspect **Runs** before you create a fresh request. Keep
-the journal for the entire period in which duplicate requests are possible.
+the whole workspace together, including lock files.
+
+Each occurrence uses a permanent request digest in its lock file and a separate
+`.head` with the latest snapshot digest. Never clean up these files as stale
+locks. A missing journal or an old snapshot with a newer head stops execution.
+For a crash during file replacement the next read reconciles the previous or
+new digest, then closes that recovery window. Dispatch waits for a committed
+checkpoint. The same rule covers private delivery folders. The receipt records
+the last observation. Use **Recheck copy** for a new readback.
+
+Studio establishes a baseline on first inspection of older unmarked records.
+It cannot detect an earlier rollback, deletion of every marker, restoration of
+the entire store, or coordinated changes by someone with write access. Restore
+a complete backup to a separate directory and reconcile effects before you
+authorize any new run. Never edit receipts to make a run advance.
 
 A human gate can set `expiresAfter` to 1 through 604800 seconds. Expiry blocks
 approval. A `refresh` action with the current token opens another decision window

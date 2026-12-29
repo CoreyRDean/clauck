@@ -89,6 +89,9 @@ class Studio:
                 runs.append(dict(id=run['id'], name=run['graph']['name'], status=run['status']))
             except (ValueError, KeyError, OSError, TypeError, RecursionError):
                 warnings.append('Cannot load run ' + path.stem)
+        for head in self.runs.glob('*.head'):
+            if not head.with_suffix('.json').is_file():
+                warnings.append('A reserved run has lost its journal. Reconcile the runs folder.')
         items = examples.library() + graphs
         if self.initial:
             items = [self.initial] + [g for g in items if g != self.initial]
@@ -297,6 +300,8 @@ class Studio:
             if result['status'] == 'completed':
                 result['approvedBundles'] = inspection.bundles(result)
                 for folder in self.delivery.root.iterdir():
+                    if folder.suffix == '.head' and not folder.with_suffix('').is_dir():
+                        result['deliveryWarning'] = 'A reserved export is missing. Reconcile the exports folder.'
                     if re.fullmatch('[a-f0-9]{32}', folder.name):
                         try:
                             if self.delivery.inspect(folder.name)['run'] == key:

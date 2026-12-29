@@ -5,7 +5,7 @@ import math
 import os
 import re
 import secrets
-import tempfile
+import retention
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -341,21 +341,12 @@ def _lock(path, wait=True):
 
 def _save(path, run):
     data = _json(dict(run, checksum=spec.digest(run))).encode("utf-8")
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-        tmp = Path(stream.name)
-        try:
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-            stream.close()
-            os.replace(tmp, path)
-            directory = os.open(path.parent, os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
-        finally:
-            tmp.unlink(missing_ok=True)
+    retention.atomic(path, data)
+
+
+def _checkpoint(path, run, *, new=False):
+    retention.commit(path.with_suffix(".lock"), run["events"][0]["request"], spec.digest(run),
+                     lambda: _save(path, run), new=new)
 
 
 class Engine:
@@ -408,8 +399,9 @@ class Engine:
                          and caps.request(old["graph"], old["inputs"], old["grants"], step,
                                           old["events"][0].get("callLimit")) == request_digest,
                          "occurrence conflicts with an existing request")
+                retention.verify(path.with_suffix(".lock"), request_digest, spec.digest(old))
                 return run_id, False
-            _save(path, run)
+            _checkpoint(path, run, new=True)
         return run_id, True
 
     @contextmanager
@@ -424,6 +416,7 @@ class Engine:
             if (run.get("protocol") == 4 or "callBudget" in run or "callHold" in run or
                     run["events"][0].get("protocol") == 4):
                 caps.verify(run, {k for k, n in _Plan(run["graph"]).nodes.items() if uses_model(n)})
+            retention.verify(path.with_suffix(".lock"), run["events"][0]["request"], checksum)
             before = len(run["events"]), run["status"]
             if recover:
                 with _lock(path.with_suffix(".worker"), wait=False) as idle:
@@ -431,7 +424,7 @@ class Engine:
                         _recover(run, _Plan(run["graph"]))
             yield run
             if before != (len(run["events"]), run["status"]):
-                _save(path, run)
+                _checkpoint(path, run)
 
     def read(self, run_id):
         with self._edit(self._path(run_id), recover=True) as run:
