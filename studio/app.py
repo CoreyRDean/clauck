@@ -93,7 +93,7 @@ class Studio:
         if self.initial:
             items = [self.initial] + [g for g in items if g != self.initial]
         pins = {graph.digest(g) for g in graphs}
-        return dict(graphs=items, savedPins=[digest if digest in pins else None
+        return dict(graphs=items, route=codex_adapter.description(), savedPins=[digest if digest in pins else None
                                            for digest in map(graph.digest, items)],
                     runs=runs, warnings=warnings, openInbox=self.open_inbox,
                     codex=('Guarded trial · 75% reserve · shared allowance risk' if
@@ -178,6 +178,10 @@ class Studio:
                 except (ValueError, TypeError, KeyError, OSError, RecursionError):
                     warnings.append('An earlier proposal could not be verified.')
             return dict(items=items,warnings=warnings)
+        if op == 'contract':
+            envelope = graph.loads(data['raw'])
+            graph.contract(envelope)
+            return envelope
         if op == 'parse':
             return graph.validate(inspection.safe_numbers(graph.loads(data['raw'])))
         if op == 'status':

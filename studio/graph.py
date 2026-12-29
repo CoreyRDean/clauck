@@ -103,6 +103,8 @@ def validate(g):
                     i + ': check label or coordinates')
             require(n['out'] in TYPES and string(kind) and kind in CONFIG, i + ': unknown kind or type')
             fields = CONFIG[kind]
+            if kind == 'agent' and type(c) is dict and 'contract' in c:
+                fields += ' contract'
             if kind == 'human' and type(c) is dict and 'form' in c:
                 fields += ' form'
             if kind == 'human' and type(c) is dict and 'target' in c:
@@ -148,7 +150,7 @@ def validate(g):
                     a + ': route requires a Boolean')
             incoming[b][p] = e
             outgoing[a].add(b)
-        ancestors = {}
+        ancestors, declarations = {}, {}
         pending = list(by_id)
         while pending:
             for i in pending.copy():
@@ -157,6 +159,7 @@ def validate(g):
                     ancestors[i] = parents.union(*(ancestors[a] for a in parents))
                     pending.remove(i)
                     _contract(by_id[i], incoming[i], ancestors[i], by_id, children)
+                    declarations[i] = _declaration(by_id[i], incoming[i], declarations)
                     if by_id[i]['kind'] == 'loop':
                         iterations[0] -= by_id[i]['config']['limit']
                         require(iterations[0] >= 0, 'More than 256 iterations across expanded graph')
@@ -216,7 +219,9 @@ def _contract(n, incoming, ancestors, nodes, children):
             check(types == ['text'] and out == 'text' and op in ('upper', 'lower', 'trim', 'append')
                   and type(c['limit']) is int and 0 <= c['limit'] <= 25 and type(c['until']) is str)
         elif k == 'check':
-            if op == 'sources':
+            if op == 'schema':
+                check(types == ['object'] and out == 'object', 'schema checks require one object')
+            elif op == 'sources':
                 check(types == ['object'] and out == 'object' and
                       (not arg or re.fullmatch('[a-f0-9]{64}', arg)), 'expected object and optional inventory digest')
             else:
@@ -246,6 +251,59 @@ def _contract(n, incoming, ancestors, nodes, children):
             check(op in ('trim', 'upper', 'lower') and types == ['text'] and out == 'text')
 
 
+def contract(envelope, fields=None):
+    import structured
+    shape(envelope, 'version schema', 'Contract')
+    require(type(envelope['version']) is int and envelope['version'] == 1,
+            'Use schema contract version 1')
+    schema = envelope['schema']
+    structured.validate(schema)
+    keys = schema['required']
+    require(1 <= len(keys) <= 50 and all(slug(k) for k in keys),
+            'Use 1 to 50 distinct output names starting with a letter')
+    require(fields is None or fields == keys, 'Output names and order must match the schema')
+    require(len(encode(envelope)) <= 32768, 'Schema contract exceeds 32 KiB')
+
+    def numbers(part):
+        if type(part) in (float, int):
+            require(abs(part) <= 9007199254740991, 'Schema numbers exceed the safe range')
+            require(type(part) is int or not part.is_integer(), 'Write whole schema numbers as integers')
+        elif type(part) is dict:
+            for item in part.values():
+                numbers(item)
+        elif type(part) is list:
+            for item in part:
+                numbers(item)
+    numbers(schema)
+    return schema
+
+
+def _declaration(node, incoming, declarations):
+    """Track known shapes through pass-through operations without guessing dynamic values."""
+    c, kind = node['config'], node['kind']
+    source = declarations[next(iter(incoming.values()))['from']] if len(incoming) == 1 else None
+    if kind == 'agent':
+        if 'contract' in c:
+            return contract(c['contract'], c['fields'])
+        return dict(type='object', properties={k: dict(type='string') for k in c['fields']})
+    if kind == 'check' and c['op'] == 'schema':
+        import structured
+        schema = contract(loads(c['arg']))
+        require(source is None or structured.compatible(source, schema),
+                node['id'] + ': schema conflicts with the upstream fields')
+        return schema
+    if kind in ('review', 'check') or (kind == 'human' and 'form' not in c) or (
+            kind == 'script' and c['op'] == 'identity'):
+        return source
+    if kind == 'script' and c['op'] == 'field' and source is not None:
+        child = source['properties'].get(c['arg'])
+        require(child is not None, node['id'] + ': no such upstream field')
+        expected = {'integer':'number', 'string':'text'}.get(child['type'], child['type'])
+        require(node['out'] == expected, node['id'] + ': field requires ' + expected + ' output')
+        return child
+    return None
+
+
 def check_aggregate(values, separator=''):
     """Bound the encoded inputs before joining, packaging or copying them."""
     size = 2 + max(len(values) - 1, 0) * max(1, len(encode(separator)) - 2)
@@ -265,7 +323,12 @@ def compute(node, values):
     check_aggregate(values, arg if op == 'join' else '')
     value = next(iter(values.values()))
     if node['kind'] == 'check':
-        if op == 'sources':
+        if op == 'schema':
+            import structured
+            reason = structured.problem(value, contract(loads(arg)))
+            require(not reason, node['label'] + ' failed. ' + reason)
+            passed = True
+        elif op == 'sources':
             from intake import check_sources
             check_sources(value, arg)
             passed = True

@@ -1,5 +1,5 @@
 """Small, complete cycles. These examples never run at import time."""
-from graph import digest, validate
+from graph import digest, encode, validate
 
 
 def node(key, label, kind, col, row=160, out='text', **config):
@@ -38,21 +38,29 @@ def library():
         node('decision', 'Decision record', 'script', 2, out='object', op='collect', arg='')
     ], [('ready', 'gate', 'yes', 'true'), ('ready', 'defer', 'no', 'false'),
         ('gate', 'decision'), ('defer', 'decision')])
+    seasons = dict(version=1, schema=dict(type='object', properties={
+        'season': dict(type='string', enum=['spring','summer','autumn','winter'])
+    }, required=['season'], additionalProperties=False))
+    cues = dict(version=1, schema=dict(type='object', properties={
+        'cue': dict(type='string', enum=['buds','shade','leaves','frost'])
+    }, required=['cue'], additionalProperties=False))
     mixed = cycle('Field notes', [
         node('note', 'Observation', 'input', 0),
         node('classify', 'Identify season', 'agent', 1, out='object',
-             prompt='Choose spring, summer, autumn or winter from the observation.', fields=['season']),
-        node('season', 'Select season', 'script', 2, op='field', arg='season'),
-        node('guide', 'Offline reference', 'script', 3, out='object', op='fixture',
+             prompt='Choose spring, summer, autumn or winter from the observation.', fields=['season'], contract=seasons),
+        node('valid', 'Validate season', 'check', 2, out='object', op='schema', arg=encode(seasons).decode()),
+        node('season', 'Select season', 'script', 3, op='field', arg='season'),
+        node('guide', 'Offline reference', 'script', 4, out='object', op='fixture',
              arg='{"spring":{"cue":"buds"},"summer":{"cue":"shade"},"autumn":{"cue":"leaves"},"winter":{"cue":"frost"}}'),
-        node('draft', 'Write field note', 'agent', 4, out='object',
+        node('reply', 'Validate cue', 'check', 5, out='object', op='schema', arg=encode(cues).decode()),
+        node('draft', 'Write field note', 'agent', 6, out='object',
              prompt='Write one sentence combining the observation and cue. Name the cue verbatim.', fields=['sentence']),
-        node('critic', 'Check sources', 'review', 5, out='object', target='draft',
-             criteria=['The sentence mentions a seasonal cue from buds, shade, leaves or frost.']),
-        node('accept', 'Review field note', 'human', 6, out='object', target='draft',
+        node('critic', 'Check sources', 'review', 7, out='object', target='draft',
+             criteria=['The sentence accurately describes the observation and names the exact cue in the validated reply.']),
+        node('accept', 'Review field note', 'human', 8, out='object', target='draft',
              prompt='Check the observation. Approve only the displayed sentence.')
-    ], [('note','classify'), ('classify','season'), ('season','guide'), ('note','draft'),
-        ('guide','draft'), ('draft','critic'), ('critic','accept')])
+    ], [('note','classify'), ('classify','valid'), ('valid','season'), ('season','guide'), ('note','draft'),
+        ('guide','reply'), ('reply','draft'), ('draft','critic'), ('critic','accept')])
     return [card, route, mixed, clean, compare()]
 
 

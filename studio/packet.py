@@ -51,12 +51,12 @@ def bundle(values):
 
 
 def evidence(run):
-    from engine import _Plan
+    import engine
     graph.validate(run['graph'])
     graph.require(run['status'] == 'completed' and run['digest'] == graph.digest(run['graph']),
                   'Run is incomplete or changed')
     graph.require(run['grants'] == graph.effects(run['graph']), 'Grant mismatch')
-    plan = _Plan(run['graph'])
+    plan = engine._Plan(run['graph'])
     states = run['states']
     graph.require(states.keys() == plan.nodes.keys(), 'Missing node')
     import audit
@@ -75,8 +75,7 @@ def evidence(run):
                       and state['versions'] == versions, 'Wrong output version ' + key)
         kind = node['kind']
         if kind == 'agent':
-            graph.require(set(out) == set(node['config']['fields']) and all(type(v) is str for v in out.values()),
-                          'Invalid structured output')
+            engine.validate_agent(node, out)
             continue
         if kind == 'review':
             criteria, records = node['config']['criteria'], state['reviews']
@@ -92,7 +91,7 @@ def evidence(run):
             for record in records:
                 graph.require(record['pass'] is True and record['version'] == next(iter(versions.values()))
                               and record['feedback'].strip() and record['evidence'].strip()
-                              and any(record['evidence'] in text for text in out.values()),
+                              and engine.quoted(record['evidence'], out),
                               'Missing or stale judgment')
         if kind == 'human' and 'form' in node['config']:
             import gates

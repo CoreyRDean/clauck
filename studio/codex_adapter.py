@@ -30,6 +30,11 @@ _ROUTE = dict(adapter="codex", version=_VERSION, model=_MODEL, effort=_EFFORT,
               provider="openai", tools=False, ephemeral=True, structured=True)
 
 
+def description():
+    """Fixed local route metadata. Reading it never starts a session."""
+    return {k: _ROUTE[k] for k in ('adapter','version','model','effort','speed','tools')}
+
+
 class AdapterError(RuntimeError):
     """Only fixed public codes cross this boundary."""
 

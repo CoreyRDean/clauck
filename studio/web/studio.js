@@ -26,7 +26,7 @@ const kinds = {
 };
 const ops = {
   script:'identity join upper lower trim collect bundle program field contains equals count fixture template',
-  check:'nonempty contains equals sources', loop:'upper lower trim append'
+  check:'nonempty contains equals sources schema', loop:'upper lower trim append'
 };
 const paths = {
   graph:'M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3V6h3m-3 6v6h3',
@@ -660,13 +660,14 @@ function inspectWire(e){
 }
 function inspectNode(n){
   const k=n.kind,c=n.config;
-  const config=Object.keys(kinds[k][1]);
+  const config=Object.keys(kinds[k][1]).filter(f=>!(f==='fields'&&c.contract));
+  const isContract=k==='agent'||(k==='check'&&c.op==='schema');
   if(k==='human') config.push('target','expiresAfter');
   const names={expiresAfter:'Decision window in seconds · optional',op:'Operation',arg:'Argument',prompt:'Instructions',fields:'Output fields · one per line',
     criteria:'Criteria · one per line',limit:'Iterations · 0–25',until:'Stop at substring',target:k==='human'?'Revision target':'Agent to review'};
   const links=graph.edges.map((e,i)=>({e,i})).filter(({e})=>[e.from,e.to].includes(n.id));
   const targets=graph.nodes.filter(a=>a!==n&&a.kind==='agent').map(a=>a.id);
-  const options={op:ops[k]?.split(' '),target:['',...targets],prompt:5,fields:3,criteria:4,arg:c.op==='program'?12:2};
+  const options={op:ops[k]?.split(' '),target:['',...targets],prompt:5,fields:3,criteria:4,arg:c.op==='program'?12:c.op==='schema'?5:2};
   const free=k==='input'||(k==='script'&&['field','program'].includes(c.op));
   $('panel').innerHTML=`<div class="row ${esc(k)}">${tile(k)}<div class="cut"><div class="kicker">${esc(k)}</div><h2 class="cut" id="nodeTitle">${esc(n.label)}</h2></div></div>
     ${field('label','Label',n.label)}${field('id','Node ID',n.id)}
@@ -674,11 +675,13 @@ function inspectNode(n){
     ${config.length?'<hr><div class="caps">Configuration</div>':''}
     ${config.map(key=>key==='pin'?'<pre>'+esc(c.pin)+'</pre>'+button('openChild','Open pinned graph'):
       field('cfg-'+key,names[key],Array.isArray(c[key])?c[key].join('\n'):c[key],options[key])).join('')}
+    ${isContract?Contracts.summary(n):''}
     ${k==='human'?Forms.summary(n):''}
     <hr><div class="caps">Connections · ${links.length}</div>
     ${links.map(({e,i})=>button('link'+i,e.from===n.id?'→ '+e.to+' · '+e.port:'← '+e.from+' · '+e.port,'item')).join('')}
     ${locked?'':'<div class="row wrap">'+button('connect','Connect…','raised edit')+button('remove','Delete node','danger edit')+'</div>'}`;
   $('out').disabled=!free;
+  if(isContract) Contracts.mount(n);
   if(k==='human') Forms.mount(n);
   if(k==='review') $('cfg-target').disabled=true;
   live('label',v=>{n.label=v;$('nodeTitle').textContent=v;});
@@ -744,6 +747,7 @@ function jsonModal(){
 }
 async function bootstrap(){
   const data=await api('bootstrap');
+  Contracts.route(data.route);
   library=data.graphs;savedPins=data.savedPins||[];runs=data.runs;adapter=data.codex;
   if(data.warnings?.length) notify(data.warnings.join(' · '));
   return data;
@@ -982,7 +986,7 @@ function planSummary(plan){
   const count=plan.turns;
   return '<div class="plan">' +
     '<strong>'+plan.expanded+' steps</strong> · '+plan.gates.length+' human gates · '+count+' model turns'+
-    (count?'<p>One pass through all branches, including nested Cycles. Skipped branches use fewer turns. A revision or retry can spend more of your allowance.</p>'+
+    (count?Contracts.runtime()+'<p>One pass through all branches, including nested Cycles. Skipped branches use fewer turns. A revision or retry can spend more of your allowance.</p>'+
       '<details><summary>Review model calls</summary>'+plan.calls.map(c=>
        '<p><strong>'+esc(c.node)+'</strong> · '+esc(c.kind)+' · '+c.turns+'</p>').join('')+
        '<p>Up to '+plan.revisions+' revisions per author and '+plan.retries+' retries per step. No automatic retries.</p></details>':'')+

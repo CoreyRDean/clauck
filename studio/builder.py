@@ -28,7 +28,12 @@ unused help and source. Source is /port/key to prefill an editable answer from a
 multiple supply 2..24 options {label,value,detail,source}, distinct nonempty string labels and values.
 Use option source e.g. /left to show an original beside an option. Otherwise options=[].
 Answer fields are object keys. A form response is never an approval. Keep approval gates unchanged.
-agent {prompt,fields:["text"]} outputs object of named strings. review {criteria:[string],target}
+agent {prompt,fields:["text"]} outputs object of named strings. For typed fields add
+contract:{version:1,schema:{type:"object",properties,required:fields,additionalProperties:false}}.
+Use all fields in order. Each property needs type string, boolean, integer, number, array (with items),
+or object (closed, fully required). For enums use enum. A check with op schema takes one object and
+passes it on only if it matches the contract encoded as a JSON string in arg.
+review {criteria:[string],target}
 takes only the target agent object directly and returns it after independent review.
 script {op,arg} arg always string. trim lower upper take text to text. count text/object/array to number.
 join combines texts with arg delimiter. collect combines inputs into object. field selects key arg from object.

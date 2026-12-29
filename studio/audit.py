@@ -175,7 +175,7 @@ def _trace(run, plan):
                   item['version'] == snapshot['target_version'] == engine._one(start['versions'])
                   and item.get('reportDigest') == reports.get(key) and
                   item['feedback'].strip() and item['evidence'].strip() and
-                  any(item['evidence'] in s for s in shadow[plan.targets[key]]['output'].values()),
+                  engine.quoted(item['evidence'], shadow[plan.targets[key]]['output']),
                   'Unbound assessment')
             response = {f: item[f] for f in ('pass', 'evidence', 'feedback')}
             receipt(inferred.pop(key), response, node, request, used, strict)
@@ -217,6 +217,7 @@ def _trace(run, plan):
             else:
                 _, request = running.pop(key)
                 if kind == 'agent':
+                    engine.validate_agent(node, output)
                     receipt(inferred.pop(key), output, node, request, used, strict)
             done[key] = e['version']
             if kind != 'human':

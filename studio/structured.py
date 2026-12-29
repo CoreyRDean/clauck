@@ -78,3 +78,43 @@ def matches(value, node):
     if kind in ("integer", "number"):
         return node.get("minimum", -math.inf) <= value <= node.get("maximum", math.inf)
     return True
+
+
+def problem(value, node, path="$"):
+    """Give the first failing path without echoing rejected data."""
+    if type(value) in (float, int) and (not finite(value) or abs(value) > 9007199254740991):
+        return path + " requires a finite number in the safe range"
+    kind = node["type"]
+    if kind == "object" and type(value) is dict:
+        props = node["properties"]
+        for key in node["required"]:
+            field = path + "." + key[:48]
+            if key not in value:
+                return field + " is missing"
+            reason = problem(value[key], props[key], field)
+            if reason:
+                return reason
+        if value.keys() != props.keys():
+            return path + " has extra fields"
+        return ""
+    if kind == "array" and type(value) is list:
+        if not node.get("minItems", 0) <= len(value) <= node.get("maxItems", math.inf):
+            return path + " has the wrong number of items"
+        for index, part in enumerate(value):
+            reason = problem(part, node["items"], path + "[" + str(index) + "]")
+            if reason:
+                return reason
+        return ""
+    return "" if matches(value, node) else path + " does not match its " + kind + " constraints"
+
+
+def compatible(a, b):
+    """Compare closed structure. Bounds and numeric refinements are checked on data."""
+    if a["type"] != b["type"]:
+        return {a["type"], b["type"]} == {"integer", "number"}
+    if a["type"] == "array":
+        return compatible(a["items"], b["items"])
+    if a["type"] == "object":
+        left, right = a["properties"], b["properties"]
+        return left.keys() == right.keys() and all(compatible(v, right[k]) for k, v in left.items())
+    return True

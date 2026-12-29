@@ -209,8 +209,10 @@ def _request(node, state, values, sources=None, decisions=None):
         data = dict(inputs=values, feedback=state.get("feedback", []))
         if decisions:
             data["upstreamDecisions"] = decisions
+        schema = (config["contract"]["schema"] if "contract" in config
+                  else _schema(dict.fromkeys(config["fields"], "string")))
         return prompt + json.dumps(data, sort_keys=True, ensure_ascii=False, allow_nan=False,
-                                   separators=(",", ":")), _schema(dict.fromkeys(config["fields"], "string"))
+                                   separators=(",", ":")), schema
     index = len(state.get("reviews", []))
     data = dict(criterion=config["criteria"][index], version=state["target_version"],
                 artifact=_one(values), sources=sources)
@@ -245,6 +247,25 @@ def model_request(snapshot, plan, key, values, attempt):
 def _one(values):
     value, = values.values()
     return value
+
+
+def quoted(quote, artifact):
+    """Match strings within a value and non-string scalar literals only in full."""
+    if isinstance(artifact, dict):
+        return any(quoted(quote, v) for v in artifact.values())
+    if isinstance(artifact, list):
+        return any(quoted(quote, v) for v in artifact)
+    return quote in artifact if type(artifact) is str else quote == _json(artifact)
+
+
+def validate_agent(node, result):
+    config = node["config"]
+    if "contract" in config:
+        import structured
+        reason = structured.problem(result, config["contract"]["schema"])
+        _require(not reason, "Invalid structured output. " + reason)
+    else:
+        _validate(result, _schema(dict.fromkeys(config["fields"], "string")))
 
 
 def _validate(result, schema):
@@ -633,11 +654,13 @@ class Engine:
                 model_output = output
                 if answer_gate(node):
                     output = candidate_value(node, values, model_output)
+                elif kind == "agent":
+                    validate_agent(node, output)
                 else:
                     _validate(output, schema)
                 if kind == "review":
                     quote = output["evidence"]
-                    _require(quote.strip() and any(quote in v for v in _one(values).values()),
+                    _require(quote.strip() and quoted(quote, _one(values)),
                              "evidence must quote the reviewed artifact")
                     _require(output["feedback"].strip(), "missing review feedback")
             elif kind == "input" and "/" not in key:

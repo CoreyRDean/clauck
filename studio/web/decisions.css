@@ -101,3 +101,11 @@ dialog.designer{width:min(1000px,95vw)}
   #inbox{gap:3px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.runtime{font-size:12px;overflow-wrap:anywhere;color:#46556d}
+.runtime strong{text-transform:capitalize}
+.schemaRow{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;align-items:end;gap:10px;margin:17px 0}
+.schemaRow label{min-width:0;margin:0}
+.schemaRow button{align-self:end}
+.schemaRow details{grid-column:1 / -1}
+#schemaJSON{font:13px/1.5 ui-monospace,monospace;tab-size:2}
