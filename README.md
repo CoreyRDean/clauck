@@ -18,7 +18,7 @@ Use a reviewed checkout or the Studio source bundle. You need Apple’s Command 
 ./Clauck.command
 ```
 
-**Build the Mac app** on macOS 14 or later with the Apple Swift toolchain and macOS SDK. Pick a new output folder. The local build signs the app with an ad hoc signature and creates a ZIP for inspection. It has no Developer ID signature or notarization.
+**Build the Mac app** on macOS 14 or later with the Apple Swift toolchain and macOS SDK. Pick a new output folder. The local build compiles a universal app for Apple silicon and Intel, signs it with an ad hoc signature and creates a ZIP for inspection. It has no Developer ID signature or notarization.
 
 ```sh
 /usr/bin/python3 -B studio/build_mac.py "$HOME/Clauck-Preview"
@@ -49,8 +49,10 @@ Design your own form in the inspector. A model can also arrange questions or des
 
 - Drag a wire from an output to a step. Select it to change the port name or condition. Use **Outline** to work from a keyboard.
 - In **Review router**, try the two sides of a Boolean branch. In **Field notes**, inspect a typed agent response, a deterministic lookup, a separate assessment and a final human decision.
+- Trace a proposed schedule and export feedback in [Reading rehearsal](studio/GUIDE.md#explore-a-plan-before-deciding). It works offline.
+- Take a fictional museum record through [two drafts, two checks and two approvals](studio/GUIDE.md#take-a-fictional-exhibit-through-two-approvals) with **Exhibit labels**. This example requires Codex.
 - Select **Codex** for free-form edits. Inspect the data, optional storage and proposed changes before applying them. You can follow up on a proposal. Applying it never starts a run.
-- Open a child, select **Fork to edit**, make a change and select **Pin to parent**. Undo restores the earlier pin. Existing runs keep their original definition.
+- Select a child and choose **Find uses of this pin**. Open it, select **Fork to edit**, make a change and select **Pin to parent**. Undo restores the earlier pin. Existing runs keep their original definition.
 
 ## Before you enable Codex
 

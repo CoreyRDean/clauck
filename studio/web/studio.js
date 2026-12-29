@@ -593,6 +593,29 @@ function leaveChild(){
   restore(parents.pop());
   focusSelection();
 }
+async function pinUses(pin){
+  const origin=$('uses'),rev=revision,scope=epoch;
+  origin.disabled=true;
+  try{
+    const result=await api('consumers',{pin,graph});
+    if(!origin.isConnected||rev!==revision||scope!==epoch||$('modal').open) return;
+    const render=entry=>{
+      const here=entry.digest===result.current;
+      const tags=[here?'Open here':'',entry.saved?'Saved':'',entry.runs.length?entry.runs.length+' runs':''].filter(Boolean);
+      return `<details ${here?'open':''}><summary>${esc(entry.name)} · ${esc(entry.version)} · ${entry.paths.length} uses</summary>
+        <p>${esc(tags.join(' · '))}</p><div class="mono">${esc(entry.digest)}</div>
+        ${entry.paths.map(path=>'<p class="mono">'+esc(path.join(' → '))+'</p>').join('')}
+        ${entry.runs.map(r=>'<p>Run · '+esc(r.id)+' · '+esc(r.status)+'</p>').join('')}</details>`;
+    };
+    const entries=result.consumers.sort((a,b)=>Number(b.digest===result.current)-Number(a.digest===result.current));
+    modal('Uses of this pin',`<p class="mono">${esc(pin)}</p>
+      <p class="scope">${result.instances} references across ${entries.length} local graph versions. A fork changes only the parent step you repin. Saved versions and existing runs keep their pins.</p>
+      ${result.warnings.length?'<p role="alert" class="bad">Incomplete results · '+result.warnings.length+' unreadable local records.</p>':''}
+      <div class="reading" id="pinResults" tabindex="0">${entries.map(render).join('')}</div>
+      <p>Includes the open graph, saved graphs and run snapshots in this workspace. Repeats count once per reference, even at zero. Other copies and registries are outside this search.</p>`);
+    $('modal').classList.add('reader');
+  }finally{if(origin.isConnected) origin.disabled=false;}
+}
 async function repin(){
   const scope=epoch,rev=revision;
   const {digest}=await api('pin',{graph});
@@ -706,7 +729,7 @@ function inspectNode(n){
     ${field('label','Label',n.label)}${field('id','Node ID',n.id)}
     ${field('out','Output type',n.out,types)}
     ${config.length?'<hr><div class="caps">Configuration</div>':''}
-    ${config.map(key=>key==='pin'?'<pre>'+esc(c.pin)+'</pre>'+button('openChild','Open pinned graph'):
+    ${config.map(key=>key==='pin'?'<pre>'+esc(c.pin)+'</pre>'+button('openChild','Open pinned graph')+button('uses','Find uses of this pin','item'):
       field('cfg-'+key,names[key],Array.isArray(c[key])?c[key].join('\n'):c[key],options[key])).join('')}
     ${k==='review'?'<p>Connect the author first. A second wire can supply evidence derived only from that artifact.</p>':''}
     ${c.op==='documents'?'<p>Map file names to inputs. Example for a text port named note</p><pre>{"version":1,"documents":{"Overview.md":"/note"}}</pre>':''}
@@ -724,7 +747,11 @@ function inspectNode(n){
   bind('id',v=>{if(n.id!==v){rename(graph,n.id,v);selection=v;}},true);
   bind('out',v=>{n.out=v;propagate(graph);},true);
   for(const key of config){
-    if(key==='pin'){click('openChild',enterChild);continue;}
+    if(key==='pin'){
+      click('openChild',enterChild);
+      click('uses',()=>pinUses(c.pin));
+      continue;
+    }
     const update=['op','target','limit','expiresAfter'].includes(key)?bind:live;
     update('cfg-'+key,v=>{
       if(key==='target'&&!v&&k!=='review') delete c.target;

@@ -135,6 +135,9 @@ const ArchiveReader=(()=>{
             item.append(pre);
           }
         });
+        const hint=document.createElement('p');
+        hint.textContent='Formatted step data. Open Journal to read the exact record.';
+        view.prepend(hint);
       }else if(index===5){
         if(!roadmap){
           roadmap=document.createElement('div');

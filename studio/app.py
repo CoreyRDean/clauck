@@ -78,8 +78,8 @@ class Studio:
                 warnings.append('Ignored an unreadable snapshot')
         return [path for _, path in sorted(entries, reverse=True)]
 
-    def bootstrap(self):
-        graphs, runs, warnings = [], [], []
+    def saved_graphs(self, warnings):
+        graphs = []
         for path in self.snapshots(self.library, warnings):
             try:
                 g = graph.validate(graph.loads(path.read_bytes()))
@@ -87,6 +87,37 @@ class Studio:
                 graphs.append(g)
             except (ValueError, OSError, TypeError, RecursionError):
                 warnings.append('Cannot load cycle ' + path.stem)
+        return graphs
+
+    def consumers(self, data):
+        import consumers
+        graph.shape(data, 'graph pin', 'Pin lookup')
+        current = graph.validate(data['graph'])
+        warnings = []
+        with self.mutex:
+            library = self.saved_graphs(warnings)
+            saved = {graph.digest(g) for g in library}
+            frozen = {}
+            for path in self.snapshots(self.runs, warnings):
+                try:
+                    r = self.engine.read(path.stem)
+                    item = graph.validate(r['graph'])
+                    key = graph.digest(item)
+                    graph.require(r['digest'] == key, 'Changed run graph')
+                    if key not in frozen and key not in saved:
+                        library.append(item)
+                    frozen.setdefault(key, []).append(dict(id=r['id'], status=r['status']))
+                except (OSError, KeyError, ValueError, TypeError, RecursionError):
+                    warnings.append('Cannot verify one run graph')
+            report = consumers.impact(library + [current], data['pin'])
+        for info in report['consumers']:
+            digest = info['digest']
+            info.update(saved=digest in saved, runs=frozen.get(digest, []))
+        return dict(report, current=graph.digest(current), warnings=warnings)
+
+    def bootstrap(self):
+        runs, warnings = [], []
+        graphs = self.saved_graphs(warnings)
         for path in self.snapshots(self.runs, warnings):
             try:
                 run = self.engine.read(path.stem)
@@ -196,6 +227,8 @@ class Studio:
                 except (ValueError, TypeError, KeyError, OSError, RecursionError):
                     warnings.append('An earlier proposal could not be verified.')
             return dict(items=items,warnings=warnings)
+        if op == 'consumers':
+            return self.consumers(data)
         if op == 'inspect-evidence':
             import archive_reader
             return archive_reader.inspect(data)

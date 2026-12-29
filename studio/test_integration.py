@@ -28,6 +28,61 @@ class Integration(unittest.TestCase):
             return {'pass': True, 'evidence':'buds', 'feedback':'quotes cue'}, {'simulated': True}
         raise AssertionError('Unexpected inference')
 
+    def test_two_distinct_reviews_and_selected_file_approval(self):
+        import base64
+        import inspection
+        import packet
+
+        inputs = dict(artifact='Tin lighthouse', collector='A red lighthouse.\r\nUnknown maker.')
+        source = dict(name=inputs['artifact'], paragraph=inputs['collector'])
+        calls = []
+
+        def fixture(prompt, schema, cancel):
+            row = graph.loads(prompt.split('\n')[-1])
+            calls.append(row)
+            if 'criterion' in row:
+                self.assertEqual(row['sources']['inputs']['source'], source)
+                return dict(evidence='lighthouse', feedback='Fixture only', **{'pass':True}), dict(simulated=True)
+            self.assertEqual(row['inputs']['source'],source)
+            if 'brief' in schema['properties']:
+                return {'brief':'Tin lighthouse. Maker unknown.'}, dict(simulated=True)
+            self.assertEqual(row['inputs']['approved']['brief'], 'Tin lighthouse. Maker unknown.')
+            self.assertEqual(len(row['upstreamDecisions']), 1)
+            label = 'The collector recalls “A red lighthouse.”' if row['feedback'] else 'A red lighthouse.'
+            return dict(label=label), dict(simulated=True)
+
+        engine1 = engine.Engine(self.home, fixture)
+        g = examples.exhibit()
+        rid = engine1.create(g, inputs, ['inference'], call_limit=4)
+        first = engine1.advance(rid)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(first['states']['label']['attempts'], 0)
+        engine1.action(rid, 'approve', 'approved', first['states']['approved']['token'])
+        ready = engine1.advance(rid)
+        self.assertEqual(len(calls), 4)
+        prior = ready['states']['save']['token']
+        old = ready['states']['documents']['output']
+        engine1.action(rid, 'revise', 'save', prior, 'Attribute the quote')
+        limit = engine1.advance(rid)
+        self.assertEqual(limit['status'], 'limited')
+        resumed = engine.Engine(self.home, fixture)
+        resumed.action(rid, 'extend', token=limit['callHold']['token'], add=2)
+        revised = resumed.advance(rid)
+        self.assertEqual(ready['states']['approved'],revised['states']['approved'])
+        self.assertNotEqual(old['sha256'],revised['states']['documents']['output']['sha256'])
+        with self.assertRaises(ValueError):
+            resumed.action(rid, 'approve', 'save', prior)
+        resumed.action(rid, 'approve', 'save', revised['states']['save']['token'])
+        done = resumed.advance(rid)
+        self.assertEqual(len(calls), 6)
+        receipt, = inspection.bundles(done)
+        self.assertEqual(receipt['gate'], 'save')
+        raw = base64.b64decode(inspection.bundles(done, receipt)['data'])
+        docs = packet.verify(raw,receipt['sha256'])
+        self.assertEqual(docs['Collector.txt'], inputs['collector'].encode())
+        self.assertIn(b'collector recalls', docs['Gallery.md'])
+        packet.evidence(done)
+
     def test_example_runs(self):
         studio = app.Studio(self.home, self.fake)
         self.addCleanup(studio.pool.shutdown)

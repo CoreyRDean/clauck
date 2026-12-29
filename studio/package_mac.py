@@ -30,7 +30,7 @@ FILES = [
     'studio/web/evidence.js', 'studio/web/contracts.js', 'studio/test_contracts.py',
     'studio/web/forms.js', 'studio/web/inbox.js', 'studio/web/decisions.css',
     'studio/web/index.html', 'studio/web/studio.css', 'studio/web/studio.js',
-    'studio/test_runtime_portability.py', 'studio/test_composition.py',
+    'studio/consumers.py', 'studio/test_runtime_portability.py', 'studio/test_composition.py',
     'studio/test_registry_lifecycle.py', 'studio/test_mixed_parity.py',
     'studio/test_mixed_limits.py', 'studio/test_provider_pair.py',
     'studio/test_audit.py', 'studio/test_codex_adapter.py', 'studio/test_engine.py', 'studio/test_graph.py',

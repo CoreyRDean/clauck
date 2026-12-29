@@ -4,12 +4,14 @@
 
 ### Build a Cycle
 
+- A normal build now produces a universal Mac app. The optional Codex route still requires the pinned Apple silicon CLI.
 - Use the Mac window or launch the editor in a browser. The graph, text outline and JSON editor operate on the same definition.
 - Draft an edit from natural language. Inspect the exact Codex message, choose whether to keep the proposal and compare each revision before applying it.
-- Connect typed ports, run parallel branches, join conditional inputs and repeat a pinned child up to 25 times. Fork and repin one consumer at a time.
+- Connect typed ports, run parallel branches, join conditional inputs and repeat a pinned child up to 25 times. Find all local references before you fork and repin one consumer at a time.
 
 ### Run and review
 
+- Try **Exhibit labels** for two separately reviewed approvals and a private document ZIP.
 - Compare selected originals against a separately retained inventory and SHA-256. Root collections are checked before scheduling parallel inference.
 - Open a completed evidence ZIP without importing it. Check its digest, inspect approved documents, and search current and superseded assessments.
 - Inspect task dependencies, simulate a hold and export revision-specific feedback in **Reading rehearsal**. Reopen the same projection in the evidence reader.

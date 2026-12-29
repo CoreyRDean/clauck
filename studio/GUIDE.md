@@ -149,6 +149,22 @@ Select **Script**, set the operation to **program**, and choose **object** as th
 
 Each step binds a new name. Operands refer to existing names, except for `literal`, which takes a single JSON value. Other operations are `field`, `upper`, `lower`, `concat`, `add`, `equals` and `array`. Values must match their declared types. The program permits at most 32 steps and 2 MB of intermediate results. No imports, file operations or network calls are available.
 
+## Take a fictional exhibit through two approvals
+
+Open **Graphs → Exhibit labels**. Each of the two drafts and two independent checks uses one model turn. Use the [adapter guide](ADAPTER.md) to check eligibility first. For an offline example with a real human decision, use **Reading rehearsal** instead.
+
+1. **Record the source.** Use `Tin lighthouse` for the name. For the collector paragraph try `The collector remembers a red tin lighthouse on the kitchen shelf. The maker and year are unknown.` The two local checks require nonempty input.
+2. **Read the brief.** A separate reviewer gets the original inputs and the draft. Look for invented names, dates or claims of ownership. An assessment is a separate call to the same model family. It cannot establish authenticity.
+3. **Approve the brief for drafting only.** Check the original words under **Sources**. **Request changes** retires the affected judgments. A revision requires extra attempts. Check the run limit before granting them. **Reject** ends this run.
+4. **Check the label.** A new draft uses the source and the approved brief. A separate review checks the quote, attribution, length and uncertainty. The reviewer can still miss mistakes. Read the label yourself.
+5. **Inspect the exact copy.** Review the mapped files and digest before deciding. Revising this label keeps the earlier brief approval. Final approval permits a local copy. **Download reviewed ZIP** saves the reviewed documents. The separate **Private evidence** archive also contains earlier drafts, notes and decisions. No step publishes the label.
+
+## Check a shared dependency
+
+Select a pinned node and choose **Find uses of this pin**. Inspect the current definition, saved versions and run snapshots in this workspace. Follow the node names from left to right in each path. Repeated calls count as one structural reference per node. The report flags unreadable records. It cannot see unrelated workspaces, exported files or another person's copies.
+
+**Fork to edit** creates a separate draft. **Pin to parent** updates just the selected instance. Save the parent to retain that change. Reopening an earlier parent version restores its original pins. Existing runs keep the graph used at their start.
+
 ## Explore a plan before deciding
 
 Choose **Graphs → Reading rehearsal**, select **Run** and enter a title. This example needs no model. At the decision open **Roadmap**. Select a task or follow a **Needs** or **Unlocks** link. **List** gives the same tasks in scheduled order. The estimate uses relative points and one slot per owner. It does not predict a delivery date.

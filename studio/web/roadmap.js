@@ -35,10 +35,14 @@ const Roadmap=(()=>{
         note.focus();
         return;
       }
-      if(!confirm('Save the entire private note and plan references as local JSON? This will not send feedback or make a decision.')) return;
-      const data={format:1,purpose:'feedback only',...context,
-        plans:plans.filter(p=>!p.omitted).map(p=>({node:p.node,version:p.version,source:p.projection.source,ids:p.tasks.map(t=>t.id)})),
-        note:note.value};
+      const referenced=[];
+      for(const p of plans.filter(item=>!item.omitted)){
+        const ids=p.tasks.map(t=>t.id).filter(id=>note.value.includes('['+p.node+' · '+p.version.slice(0,12)+' · '+id+']'));
+        if(ids.length) referenced.push({node:p.node,version:p.version,source:p.projection.source,ids});
+      }
+      const count=referenced.reduce((n,p)=>n+p.ids.length,0);
+      if(!confirm('Save the entire private note, run and revision details with '+count+' task references as local JSON? This will not send feedback or make a decision.')) return;
+      const data={format:1,purpose:'feedback only',...context,plans:referenced,note:note.value};
       const link=document.createElement('a');
       link.href=URL.createObjectURL(new Blob([json(data)],{type:'application/json'}));
       link.download='feedback-'+context.graph.slice(0,12)+'.json';
@@ -99,7 +103,13 @@ const Roadmap=(()=>{
           levels.set(id,level);
           counts[level]=(counts[level]||0)+1;
         }
-        const width=counts.length*198-14,height=Math.max(...counts)*82+24;
+        // Separate up to twenty spanning edges. Dense plans keep a
+        // bounded viewport and the list always names every prerequisite.
+        const railCount=plan.tasks.reduce((sum,t)=>sum+t.needs.filter(
+          prev=>levels.get(t.id)-levels.get(prev)>1).length,0);
+        const top=Math.min(20,railCount)*6;
+        const width=counts.length*198-14,height=Math.max(...counts)*82+24+top;
+        let rail=0;
         // Keep each column close to the vertical order of its prerequisites.
         const order=new Map(),lanes=[];
         for(let level=0;level<counts.length;level++){
@@ -115,18 +125,18 @@ const Roadmap=(()=>{
         for(const {id} of map?lanes:p.schedule){
           const task=byId.get(id), level=levels.get(id), row=used[level]||0;
           used[level]=row+1;
-          const x=12+198*level, y=16+row*82+(Math.max(...counts)-counts[level])*41;
+          const x=12+198*level, y=top+16+row*82+(Math.max(...counts)-counts[level])*41;
           coords.set(id,{x,y});
           if(map) for(const prev of task.needs){
             const from=coords.get(prev), a=from.x+158, b=from.y+32, end=y+32;
             const path=x-a<60?`M${a} ${b} C${a+22} ${b} ${x-22} ${end} ${x} ${end}`:
-              `M${a} ${b} H${a+16} V7 H${x-16} V${end} H${x}`;
+              `M${a} ${b} H${a+16} V${7+6*(rail++%20)} H${x-16} V${end} H${x}`;
             wires.push(`<path d="${path}" data-a="${esc(prev)}" data-b="${esc(id)}"/>`);
           }
           const label=status(id);
           const desc=map?task.output:task.output+' · Needs '+(task.needs.join(', ')||'none');
           buttons.push(`<button data-task="${esc(id)}" class="${hold&&s.affected.includes(id)?'blockedTask':''}"
-            ${map?'style="left:'+x+'px;top:'+y+'px"':''} aria-label="${esc(id+' · '+task.output+' · '+task.owner+' · '+task.points+' points · '+label)}">
+            ${map?'style="left:'+x+'px;top:'+y+'px"':''} aria-label="${esc(id+' · '+task.output+' · '+task.owner+' · '+task.points+' points · Needs '+(task.needs.join(', ')||'none')+' · '+label)}">
             <span class="row"><strong class="cut">${esc(id)}</strong><small>${esc(label||task.points+' pt')}</small></span>
             <span class="taskOutput">${esc(desc)}</span></button>`);
         }

@@ -32,8 +32,9 @@ class ProviderPair(unittest.TestCase):
 
     def exercise(self, use_codex, invalid):
         answer = {'title': False if invalid else 'Garden'}
+        frozen = graph.encode([self.inputs, self.grants])
         requests = []
-        receipts = []
+        receipts, failures = [], []
 
         def dispatch(prompt, schema, *, cancel):
             requests.append((prompt, copy.deepcopy(schema)))
@@ -43,7 +44,11 @@ class ProviderPair(unittest.TestCase):
             self.offline.prompt = prompt
             self.offline.raw = json.dumps(answer)
             with patch.object(wire, 'SCHEMA', schema):
-                result, receipt = codex_adapter.invoke(prompt, schema, cancel)
+                try:
+                    result, receipt = codex_adapter.invoke(prompt, schema, cancel)
+                except codex_adapter.AdapterError as exc:
+                    failures.append((exc.code, exc.attempted))
+                    raise
             receipts.append(receipt)
             return result, receipt
 
@@ -57,6 +62,8 @@ class ProviderPair(unittest.TestCase):
         run = service.advance(key)
         invoke.assert_called_once()
         self.assertEqual(len(self.offline.children), int(use_codex))
+        self.assertEqual(graph.encode([self.inputs, self.grants]), frozen)
+        self.assertEqual(failures, [('invalid_output', True)] if invalid and use_codex else [])
         self.assertEqual(graph.encode(self.definition), self.original)
         self.assertEqual(graph.encode(run['graph']), self.original)
         self.assertEqual(run['grants'], ['inference'])
@@ -96,7 +103,8 @@ class ProviderPair(unittest.TestCase):
                 receipt, = receipts
                 self.assertEqual(receipt['outcome'], 'completed')
                 self.assertEqual(receipt['speed'], 'default')
-                self.assertTrue(meta)
+                for field in ('model', 'adapter', 'version', 'provider', 'effort', 'tools', 'includedCheck'):
+                    self.assertEqual(meta[field], receipt[field])
                 for field in ('synthetic-sensitive-value', 'balance', 'email',
                               'accountId', 'Garden', prompt):
                     self.assertNotIn(field, json.dumps([receipt, meta]))

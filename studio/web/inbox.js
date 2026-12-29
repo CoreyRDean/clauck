@@ -16,6 +16,11 @@ const Inbox = (() => {
     if(!active) return;
     $('reviewAnswers').hidden=!!expired(active.ticket);
     $('renew').hidden=!expired(active.ticket);
+    if(!active.sending&&expired(active.ticket)&&['approve','respond'].includes(active.command)){
+      active.command=null;
+      toggle(false);
+      notify('This decision expired. Renew the window and review it again.');
+    }
     const i=items.findIndex(t=>key(t)===key(active.ticket));
     if($('place')) $('place').textContent=i<0?'Request changed':`${i+1} of ${count} waiting`;
     if($('later')) $('later').textContent=items.some(t=>key(t)!==key(active.ticket)&&!postponed.has(key(t)))?'Save & next':'Save for later';
@@ -301,6 +306,11 @@ const Inbox = (() => {
   async function submit(session){
     if(active!==session||session.sending||!session.command||!$('stale').hidden) return;
     const {ticket,view,command}=session;
+    if(expired(ticket)&&['approve','respond'].includes(command)){
+      session.command=null;
+      toggle(false);
+      throw Error('This decision expired. Renew the window and review it again.');
+    }
     const note=$('note').value;
     if(command==='revise'&&!note.trim()) throw Error('Describe the change you need.');
     session.generation++;

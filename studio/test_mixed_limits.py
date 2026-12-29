@@ -19,8 +19,9 @@ MAXIMUM = 3
 
 class MixedLimits(unittest.TestCase):
     def proposed(self):
-        source = examples.library()[2]
-        source['name'] = 'Observation draft'
+        source = examples.cycle('Observation draft', [
+            examples.node('note', 'Observation', 'input', 0)
+        ], [])
         frozen = graph.encode(source)
 
         def reply(prompt, schema):
@@ -28,11 +29,14 @@ class MixedLimits(unittest.TestCase):
             request = graph.loads(prompt[len(builder.RULES):])
             draft = request['current']
             self.assertEqual(draft['name'], 'Observation draft')
-            draft['name'] = 'Field notes'
-            return dict(graph=graph.encode(draft).decode(), summary='Rename workflow',
+            # Simulate a full proposal from the single input. Manual and
+            # simulated paths share the same frozen target for scoring.
+            answer = examples.library()[2]
+            self.assertEqual(draft['nodes'][0], answer['nodes'][0])
+            return dict(graph=graph.encode(answer).decode(), summary='Build field note workflow',
                         question=''), {'simulated': True}
 
-        result = builder.propose(source, 'Rename this workflow to Field notes', reply)
+        result = builder.propose(source, 'Classify a season, look up its cue, draft a field note, check and request approval.', reply)
         self.assertEqual(graph.encode(source), frozen)
         self.assertEqual(result['base'], graph.digest(source))
         self.assertEqual(result['effects'], ['inference'])
@@ -91,8 +95,11 @@ class MixedLimits(unittest.TestCase):
                 held = service.advance(rid)
                 self.assertEqual(held['callHold'], hold)
                 self.check_calls(held, calls, cap)
+                checkpoint = service.read(rid)
+                self.assertEqual(checkpoint['grants'], ['inference'])
                 with self.assertRaises(ValueError):
                     service.action(rid, 'extend', token='invalid', add=1)
+                self.assertEqual(checkpoint, service.read(rid))
                 self.check_calls(service.read(rid), calls, cap)
                 service.action(rid, 'extend', token=hold['token'], add=MAXIMUM - cap)
                 run = service.advance(rid)

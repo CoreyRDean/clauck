@@ -46,6 +46,41 @@ class Composition(unittest.TestCase):
         self.original = child()
         self.pin = graph.digest(self.original)
 
+    def test_trace_all_saved_and_frozen_instances_without_editing(self):
+        import app
+        import consumers
+        outer = cycle('Outer', [
+            node('raw', 'Raw', 'input', 0),
+            node('step', 'Run twice', 'repeat', 1, pin=self.pin, limit=2)
+        ], [('raw','step')], [self.original])
+        a = pair(self.original, self.original)
+        b = pair(outer, outer)
+        c = pair(self.original, child('upper','1.1.0'))
+        host = app.Studio(self.service.root/'impact')
+        self.addCleanup(host.stop)
+        for g in (a, self.original):
+            host.request('save', dict(graph=g))
+        rid = host.engine.create(b, dict(a='alpha',b='beta'), [])
+        before = host.engine.read(rid)
+        report = host.request('consumers', dict(pin=self.pin, graph=c))
+        entries = {entry['digest']:entry for entry in report['consumers']}
+        self.assertEqual((report['instances'],report['warnings']), (5,[]))
+        self.assertEqual(entries[graph.digest(a)]['paths'], [['left'],['right']])
+        self.assertTrue(entries[graph.digest(a)]['saved'])
+        self.assertEqual(entries[graph.digest(b)]['paths'], [['left','step'],['right','step']])
+        self.assertEqual(entries[graph.digest(b)]['runs'], [dict(id=rid,status='ready')])
+        self.assertEqual(entries[report['current']]['paths'], [['left']])
+        self.assertEqual(before, host.engine.read(rid))
+        self.assertNotIn('alpha', str(report))
+        self.assertNotIn(self.pin, entries)
+        self.assertEqual(consumers.impact([a,a],self.pin)['instances'], 2)
+        self.assertEqual(consumers.impact([a],'0'*64)['instances'], 0)
+        (host.library/'broken.json').write_text('invalid')
+        self.assertTrue(host.request('consumers', dict(pin=self.pin,graph=a))['warnings'])
+        for bad in (None,False,'not-a-digest'):
+            with self.assertRaises(ValueError):
+                consumers.impact([a],bad)
+
     def proposed(self):
         source = cycle('Pair', [node('a', 'First', 'input', 0, 60),
                                 node('left', 'left', 'cycle', 1, 60, pin=self.pin)],
