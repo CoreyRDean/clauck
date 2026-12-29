@@ -83,20 +83,21 @@ class Inbox:
         return payload['draft'], checksum
 
     def read(self, rid, node, token):
-        with self.service._edit(self.service._path(rid), inspect_only=True) as run:
-            view = inspection.decision(run, node, token)
-            path = self._file(rid, node, view['occurrence'])
-            draft, revision = self._load(path, view['digest'])
-            return dict(view, draft=draft, draftVersion=revision, runName=run['graph']['name'])
+        run = self.service.peek(rid)
+        view = inspection.decision(run, node, token)
+        path = self._file(rid, node, view['occurrence'])
+        draft, revision = self._load(path, view['digest'])
+        return dict(view, draft=draft, draftVersion=revision, runName=run['graph']['name'])
 
     def preview(self, data):
         rid, node, token = (data[k] for k in ('id','node','token'))
-        with self.service._edit(self.service._path(rid)) as run:
-            view = inspection.decision(run, node, token)
-            graph.require(view['isForm'] and view['digest'] == data['candidate'],
-                          'Decision changed. Check this version again.')
-            values = gates.parse(view['candidate'], data['raw'])
-            return dict(answers=values, digest=graph.digest(values))
+        run = self.service.peek(rid)
+        graph.require(not run.get('needsBaseline'), 'Reconcile this run before reviewing a decision.')
+        view = inspection.decision(run, node, token)
+        graph.require(view['isForm'] and view['digest'] == data['candidate'],
+                      'Decision changed. Check this version again.')
+        values = gates.parse(view['candidate'], data['raw'])
+        return dict(answers=values, digest=graph.digest(values))
 
     def defer(self, data):
         rid, node, token = (data[k] for k in ('id','node','token'))

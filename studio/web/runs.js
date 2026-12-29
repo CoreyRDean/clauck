@@ -19,7 +19,7 @@ const RunInspector=(()=>{
   function list(){
     const q=query.trim().toLocaleLowerCase();
     const rows=runs.map((r,i)=>({r,i})).filter(({r})=>(filter==='all'||filter===group(r))&&
-      (!q||[r.name,r.id,r.digest,r.status].join(' ').toLocaleLowerCase().includes(q)));
+      (!q||[r.name,r.id,r.digest,r.status,r.recovery?'interrupted':'',r.baseline?'unverified':''].join(' ').toLocaleLowerCase().includes(q)));
     $('runRows').innerHTML=rows.map(({r,i})=>`<button id="run${i}" class="item runRow" data-run="${esc(r.id)}">
       <span class="row"><strong class="cut grow">${esc(r.name)}</strong>${badge(r.recovery?'interrupted':r.baseline?'unverified':r.status)}</span>
       <span class="row"><small>${esc(time(r.when))}</small><span class="grow"></span><small>${r.done} of ${r.total} settled</small></span>
@@ -52,10 +52,17 @@ const RunInspector=(()=>{
     if(!run&&$('runRows')){
       $('runWarning').textContent=data.warnings?.length?'Some journals could not be verified. Check the private workspace.':'';
       if(changed){
-        const focus=document.activeElement?.dataset?.run,top=$('panel').scrollTop;
+        const old=document.activeElement,top=$('panel').scrollTop;
+        const pos=[...$('runRows').children].indexOf(old);
         list();
-        if(focus) $('runRows').querySelector('[data-run="'+focus+'"]')?.focus({preventScroll:true});
         $('panel').scrollTop=top;
+        if(pos>=0&&old.dataset.run){
+          const rows=[...$('runRows').querySelectorAll('button[data-run]')];
+          const match=rows.find(b=>b.dataset.run===old.dataset.run);
+          const next=match||rows[Math.min(pos,rows.length-1)]||$('filter-'+filter);
+          next.focus({preventScroll:true});
+          next.scrollIntoView({block:'nearest'});
+        }
       }
     }
     const summary=run&&runs.find(r=>r.id===run.id);
@@ -98,7 +105,7 @@ const RunInspector=(()=>{
         <span class="${liveNow?'inFlight':''}">${esc(status)}</span></div>
       <progress aria-label="Settled steps including skipped branches" max="${total||1}" value="${done+skips}"></progress>
       <div class="row"><small class="grow">v${esc(run.graph.version)} · ${esc(run.digest.slice(0,10))} · #${run.events.at(-1).seq}</small>
-      <button id="followRun" aria-pressed="${following}" title="Follow the active step. Picking a node stops following.">${following?'Following':'Follow step'}</button></div>
+      <button id="followRun" aria-label="Follow active step" aria-pressed="${following}" title="Follow the active step. Picking a node stops following.">${following?'Following':'Follow step'}</button></div>
       <div id="liveAlert" role="status" class="bad"></div></section>`;
   }
   const uses={waiting:'Waiting on an upstream step',inactive:'Inactive branch',used:'Received',prior:'Previous attempt',
@@ -116,7 +123,7 @@ const RunInspector=(()=>{
       const verified=['used','next','prior'].includes(p.use)&&source?.status==='completed'&&p.version===source.version;
       return `<section class="tracePort"><div class="row"><strong class="grow">${esc(p.port)}</strong>
         <small>${esc(uses[p.use])}</small></div>
-        <button id="sourceStep${i}" class="sourceStep" title="Inspect source">← ${esc(p.source)}${p.version?' · '+esc(p.version.slice(0,9)):''}</button>
+        <button id="sourceStep${i}" class="sourceStep" aria-label="Inspect source ${esc(p.source)} for ${esc(p.port)}" title="Inspect source">← ${esc(p.source)}${p.version?' · '+esc(p.version.slice(0,9)):''}</button>
         ${p.condition!=='always'?'<small>Condition · '+esc(p.condition)+'</small>':''}
         ${verified?value(source.output):''}</section>`;
     }).join('');
@@ -147,7 +154,7 @@ const RunInspector=(()=>{
     const rows=run.events.filter(e=>allEvents||e.node===runNode).reverse();
     return `<div class="row traceLogHead"><small class="grow">${rows.length} events · newest first</small>
         ${button('logScope',allEvents?'This step':'Whole run','')}</div>
-      <ol class="traceLog" aria-label="Execution events">${rows.slice(0,limit).map(e=>`<li>
+      <ol class="traceLog" aria-label="Execution events">${rows.slice(0,limit).map(e=>`<li tabindex="-1" id="logEvent${e.seq}">
         <time>#${e.seq} · ${esc(time(e.time,true))}</time>
         ${allEvents&&e.node?'<div class="mono">'+esc(e.node)+'</div>':''}
         <span>${esc(eventLabel(e))}</span></li>`).join('')}</ol>
@@ -169,14 +176,34 @@ const RunInspector=(()=>{
       $('followRun')?.focus({preventScroll:true});
     });
     if(!info) return;
+    const hold=()=>{
+      if(!following)return;
+      manual();
+      $('followRun').textContent='Follow step';
+      $('followRun').setAttribute('aria-pressed','false');
+    };
+    const body=document.querySelector('.traceBody');
+    body.onfocusin=hold;
+    body.onpointerdown=hold;
+    body.querySelectorAll('pre').forEach((el,i)=>{el.id='traceValue'+i;el.onscroll=hold;});
     for(const key of ['inputs','output','log']) click('step-'+key,()=>{
+      manual();
       pane=key;limit=30;
       runPanel();
       $('step-'+key).focus({preventScroll:true});
     });
-    info.ports.forEach((p,i)=>{if($('sourceStep'+i)) click('sourceStep'+i,()=>seekRun(p.source));});
+    info.ports.forEach((p,i)=>{if($('sourceStep'+i)) click('sourceStep'+i,()=>{
+      pane='output';
+      seekRun(p.source);
+      $('stepPath')?.focus();
+    });});
     if($('logScope')) click('logScope',()=>{allEvents=!allEvents;limit=30;runPanel();$('logScope').focus({preventScroll:true});});
-    if($('olderEvents')) click('olderEvents',()=>{limit+=30;runPanel();});
+    if($('olderEvents')) click('olderEvents',()=>{
+      const index=limit;
+      limit+=30;runPanel();
+      const target=document.querySelectorAll('.traceLog li')[index]||$('logScope');
+      target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});
+    });
   }
   return {counts,index,receive,start,manual,focus,move,next,progress,view,bind};
 })();

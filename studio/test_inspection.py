@@ -162,8 +162,11 @@ class InspectionTests(unittest.TestCase):
         rid = e.create(g, {'source': 'May'}, ['inference'])
         wait = e.advance(rid)['states']['gate']
         with patch('engine.time.time', return_value=wait['expiresAt'] + 10):
-            with self.assertRaisesRegex(ValueError, 'expired'):
-                e.action(rid, 'approve', 'gate', wait['token'])
+            before = e.peek(rid)
+            for command in ('approve','reject','revise'):
+                with self.assertRaisesRegex(ValueError, 'expired'):
+                    e.action(rid, command, 'gate', wait['token'])
+                self.assertEqual(before,e.peek(rid))
             updated = e.action(rid, 'refresh', 'gate', wait['token'])
             with self.assertRaisesRegex(ValueError, 'stale'):
                 e.action(rid, 'approve', 'gate', wait['token'])

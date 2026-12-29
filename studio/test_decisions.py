@@ -181,6 +181,26 @@ class InboxTests(unittest.TestCase):
         self.assertEqual(restored['digest'],view['digest'])
         self.assertEqual(len(self.calls),1)
 
+    def test_read_and_preview_never_choose_a_pending_checkpoint(self):
+        import retention
+        rid = self.engine.create(examples.compare(),{'left':'One','right':'Two'},[])
+        held = self.engine.advance(rid)
+        node = held['states']['settings']
+        data = dict(id=rid,node='settings',token=node['token'],candidate=graph.digest(node['candidate']),
+                    raw=dict(includeTitle=False,width='0.0'))
+        lock = self.engine._path(rid).with_suffix('.lock')
+        request = held['events'][0]['request']
+        observed = bytes.fromhex(graph.digest(held))
+        retention._write(lock,request,observed,bytes(32))
+        def evidence():
+            return {p.name:(p.stat().st_ino,p.read_bytes()) for p in lock.parent.iterdir()}
+        before = evidence()
+        self.studio.request('decision',data)
+        self.studio.request('preview-answers',data)
+        self.assertEqual(evidence(),before)
+        self.engine.action(rid,'pause')
+        self.assertFalse(retention._head(lock,request)[1])
+
     def test_checked_preview_preserves_exact_number_and_rejects_edits(self):
         g = examples.compare()
         rid = self.engine.create(g,{'left':'One','right':'Two'},[])

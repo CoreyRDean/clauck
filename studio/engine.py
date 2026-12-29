@@ -340,7 +340,12 @@ def _recover(run, plan):
             state["status"] = "ready"
         _event(run, "interrupted", key, status=state["status"])
     status = _status(run)
-    if run["status"] not in ("paused", status):
+    if run["status"] == "running" and run.pop("singleDispatch", False) and status != "completed":
+        # The attempt may already have committed. Its stop boundary survives
+        # a crash between the last worker checkpoint and the scheduler loop.
+        run["status"] = "paused"
+        _event(run, "settled", status="paused", interrupted=True)
+    elif run["status"] not in ("paused", status):
         run["status"] = status
         _event(run, "recovered", status=status)
 
@@ -433,6 +438,8 @@ class Engine:
         run = dict(protocol=4 if call_limit is not None else 3, id=run_id, graph=graph, digest=spec.digest(graph), inputs=inputs,
                    grants=sorted(set(grants)), status="ready", events=[],
                    states={key: _ready() for key in plan.nodes})
+        if step:
+            run["nextStep"] = True
         params = {}
         if call_limit is not None:
             run["callBudget"] = dict(initial=call_limit, maximum=call_limit, used=0)
@@ -560,8 +567,9 @@ class Engine:
                          "Reopen this journal and check the current evidence")
                 retention.baseline(path.with_suffix(".lock"), _binding(run), expected)
 
-    def action(self, run_id, command, node="", token="", note="", *, answers=None, candidate=None, draft_guard=None, add=None, expected=None):
+    def action(self, run_id, command, node="", token="", note="", *, answers=None, candidate=None, draft_guard=None, add=None, expected=None, step=False):
         privacy.screen([note, answers])
+        _require(type(step) is bool and (not step or command == "resume"), "invalid step mode")
         _require(command == "extend" or add is None, "extra attempts require an extension")
         _require(command == "respond" or answers is None and candidate is None,
                  "answers require a response action")
@@ -589,6 +597,8 @@ class Engine:
                 run.pop("callHold")
                 run["status"] = _status(run)
             elif command == "pause":
+                run.pop("singleDispatch", None)
+                run.pop("nextStep", None)
                 run["status"] = "paused"
             elif command == "resume":
                 _require(status == "paused", "run is not paused")
@@ -599,6 +609,9 @@ class Engine:
                 with _lock(self._path(run_id).with_suffix(".worker"), wait=False) as idle:
                     _require(idle, "Wait for the running steps to finish pausing.")
                 run["status"] = _status(run)
+                binding["step"] = step
+                if step:
+                    run["nextStep"] = True
             elif command == "cancel":
                 run["status"] = "cancelled"
             else:
@@ -606,6 +619,9 @@ class Engine:
                 state = states[node]
                 plan = _Plan(run["graph"])
                 if command == "retry":
+                    if state["status"] == "failed":
+                        _require(not token and type(expected) is int and expected == run["events"][-1]["seq"],
+                                 "The failed attempt changed. Refresh before retrying.")
                     self._retry(state, token, note)
                 else:
                     _require(state.get("token") and state["token"] == token, "stale gate token")
@@ -624,6 +640,9 @@ class Engine:
                             occurrence = next(e["seq"] for e in reversed(run["events"])
                                               if e["event"] == "waiting" and e["node"] == node)
                             draft_guard(spec.digest(proposed), occurrence)
+                    if waiting and command in ("revise", "reject"):
+                        decision_time = time.time()
+                        _require(state.get("expiresAt", math.inf) > decision_time, "gate expired")
                     if command == "refresh" and waiting:
                         lifetime = plan.nodes[node]["config"].get("expiresAfter")
                         _require(lifetime and state["expiresAt"] <= time.time(), "gate is still current")
@@ -729,29 +748,44 @@ class Engine:
                 fresh["feedback"] = fresh.get("feedback", []) + [dict(item, previous=old["output"])]
             states[name] = fresh
 
-    def advance(self, run_id, step=False):
+    def advance(self, run_id, step=False, *, expected=None):
         path = self._path(run_id)
-        _require(path.is_file(), "unknown run")
+        _require(path.is_file() and type(step) is bool, "unknown run or step mode")
+        # Bind queued work before waiting. Unrelated decisions in the same
+        # execution may drain in either order, but a pause invalidates the queue.
+        if expected is None:
+            expected = self.peek(run_id)["events"][-1]["seq"]
         with _lock(path.with_suffix(".worker")), ThreadPoolExecutor(WORKERS) as pool:
             with self._edit(path) as run:
+                _require(type(expected) is int and 1 <= expected <= len(run["events"]), "invalid checkpoint")
+                if any(e["event"] in ("pause", "resume") or e.get("status") == "paused"
+                       for e in run["events"][expected:]):
+                    return run
                 plan = _Plan(run["graph"])
                 _recover(run, plan)
+                step = step or run.get("nextStep", False)
             stepped = False
             while True:
                 with self._edit(path) as run:
                     if run["status"] in FINAL | {"paused", "uncertain"}:
                         return run
-                    batch = [] if stepped else self._schedule(run, plan, 1 if step else WORKERS)
+                    uncertain = any(s["status"] == "uncertain" for s in run["states"].values())
+                    batch = [] if stepped or uncertain else self._schedule(run, plan, 1 if step else WORKERS)
                     if not batch:
                         status = _status(run)
-                        if stepped and status == "ready":
-                            status = "paused"
+                        if stepped:
+                            run.pop("singleDispatch", None)
+                            if status != "completed":
+                                status = "paused"
                         _require(status != "ready", "no runnable nodes")
                         if status != run["status"]:
                             run["status"] = status
                             _event(run, "settled", status=status)
                         return run
                     run["status"] = "running"
+                    if step:
+                        run.pop("nextStep", None)
+                        run["singleDispatch"] = True
                 # Persist the entire dispatch before starting any work. Each
                 # worker commits independently even if another worker stalls.
                 futures = [pool.submit(self._execute, path, plan, k, run, values)

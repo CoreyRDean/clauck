@@ -1517,6 +1517,8 @@ async function refreshRun(){
     const scroll=$('panel').scrollTop;
     const open=Array.from($('panel').querySelectorAll('details[open]'),d=>d.id);
     const keyboard=$('panel').contains(document.activeElement)?document.activeElement.id:'';
+    const anchor=Array.from($('panel').querySelectorAll('.traceLog li')).find(el=>el.getBoundingClientRect().bottom>=$('panel').getBoundingClientRect().top);
+    const anchorTop=anchor?.getBoundingClientRect().top;
     const offsets=Array.from($('panel').querySelectorAll('.traceValue'),el=>[el.scrollTop,el.scrollLeft]);
     if(focus&&focus!==runNode&&tab==='runs') RunInspector.move(focus);
     else{
@@ -1527,8 +1529,10 @@ async function refreshRun(){
         $('panel').querySelectorAll('.traceValue').forEach((el,i)=>{
           if(offsets[i]) [el.scrollTop,el.scrollLeft]=offsets[i];
         });
-        if(keyboard&&$(keyboard)) $(keyboard).focus({preventScroll:true});
+        if(keyboard) ($(keyboard)||$('stepPath')||$('refresh')).focus({preventScroll:true});
         $('panel').scrollTop=scroll;
+        if(anchor&&$(anchor.id)&&scroll&&anchorTop<$('panel').getBoundingClientRect().bottom)
+          $('panel').scrollTop+=$(anchor.id).getBoundingClientRect().top-anchorTop;
       }
     }
   }
@@ -1551,7 +1555,7 @@ function commands(status){
 function decisions(state){
   if(!state||!current()||qualified(current().id)!==runNode) return [];
   if(state.status==='waiting'&&state.token){
-    if(state.expiresAt && Date.now()>=1000*state.expiresAt) return ['refresh','reject'];
+    if(state.expiresAt && Date.now()>=1000*state.expiresAt) return ['refresh'];
     if(current()?.config.form) return ['respond','reject'];
     return current()?.config.target?['approve','revise','reject']:['approve','reject'];
   }
@@ -1566,7 +1570,7 @@ function commandButton(cmd){
 function actionDialog(command,atNode){
   const id=run.id,target=atNode?runNode:'',state=run.states[target];
   const token=command==='extend'?run.callHold.token:state?.token||'';
-  const expected=['step','resume'].includes(command)?run.events.at(-1).seq:undefined;
+  const expected=['step','resume','retry'].includes(command)?run.events.at(-1).seq:undefined;
   const confirmAction=['cancel','approve','revise','reject','retry','extend'].includes(command);
   if(command==='extend'){
     const {maximum}=run.callBudget;
@@ -1611,7 +1615,7 @@ function actionDialog(command,atNode){
       if(id!==run?.id) return;
       if(result.id!==id) await openRun(result.id);
       else{
-        if(command==='step') RunInspector.start();
+        if(['step','resume','continue'].includes(command)) RunInspector.start();
         await refreshRun();
         if(['retry','resume','continue','revise','extend'].includes(command)) Inbox.follow(id);
         if(!['ready','running'].includes(run?.status)) polling=setTimeout(guard(refreshRun),800);
@@ -1718,7 +1722,7 @@ function runPanel(){
     ${run.workerWarning?'<p role="alert" class="bad">'+esc(run.workerWarning)+'</p>':''}
     <div class="row wrap runControls">${controls.map(commandButton).join('')}${button('refresh','Refresh')}</div>
     ${draining?'<p>Pausing after the current steps finish…</p>':run.status==='paused'&&!run.needsRecovery?'<p class="stepHelp">Step starts one ready step or one review criterion. Resume continues all ready branches.</p>':''}
-    ${state?`<hr><div class="row"><h3 class="grow stepPath">${esc(runNode)}</h3>${badge(visibleStatus(runNode))}</div>
+    ${state?`<hr><div class="row"><h3 class="grow stepPath" id="stepPath" tabindex="-1">${esc(runNode)}</h3>${badge(visibleStatus(runNode))}</div>
       ${pinned(current())?nestedButtons():''}
       ${incomingEvidence()}
       ${state.error?'<pre class="bad">'+esc(typeof state.error==='string'?explain(state.error):json(state.error))+'</pre>':''}

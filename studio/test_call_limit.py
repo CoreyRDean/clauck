@@ -233,7 +233,7 @@ class Limits(unittest.TestCase):
         self.assertEqual(r['states']['left']['status'],'failed')
         self.assertEqual(r['callBudget']['used'],1)
         self.assertEqual(r['status'],'limited')
-        self.service.action(rid,'retry','left')
+        self.service.action(rid,'retry','left',expected=r['events'][-1]['seq'])
         blocked=self.service.advance(rid)
         self.assertEqual(blocked['status'],'limited')
         self.assertEqual(blocked['states']['left']['attempts'],1)

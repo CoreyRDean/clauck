@@ -8,15 +8,19 @@ const Inbox = (() => {
   const expired=t=>t.expiresAt&&Date.now()>=1000*t.expiresAt;
   const names={manual:'Form',adaptive:'Agent questions',guided:'Agent layout',approval:'Approval'};
   let items=[],warnings=[],reading=0,following='',active=null,opening=0,lastFocus=null;
+  function expiryControls(){
+    const closed=!!expired(active.ticket);
+    for(const name of ['reviewAnswers','decline','revise']) if($(name)) $(name).hidden=closed;
+    $('renew').hidden=!closed;
+  }
   function update(){
     const count=items.length;
     $('inboxCount').textContent=String(count);
     $('inbox').classList.toggle('pending',!!count);
     $('inbox').setAttribute('aria-label','Decision inbox · '+count+' waiting');
     if(!active) return;
-    $('reviewAnswers').hidden=!!expired(active.ticket);
-    $('renew').hidden=!expired(active.ticket);
-    if(!active.sending&&expired(active.ticket)&&['approve','respond'].includes(active.command)){
+    expiryControls();
+    if(!active.sending&&expired(active.ticket)&&['approve','respond','reject','revise'].includes(active.command)){
       active.command=null;
       toggle(false);
       notify('This decision expired. Renew the window and review it again.');
@@ -207,8 +211,7 @@ const Inbox = (() => {
   function toggle(confirming){
     $('responseBody').hidden=$('decisionActions').hidden=confirming;
     $('confirmation').hidden=$('finalActions').hidden=!confirming;
-    $('reviewAnswers').hidden=!!expired(active.ticket);
-    $('renew').hidden=!expired(active.ticket);
+    expiryControls();
     focus();
   }
   function draft(view){
@@ -261,7 +264,7 @@ const Inbox = (() => {
     if(active!==session||session.sending) return;
     const {ticket,view}=session;
     const generation=++session.generation;
-    if(expired(ticket)&&['approve','respond'].includes(command)){
+    if(expired(ticket)&&['approve','respond','reject','revise'].includes(command)){
       toggle(false);
       throw Error('This decision expired. Renew the window to continue.');
     }
@@ -307,7 +310,7 @@ const Inbox = (() => {
   async function submit(session){
     if(active!==session||session.sending||!session.command||!$('stale').hidden) return;
     const {ticket,view,command}=session;
-    if(expired(ticket)&&['approve','respond'].includes(command)){
+    if(expired(ticket)&&['approve','respond','reject','revise'].includes(command)){
       session.command=null;
       toggle(false);
       throw Error('This decision expired. Renew the window and review it again.');

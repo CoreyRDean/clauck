@@ -139,7 +139,7 @@ class Contracts(unittest.TestCase):
         self.assertEqual('failed',run['states']['check']['status'])
         self.assertIn('$.guests',run['states']['check']['error'])
         self.assertEqual(0,run['states']['guests']['attempts'])
-        self.service.action(run['id'],'retry','check')
+        self.service.action(run['id'],'retry','check',expected=run['events'][-1]['seq'])
         run = self.service.advance(run['id'])
         self.assertEqual(2,run['states']['check']['attempts'])
         self.assertEqual(2,len(self.calls))

@@ -237,12 +237,12 @@ class Studio:
         privacy.screen(record)
         return dict(builder.reopen(record), receipt=key)
 
-    def schedule(self, key, step):
+    def schedule(self, key, step, expected):
         with self.mutex:
             if self.stopping:
                 raise ValueError('Studio is closing. Reopen this run in the next session.')
             self.active[key] = self.active.get(key, 0) + 1
-            self.pool.submit(self.advance, key, step)
+            self.pool.submit(self.advance, key, step, expected)
 
     def stop(self):
         """Checkpoint only work scheduled by this window before closing."""
@@ -267,9 +267,9 @@ class Studio:
             if status in ('ready', 'running') or (key in uncertain and status not in engine.FINAL):
                 raise RuntimeError('Could not confirm a safe stop. Inspect the run journal.')
 
-    def advance(self, key, step):
+    def advance(self, key, step, expected):
         try:
-            self.engine.advance(key, step=step)
+            self.engine.advance(key, step=step, expected=expected)
             self.errors.pop(key, None)
         except Exception as error:
             self.errors[key] = 'Worker stopped. Inspect the journal. ' + type(error).__name__
@@ -445,7 +445,7 @@ class Studio:
             key, created = self.engine.create_once(g, inputs, data['grants'], occurrence, data.get('step', False),
                                                    call_limit=data.get('callLimit'))
             if created:
-                self.schedule(key, data.get('step', False))
+                self.schedule(key, data.get('step', False), 1)
             return dict(id=key, created=created)
         if op == 'inbox':
             warnings = []
@@ -548,7 +548,7 @@ class Studio:
                 current = self.engine.read(key)
                 graph.require(current['status'] == 'ready' and not current.get('needsBaseline'),
                               'Reconcile the older record or reopen the run')
-                self.schedule(key, False)
+                self.schedule(key, False, current['events'][-1]['seq'])
                 return dict(id=key)
             if command == 'step':
                 command = 'resume'
@@ -559,12 +559,12 @@ class Studio:
                               'Review the exact response again.')
                 answers = parsed['answers']
             result = self.engine.action(key, command, answers=answers, add=data.get('add'), expected=data.get('expected'),
-                                        candidate=data.get('candidate'),
+                                        candidate=data.get('candidate'), step=data['command']=='step',
                                         draft_guard=lambda digest,seq:self.inbox.check_draft(
                                             key,data['node'],data.get('draftVersion',''),digest,seq), **{
                 field: data.get(field, '') for field in ('node', 'token', 'note')})
             if command in ('resume', 'extend', 'approve', 'respond', 'revise', 'retry') and result['status'] != 'paused':
-                self.schedule(key, data['command'] == 'step')
+                self.schedule(key, data['command'] == 'step', result['events'][-1]['seq'])
             return dict(id=key)
         raise ValueError('Unknown operation')
 
