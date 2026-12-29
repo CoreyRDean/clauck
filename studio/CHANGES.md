@@ -2,6 +2,12 @@
 
 ## Unreleased Mac preview
 
+### Run inspector
+
+- Find active runs, follow work inside pinned Cycles and inspect recorded inputs, outputs and events for each step.
+- Pause, step through individual attempts, resume or stop a run. Inspect an interrupted run before recovery.
+- Keep pin lookups bounded. Flag missing journals and withhold unreadable filenames.
+
 ### Personal Codex
 
 - Choose Codex and send a request. Studio checks the account, remembers the choice locally and returns a proposal. Review or undo changes before starting a run.

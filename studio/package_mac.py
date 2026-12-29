@@ -33,6 +33,7 @@ FILES = [
     'studio/web/forms.js', 'studio/web/inbox.js', 'studio/web/decisions.css',
     'studio/web/index.html', 'studio/web/studio.css', 'studio/web/studio.js',
     'studio/web/cycles.js', 'studio/web/cycles.css',
+    'studio/web/runs.js', 'studio/web/runs.css', 'studio/test_monitor.py',
     'studio/cycles.py', 'studio/test_cycles.py',
     'studio/consumers.py', 'studio/test_runtime_portability.py', 'studio/test_composition.py',
     'studio/test_registry_lifecycle.py', 'studio/test_mixed_parity.py',

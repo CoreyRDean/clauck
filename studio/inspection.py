@@ -73,6 +73,82 @@ def originals(run, plan, contributors):
     return result
 
 
+def activity(run):
+    """Compact list item computed from the same checkpoint as the inbox."""
+    states = list(run['states'].values())
+    return dict(id=run['id'], name=run['graph']['name'], status=run['status'],
+                version=run['graph']['version'], digest=run['digest'], total=len(states),
+                done=sum(s['status'] in engine.DONE for s in states),
+                active=sum(s['status']=='running' for s in states), seq=run['events'][-1]['seq'],
+                recovery=bool(run.get('needsRecovery')), baseline=bool(run.get('needsBaseline')),
+                when=run['events'][-1]['time'])
+
+
+def trace(run, plan):
+    """Reference values by key and version. Never substitute another attempt's input."""
+    details, states = {}, run['states']
+    dispatch = {(e['node'], e['attempt']):e for e in run['events'] if e['event']=='started'}
+    valid = {key for key, s in states.items() if s['status']=='completed' and 'output' in s and
+             s.get('version') == graph.digest([run['id'], key, s['attempts'], s['versions'], s['output']])}
+    for order, (key, node) in enumerate(plan.nodes.items()):
+        s = states[key]
+        item = dict(kind=node['kind'], label=node['label'], ports=[], order=order)
+        details[key] = item
+        if node['kind']=='review':
+            item.update(criteria=len(node['config']['criteria']))
+        if key in plan.guard:
+            item.update(guard=plan.guard[key])
+        if node['kind']=='input' and key in run['inputs']:
+            item['supplied'] = True
+        if s['status']=='completed':
+            item['verified'] = key in valid
+        recorded = s.get('versions')
+        started = dispatch.get((key, s['attempts']))
+        bound = started is not None and recorded == started.get('versions')
+        prospective = plan.inputs(states, key) if s['status']=='ready' else None
+        if s['status']=='ready':
+            item['eligible'] = ('blocked' if prospective is None else
+                                'inactive' if prospective is False else 'ready')
+        for source, port, condition in plan.edges[key]:
+            src = states[source]
+            wire = dict(source=source, port=port, condition=condition)
+            item['ports'].append(wire)
+            if recorded is not None:
+                pin = recorded.get(port)
+                if not bound:
+                    wire['use'] = 'unavailable'
+                elif pin is None:
+                    wire['use'] = 'inactive'
+                elif pin != src.get('version') or source not in valid:
+                    wire.update(use='unavailable', version=pin)
+                else:
+                    wire.update(version=pin, use='prior' if s['status']=='ready' else 'used')
+            elif prospective and port in prospective[1]:
+                wire.update(version=prospective[1][port], use='next' if source in valid else 'unavailable')
+            elif prospective is False or s['status']=='skipped':
+                wire['use'] = 'inactive'
+            else:
+                wire['use'] = 'waiting' if s['status']=='ready' else 'unused'
+    return details
+
+
+def timeline(events):
+    """Project checkpoint facts. Do not repeat prior artifacts, free text or approval tokens."""
+    log = []
+    for event in events:
+        row = {k:event[k] for k in ('seq','time','event','node','attempt','status','version','maximum',
+                                   'criterion','previousLimit','add') if k in event}
+        if event['event']=='assessed':
+            a = event['assessment']
+            row.update(attempt=a['attempt'], passed=a['pass'], version=a['version'])
+        if event['event']=='inference':
+            info = event.get('provenance', {})
+            row.update({k:info[k] for k in ('adapter','elapsedMs','model','simulated','synthetic',
+                                             'includedCheck','outcome') if k in info})
+        log.append(row)
+    return log
+
+
 def roadmaps(run, plan, contributors=None):
     """Build interactive views only from current, reproducible projections."""
     result = []

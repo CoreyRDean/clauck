@@ -451,18 +451,83 @@ class Engine:
             _checkpoint(path, run, new=True)
         return run_id, True
 
+    @staticmethod
+    def _checked(path, limit=None):
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
+            import stat
+            info = os.fstat(handle.fileno())
+            _require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == os.getuid(),
+                     "invalid run journal")
+            raw = handle.read() if limit is None else handle.read(limit + 1)
+            _require(limit is None or len(raw) <= limit, "journal exceeds inspection limit")
+        run = getattr(spec, 'loads', json.loads)(raw)
+        _require(type(run) is dict and type(run.get('events')) is list and run['events']
+                 and type(run.get('states')) is dict, 'invalid run journal')
+        checksum = run.pop("checksum", None)
+        _require(checksum == spec.digest(run), "run checksum mismatch")
+        _require(run["id"] == path.stem and run["digest"] == spec.digest(run["graph"]),
+                 "run identity or graph mismatch")
+        if (run.get("protocol") == 4 or "callBudget" in run or "callHold" in run or
+                run["events"][0].get("protocol") == 4):
+            caps.verify(run, {k for k, n in _Plan(run["graph"]).nodes.items() if uses_model(n)})
+        return run, checksum
+
+    def peek(self, run_id, *, activity=False, limit=None):
+        """Read a verified checkpoint without creating locks, repairing it or dispatching work."""
+        path = self._path(run_id)
+        lock = path.with_suffix(".lock")
+        _require(path.is_file() and not path.is_symlink(), "unknown run")
+        try:
+            fd = os.open(lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            run, checksum = self._checked(path, limit)
+            _require(not os.path.lexists(lock) and not os.path.lexists(lock.with_suffix(".head")),
+                     "Missing run lock. Check the workspace.")
+            _binding(run)
+            if run["status"] not in FINAL:
+                run["needsBaseline"] = checksum
+            return run
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH)
+            _require(os.path.samestat(os.fstat(fd), lock.lstat()), "Run lock changed")
+            run, checksum = self._checked(path, limit)
+            tracked = retention.verify(lock, _binding(run), checksum, inspect_only=True, reconcile=False)
+            if not tracked and run["status"] not in FINAL:
+                run["needsBaseline"] = checksum
+            if (tracked and activity and run["status"] not in FINAL and
+                    (run["status"] == "running" or any(s["status"] == "running" for s in run["states"].values()))):
+                try:
+                    worker = os.open(path.with_suffix(".worker"), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                except FileNotFoundError:
+                    run["needsRecovery"] = checksum
+                else:
+                    try:
+                        fcntl.flock(worker, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                        run["needsRecovery"] = checksum
+                    except BlockingIOError:
+                        pass
+                    finally:
+                        os.close(worker)
+            return run
+        finally:
+            os.close(fd)
+
+    def recover(self, run_id, expected):
+        """Make an observed interruption explicit. No work is started or retried."""
+        path = self._path(run_id)
+        with _lock(path.with_suffix(".worker"), wait=False) as idle:
+            _require(idle, "This run is active. Refresh it first.")
+            with self._edit(path) as run:
+                _require(spec.digest(run) == expected and run["status"] not in FINAL and
+                         (run["status"] == "running" or any(s["status"] == "running" for s in run["states"].values())),
+                         "The checkpoint changed. Refresh it first.")
+                _recover(run, _Plan(run["graph"]))
+
     @contextmanager
     def _edit(self, path, recover=False, inspect_only=False):
         _require(path.is_file() and not path.is_symlink(), "unknown run")
         with _lock(path.with_suffix(".lock")):
-            run = getattr(spec, "loads", json.loads)(path.read_text(encoding="utf-8"))
-            checksum = run.pop("checksum", None)
-            _require(checksum == spec.digest(run), "run checksum mismatch")
-            _require(run["id"] == path.stem and run["digest"] == spec.digest(run["graph"]),
-                     "run identity or graph mismatch")
-            if (run.get("protocol") == 4 or "callBudget" in run or "callHold" in run or
-                    run["events"][0].get("protocol") == 4):
-                caps.verify(run, {k for k, n in _Plan(run["graph"]).nodes.items() if uses_model(n)})
+            run, checksum = self._checked(path)
             if not retention.verify(path.with_suffix(".lock"), _binding(run), checksum,
                                     inspect_only=inspect_only):
                 if run["status"] not in FINAL:
@@ -492,7 +557,7 @@ class Engine:
                          "Reopen this journal and check the current evidence")
                 retention.baseline(path.with_suffix(".lock"), _binding(run), expected)
 
-    def action(self, run_id, command, node="", token="", note="", *, answers=None, candidate=None, draft_guard=None, add=None):
+    def action(self, run_id, command, node="", token="", note="", *, answers=None, candidate=None, draft_guard=None, add=None, expected=None):
         privacy.screen([note, answers])
         _require(command == "extend" or add is None, "extra attempts require an extension")
         _require(command == "respond" or answers is None and candidate is None,
@@ -524,6 +589,12 @@ class Engine:
                 run["status"] = "paused"
             elif command == "resume":
                 _require(status == "paused", "run is not paused")
+                _require(expected is None or (type(expected) is int and expected == run["events"][-1]["seq"]),
+                         "This checkpoint changed. Refresh before resuming.")
+                # A pause takes effect as current work drains. Resuming early
+                # could let an old full-speed worker outrun a one-step request.
+                with _lock(self._path(run_id).with_suffix(".worker"), wait=False) as idle:
+                    _require(idle, "Wait for the running steps to finish pausing.")
                 run["status"] = _status(run)
             elif command == "cancel":
                 run["status"] = "cancelled"

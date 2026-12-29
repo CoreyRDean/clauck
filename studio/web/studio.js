@@ -181,12 +181,19 @@ function heldInside(key){
 }
 function visibleStatus(key){
   const state=run.states[key],child=state?.status==='ready'&&heldInside(key);
-  return child?run.states[child].status:state?.status;
+  if(child) return run.states[child].status;
+  if(state?.status==='ready'){
+    const eligible=run.trace?.[key]?.eligible;
+    if(eligible==='blocked') return 'pending';
+    if(eligible==='inactive') return 'inactive';
+    if(run.callHold?.node===key) return 'limited';
+  }
+  return state?.status;
 }
 function displayState(n){
   if(!snapshot) return;
-  const held=pinned(n)&&heldInside(qualified(n.id));
-  return held?run.states[held]:evidence(n.id);
+  const status=visibleStatus(qualified(n.id));
+  return status?{status}:undefined;
 }
 const evidence = id => snapshot?run?.states[qualified(id)]:null;
 function notify(message){
@@ -315,6 +322,7 @@ function loadGraph(g,readOnly=false,isSaved=true){
   }
 }
 function select(value){
+  if(snapshot) RunInspector.manual();
   CycleEditor.reset();
   selection=value;
   pending='';
@@ -445,7 +453,7 @@ function draw(){
     const update=CycleEditor.next(n),isMember=CycleEditor.chosen(n.id);
     const child=pinned(n)?graph.packages[n.config.pin]:null;
     const desc=child?(n.kind==='repeat'?n.config.limit+'× ':'')+'v'+child.version+' · '+child.nodes.length+' nodes · '+n.config.pin.slice(0,7):n.config.prompt||n.config.op||n.config.criteria?.join(' · ')||kinds[n.kind][0];
-    return `<div role="button" tabindex="0" aria-pressed="${selection===n.id}" aria-label="${esc(n.label+' '+n.kind+(update?' · update available':'')+(isMember?' · selected for packaging':''))}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(state?.status||'')} ${selection===n.id?'selected':''} ${isMember?'member':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
+    return `<div role="button" tabindex="0" aria-pressed="${selection===n.id}" aria-label="${esc(n.label+' '+n.kind+(state?' · '+state.status:'')+(update?' · update available':'')+(isMember?' · selected for packaging':''))}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(state?.status||'')} ${selection===n.id?'selected':''} ${isMember?'member':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
       ${update?`<span class="updatePill">Update · v${esc(update.version)}</span>`:''}
       <div class="nodeHead">${tile(n.kind)}<div class="cut"><div class="kicker">${esc(n.kind)}</div><strong class="cut">${esc(n.label)}</strong></div></div>
       <div class="desc cut">${esc(desc)}</div>
@@ -628,6 +636,7 @@ async function addChild(g,kind){
   newNode(kind,digest,g);
 }
 function enterChild(iteration){
+  if(snapshot) RunInspector.manual();
   const n=current();
   const g=graph.packages[n.config.pin];
   if(!g) throw Error('Missing pinned package.');
@@ -642,6 +651,7 @@ function enterChild(iteration){
   focusSelection();
 }
 function leaveChild(){
+  if(snapshot) RunInspector.manual();
   if(saving) return;
   if(!locked&&!confirm(dirty()?'Discard these edits? The parent will keep its previous pin.':
     'This fork is saved separately. Go back without updating the parent pin?')) return;
@@ -885,7 +895,7 @@ async function bootstrap(){
   Contracts.route(data.route);
   providerChoice=data.provider||{};
   if(!providerDefault) providerDefault=providerChoice.configured?'codex':'local';
-  library=data.graphs;savedPins=data.savedPins||[];runs=data.runs;adapter=providerChoice.label||data.codex;
+  library=data.graphs;savedPins=data.savedPins||[];RunInspector.receive(data);adapter=providerChoice.label||data.codex;
   updateComposer();
   if(data.warnings?.length) notify(data.warnings.join(' · '));
   return data;
@@ -1374,14 +1384,15 @@ async function startDialog(){
 let readSequence=0,acting=false;
 function exitRun(){
   clearTimeout(polling);
-  readSequence++;
+  polling=null;readFailures=0;readSequence++;
   const editor=snapshot;
   snapshot=null;run=null;runNode='';
   parents=editor.parents;
   restore(editor);
 }
 function seekRun(path){
-  if(!snapshot) return;
+  if(!snapshot||!path) return;
+  RunInspector.manual();
   const parts=path.split('/');
   parents=[];
   loadGraph(run.graph,true);
@@ -1399,30 +1410,33 @@ function seekRun(path){
 }
 async function openRun(id){
   const seq=++readSequence;
-  const data=await api('read',{id});
+  const data=await api('read',{id,display:true});
   if(seq!==readSequence) return;
   if(!snapshot) snapshot={...context(),parents};
   run=data;
-  const states=Object.entries(run.states);
-  const hold=states.find(([,s])=>s.status==='waiting'&&s.token);
-  runNode=(hold||states.find(([,s])=>['waiting','failed','uncertain','running'].includes(s.status))||states[0]||[''])[0];
-  if(runNode) seekRun(runNode);
+  readFailures=0;
+  RunInspector.start();
+  runNode=RunInspector.focus(data);
+  if(runNode) RunInspector.move(runNode);
   else{parents=[];loadGraph(run.graph,true);}
   schedule();
 }
 let readFailures=0;
 function schedule(force=false){
-  clearTimeout(polling);
-  if(run&&(force||['ready','running'].includes(run.status))){
+  clearTimeout(polling);polling=null;
+  if(run&&(force||(!run.needsRecovery&&!run.needsBaseline&&(['ready','running'].includes(run.status)||
+     Object.values(run.states).some(s=>s.status==='running'))))){
     const id=run.id;
     polling=setTimeout(async()=>{
       if(run?.id!==id) return;
+      polling=null;
       if(acting){schedule(force);return;}
       const expected=readSequence+1;
       try{await refreshRun();readFailures=0;}
       catch(err){
         if(run?.id!==id||expected!==readSequence) return;
-        notify('Cannot read run. Retrying…');
+        if($('liveAlert')) $('liveAlert').textContent='Last known state · reconnecting…';
+        else notify('Cannot read run. Retrying…');
         readFailures=Math.min(4,readFailures+1);
         schedule(true);
       }
@@ -1432,22 +1446,26 @@ function schedule(force=false){
 async function refreshRun(){
   if(!run) return;
   const seq=++readSequence;
-  const data=await api('read',{id:run.id});
+  const data=await api('read',{id:run.id,display:true,since:run.frame});
   if(seq!==readSequence) return;
-  if(!same(run,data)){
-    const changed=Object.keys(data.states).filter(id=>run.states[id]?.status!==data.states[id].status);
-    const focus=changed.find(id=>data.states[id].status==='waiting'&&data.states[id].token)||
-      changed.find(id=>['failed','uncertain'].includes(data.states[id].status))||
-      (data.status==='limited'?data.callHold.node:null);
+  if($('liveAlert')) $('liveAlert').textContent='';
+  if(!data.unchanged&&!same(run,data)){
+    const focus=RunInspector.next(data);
     run=data;
     const scroll=$('panel').scrollTop;
     const open=Array.from($('panel').querySelectorAll('details[open]'),d=>d.id);
-    if(focus&&tab==='runs') seekRun(focus);
+    const keyboard=$('panel').contains(document.activeElement)?document.activeElement.id:'';
+    const offsets=Array.from($('panel').querySelectorAll('.traceValue'),el=>[el.scrollTop,el.scrollLeft]);
+    if(focus&&focus!==runNode&&tab==='runs') RunInspector.move(focus);
     else{
       draw();
       if(tab==='runs'){
         runPanel();
         for(const id of open) if($(id)) $(id).open=true;
+        $('panel').querySelectorAll('.traceValue').forEach((el,i)=>{
+          if(offsets[i]) [el.scrollTop,el.scrollLeft]=offsets[i];
+        });
+        if(keyboard&&$(keyboard)) $(keyboard).focus({preventScroll:true});
         $('panel').scrollTop=scroll;
       }
     }
@@ -1480,12 +1498,13 @@ function decisions(state){
   return [];
 }
 function commandButton(cmd){
-  return button('cmd-'+cmd,cmd==='extend'?'Add attempts…':cmd==='refresh'?'Renew decision window':cmd==='respond'?'Answer questions':cmd[0].toUpperCase()+cmd.slice(1),
+  return button('cmd-'+cmd,cmd==='cancel'?'Stop':cmd==='extend'?'Add attempts…':cmd==='refresh'?'Renew decision window':cmd==='respond'?'Answer questions':cmd[0].toUpperCase()+cmd.slice(1),
     ['cancel','reject'].includes(cmd)?'danger':['approve','resume','respond'].includes(cmd)?'primary':'raised');
 }
 function actionDialog(command,atNode){
   const id=run.id,target=atNode?runNode:'',state=run.states[target];
   const token=command==='extend'?run.callHold.token:state?.token||'';
+  const expected=['step','resume'].includes(command)?run.events.at(-1).seq:undefined;
   const confirmAction=['cancel','approve','revise','reject','retry','extend'].includes(command);
   if(command==='extend'){
     const {maximum}=run.callBudget;
@@ -1506,6 +1525,7 @@ function actionDialog(command,atNode){
     return Inbox.open({id,node:target,token},command);
   if(confirmAction){
     modal(command[0].toUpperCase()+command.slice(1)+' '+(target||'run')+'?',
+      (command==='cancel'?'<p>Stop this run and keep its journal. An in-flight request may finish. Studio will discard its result.</p>':'')+
       (command==='retry'?'<p>Retrying can repeat previous effects. Check the evidence first.</p>':'')+
       (state?(state.reviews?assessments(state.reviews):showData(state)):'')+
       field('note',command==='revise'?'Revision instructions':
@@ -1524,11 +1544,12 @@ function actionDialog(command,atNode){
     clearTimeout(polling);
     readSequence++;
     try{
-      const result=await api('action',{id,command,node:target,token,note,add});
+      const result=await api('action',{id,command,node:target,token,note,add,expected});
       if(confirmAction&&original&&$('confirmAction')===original) closeModal();
       if(id!==run?.id) return;
       if(result.id!==id) await openRun(result.id);
       else{
+        if(command==='step') RunInspector.start();
         await refreshRun();
         if(['retry','resume','continue','revise','extend'].includes(command)) Inbox.follow(id);
         if(!['ready','running'].includes(run?.status)) polling=setTimeout(guard(refreshRun),800);
@@ -1547,14 +1568,7 @@ function incomingEvidence(){
     (typeof candidate.candidate==='string'?showData(candidate.candidate):'')+
     (candidate.expiresAt?'<p>Decision expires '+esc(new Date(candidate.expiresAt*1000).toLocaleString())+'</p>':'')+
     button('readCandidate','Read artifact and checks');
-  const values=graph.edges.filter(e=>e.to===n.id).map(e=>{
-    const source=qualified(e.from);
-    const state=run.states[source];
-    if(!state) return '';
-    return '<div class="row"><span class="mono grow">'+esc(source)+'</span>'+badge(state.status)+'</div>'+
-      (Object.prototype.hasOwnProperty.call(state,'output')?showData(state.output):'');
-  });
-  return '<p>'+esc(n.config.prompt)+'</p>'+values.join('')+
+  return '<p>'+esc(n.config.prompt)+'</p>'+
     (n.config.target?'<p>Revision target · '+esc(qualified(n.config.target))+'</p>':'');
 }
 function nestedButtons(){
@@ -1617,38 +1631,52 @@ function budgetSummary(){
     (run.status==='limited'?'<p role="status">Stopped before <strong>'+esc(run.callHold.node)+
       '</strong>. Other available local steps have finished.'+(maximum>=100000?' The maximum for this run has been reached.':'')+'</p>':'');
 }
+async function viewRoadmap(){
+  const {id,digest,events}=run,seq=events[events.length-1].seq;
+  const result=await api('run-roadmap',{id,digest,seq});
+  if(run?.id!==id||$('modal').open) return;
+  modal('Work list at event '+seq,'<p class="mono">'+esc(id)+' · '+esc(digest.slice(0,12))+'</p><p>Read-only snapshot. Reopen for new results. A hold here is a simulation.</p><div id="runPlan"></div>');
+  $('modal').classList.add('reader');
+  Roadmap.mount($('runPlan'),result.plans,{run:id,graph:digest,event:seq});
+}
 function runPanel(){
-  if(!run){
-    $('panel').innerHTML='<div class="row"><h2>Local runs</h2><span class="grow"></span>'+button('reload','Refresh')+'</div>'+button('inspectArchive','Open evidence ZIP')+'<hr>'+
-      (runs.length?runs.map((r,i)=>`<button class="item" id="run${i}"><span class="grow cut">${esc(r.name)}<br><small>${esc(r.id)}</small></span>${badge(r.status)}</button>`).join(''):'<p>No runs yet. Select Run to supply inputs and review grants.</p>');
-    click('reload',showRuns);
-    click('inspectArchive',ArchiveReader.open);
-    runs.forEach((r,i)=>click('run'+i,()=>openRun(r.id)));
-    return;
-  }
+  if(!run) return RunInspector.index();
+  const info=run.trace?.[runNode];
   const state=run.states[runNode];
-  const controls=run.needsBaseline?[]:commands(run.status);
-  const actions=run.needsBaseline||['completed','cancelled','rejected'].includes(run.status)?[]:decisions(state);
-  const ids=Object.keys(run.states);
-  const setup=!run.needsBaseline&&canReport(state)?button('report','Attach independent report'):'';
+  const draining=run.status==='paused'&&Object.values(run.states).some(s=>s.status==='running');
+  const controls=run.needsBaseline||run.needsRecovery?[]:draining?['cancel']:commands(run.status);
+  const actions=run.needsBaseline||run.needsRecovery||['completed','cancelled','rejected'].includes(run.status)?[]:decisions(state);
+  const ids=Object.keys(run.states).sort((a,b)=>run.trace[a].order-run.trace[b].order);
+  const setup=!run.needsBaseline&&!run.needsRecovery&&canReport(state)?button('report','Attach independent report'):'';
   $('panel').innerHTML=`<div class="row"><h2 class="cut">${esc(run.graph.name)}</h2>${badge(run.status)}</div>
-    <p class="mono">${esc(run.id)}</p>${budgetSummary()}
+    <p class="mono runID">${esc(run.id)}</p>${RunInspector.progress()}${budgetSummary()}
     ${run.needsBaseline?'<section role="alert"><h3>Check this older run</h3><p>This journal has no freshness record. Read the events and compare any prior calls or exports with your records. If an effect is unclear, leave this run on hold.</p><p class="mono">'+esc(run.needsBaseline)+'</p>'+button('baseline','Record my check')+'</section>':''}
+    ${run.needsRecovery?'<section role="alert"><h3>Interrupted run</h3><p>The worker stopped. Check the log, then mark unfinished work for recovery. An uncertain model call needs a separate decision.</p>'+button('recover','Recover checkpoint')+'</section>':''}
+    ${run.hasRoadmap&&!run.needsBaseline?button('runPlanOpen','Inspect work list') : ''}
     ${run.workerWarning?'<p role="alert" class="bad">'+esc(run.workerWarning)+'</p>':''}
-    <div class="row wrap">${controls.map(commandButton).join('')}${button('refresh','Refresh')}</div>
-    ${state?`<hr><div class="row"><h3 class="grow">${esc(runNode)}</h3>${badge(visibleStatus(runNode))}</div>
+    <div class="row wrap runControls">${controls.map(commandButton).join('')}${button('refresh','Refresh')}</div>
+    ${draining?'<p>Pausing after the current steps finish…</p>':run.status==='paused'&&!run.needsRecovery?'<p class="stepHelp">Step starts one ready step or one review criterion. Resume continues all ready branches.</p>':''}
+    ${state?`<hr><div class="row"><h3 class="grow stepPath">${esc(runNode)}</h3>${badge(visibleStatus(runNode))}</div>
       ${pinned(current())?nestedButtons():''}
       ${incomingEvidence()}
       ${state.error?'<pre class="bad">'+esc(typeof state.error==='string'?explain(state.error):json(state.error))+'</pre>':''}
-      ${Object.prototype.hasOwnProperty.call(state,'output')?showData(state.output):''}
-      <div class="row wrap">${actions.map(commandButton).join('')}</div>
+      <div class="row wrap runControls">${actions.map(commandButton).join('')}</div>
+      ${info?RunInspector.view(state,info):''}
       ${setup}<details id="stateData"><summary>Node evidence</summary>${showData(state)}</details>`:''}
-    <hr><div class="caps">Execution</div>
-    ${ids.map((id,i)=>`<button class="item ${runNode===id?'active':''}" id="state${i}"><span class="grow cut">${esc(id)}</span>${badge(visibleStatus(id))}</button>`).join('')}
-    <hr><details id="events"><summary>Events · ${run.events.length}</summary>${showData(run.events)}</details>
+    <hr><div class="caps">Execution</div><div class="executionList">
+    ${ids.map((id,i)=>`<button class="item ${runNode===id?'active':''}" id="state${i}" title="${esc(id)}"><span class="grow cut">${esc(run.trace[id].label)}<br><small>${esc(id)}</small></span>${badge(visibleStatus(id))}</button>`).join('')}
+    </div><hr><details id="events"><summary>Events · ${run.events.length}</summary>${showData(run.events)}</details>
     <details id="inputs"><summary>Inputs and grants</summary>${showData({inputs:run.inputs,grants:run.grants})}</details>
     ${exportControls()}
     ${button('allRuns','All runs')}`;
+  RunInspector.bind(info);
+  if($('runPlanOpen')) click('runPlanOpen',viewRoadmap);
+  if($('recover')) click('recover',async()=>{
+    const {id,needsRecovery:checkpoint}=run;
+    if(!confirm('Record this interruption? No step will start or retry.')) return;
+    await api('recover',{id,checkpoint});
+    if(run?.id===id) await refreshRun();
+  });
   if($('baseline')) click('baseline',async()=>{
     const {id,needsBaseline:expected}=run;
     if(!confirm('Have you checked that this is the latest journal and reconciled all prior effects? This enables controls. No steps will start.')) return;
@@ -1688,8 +1716,8 @@ function runPanel(){
 async function showRuns(){
   tab='runs';renderPanel();
   if(!snapshot){
-    await bootstrap();
-    if(tab==='runs'&&!snapshot) renderPanel();
+    const pending=await api('inbox',{});
+    if(tab==='runs'&&!snapshot) RunInspector.receive(pending);
   }
 }
 function mode(list){

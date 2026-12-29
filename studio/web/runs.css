@@ -1,0 +1,43 @@
+#activeRuns{font-size:11px;padding:0 6px;background:#e1f6ee;border-radius:10px;color:#08705b;font-variant-numeric:tabular-nums}
+#findRun{margin:13px 0 10px}
+#runRows{margin-top:10px}
+#runRows .runRow{align-items:stretch;flex-direction:column;gap:7px;border:1px solid var(--line);padding:11px 12px;margin-top:8px;white-space:normal}
+#runRows .runRow:hover{border-color:#829cdf;background:#f5f8ff}
+.runRow .mono{font-size:10.5px;color:var(--muted);letter-spacing:-.2px}
+.runRow .row,.runRow strong,.runMeter .row{min-width:0}
+.runRow strong{font-size:13px}
+#runRows progress,.runMeter progress{display:block;width:100%;height:5px;appearance:none;overflow:hidden;border:0;background:#e5ebf4;border-radius:5px;accent-color:#09877a}
+progress::-webkit-progress-bar{background:#e5ebf4}
+progress::-webkit-progress-value{background:#09877a;border-radius:5px}
+.seg.runSegments{margin:10px 0 6px;width:100%;gap:1px}
+.runSegments button{padding:3px 6px;flex:1;min-width:0;font-size:12px;color:#455570}
+#runWarning,.badge.interrupted,.badge.unverified{font-size:12px;color:#8e4603}
+.runMeter{margin:8px 0;border-bottom:1px solid var(--line);padding-bottom:6px;font-size:12px}
+.runMeter progress{margin:7px 0 3px}
+.runMeter small{font-size:11px}
+.runMeter .inFlight{font-weight:600;color:#07695e}
+.runMeter .inFlight:before{display:inline-block;margin-right:5px;background:#0b907e;content:'';height:7px;width:7px;border-radius:50%}
+#followRun,.traceLogHead button,.sourceStep{color:var(--blue);min-height:26px;padding:2px 5px;font-size:12px}
+#followRun[aria-pressed=true]{background:var(--wash);border:1px solid #d8e3ff}
+.traceCounts{margin-top:4px}
+.traceBody{min-height:65px;margin:4px 0 12px}
+.traceBody h4{margin:7px 0 3px;font-size:12px}
+.traceBody .traceValue{font-size:12px;line-height:1.5;max-height:min(230px,33vh);user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8fc;padding:9px;border:1px solid #e5eaf2;border-radius:8px;margin:4px 0 9px;overflow:auto}
+.tracePort{padding:7px 0 4px}
+.tracePort + .tracePort{border-top:1px solid var(--line)}
+.tracePort small{font-size:11px}
+.sourceStep{justify-content:flex-start;white-space:normal;word-break:break-all;text-align:left}
+.traceLog{list-style:none;margin:5px 0 0 4px;padding:0 0 0 12px;border-left:1px solid var(--line)}
+.traceLog li{position:relative;margin:0 0 12px;font-size:12px}
+.traceLog li:before{position:absolute;left:-16px;top:5px;border-radius:50%;background:#93a6c2;width:7px;height:7px;content:''}
+.traceLog li:first-child:before{background:var(--blue)}
+.traceLog time,.traceLog .mono{display:block;color:#55667e;font-weight:450;font-variant-numeric:tabular-nums;font-size:11px}
+.traceLog .mono{color:var(--blue)}
+#liveAlert:empty{display:none}
+#panel .stepPath{overflow-wrap:anywhere;min-width:0}
+#panel .runControls{gap:4px}
+#panel .runControls button{font-size:12px;padding:5px 8px}
+#panel .stepHelp{font-size:11px;margin:4px 0 8px}
+#panel .runID{font-size:11px;margin:4px 0;user-select:all}
+#panel .executionList .item{padding:8px 4px}
+@media(max-width:900px){.runSegments button{font-size:11px}.runMeter small{font-size:10px}}

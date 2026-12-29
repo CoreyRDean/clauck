@@ -4,9 +4,12 @@ Only supplied definitions are visible. External libraries and files outside
 the local workspace are neither inspected nor inferred.
 No graph is executed or modified, and no node settings are returned.
 """
+import os
+from pathlib import Path
 import re
+import stat
 
-from graph import digest, encode
+from graph import digest, encode, loads, validate, require, LIMIT
 
 
 _MAX_GRAPHS = 4096
@@ -73,3 +76,76 @@ def impact(graphs, pin):
                               version=graph['version'],
                               paths=[list(path) for path in matches]))
     return dict(pin=pin, consumers=consumers, instances=instances)
+
+
+_MAX_ENTRIES = 32768
+_MAX_RUNS = 4096
+_MAX_RESPONSE = 4_000_000
+
+
+def workspace(library, service, current, pin):
+    """Scan immutable checkpoints without the Studio scheduling lock.
+
+    Charge invalid and duplicate inputs against the I/O budget before opening
+    them. Distinct definitions and instance paths are bounded separately.
+    """
+    graphs, frozen, saved, missing, seen = {}, {}, set(), set(), set()
+    remaining = _MAX_BYTES
+    scanned = 0
+    warnings = set()
+    for directory, is_run in ((library, False), (service.root, True)):
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                scanned += 1
+                require(scanned <= _MAX_ENTRIES, 'Too many workspace files for a complete lookup.')
+                path = Path(entry.path)
+                if is_run and path.suffix == '.head':
+                    missing.add(path.stem)
+                if path.suffix != '.json':
+                    continue
+                if is_run:
+                    require(len(seen) < _MAX_RUNS, 'Too many journals for a complete lookup.')
+                    seen.add(path.stem)
+                error = 'Cannot verify one run graph' if is_run else 'Cannot open one saved Cycle.'
+                try:
+                    info = entry.stat(follow_symlinks=False)
+                    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and
+                            info.st_uid == os.getuid(), 'Not a local checkpoint.')
+                except (ValueError, OSError):
+                    warnings.add(error)
+                    continue
+                require(info.st_size <= remaining, 'Workspace too large for a complete lookup.')
+                remaining -= info.st_size
+                try:
+                    if is_run:
+                        r = service.peek(path.stem, limit=info.st_size)
+                        item = validate(r['graph'])
+                        require(r['status'] in ('paused','waiting','ready','uncertain','failed','limited',
+                                                'running','cancelled','rejected','completed'), 'Run status')
+                        key = r['digest']
+                        frozen.setdefault(key, []).append(dict(id=r['id'], status=r['status']))
+                    else:
+                        require(info.st_size <= LIMIT, 'Graph too large')
+                        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
+                            require(os.path.samestat(info, os.fstat(stream.fileno())), 'Snapshot changed')
+                            data = stream.read(info.st_size + 1)
+                        require(len(data) == info.st_size, 'Snapshot changed')
+                        item = validate(loads(data))
+                        key = digest(item)
+                        require(key == path.stem, 'Changed snapshot')
+                        saved.add(key)
+                    graphs[key] = item
+                except (OSError, ValueError, KeyError, TypeError, RecursionError, IndexError):
+                    warnings.add(error)
+    if missing - seen:
+        warnings.add('A reserved run has lost its journal. Results may be incomplete.')
+    chosen = digest(current)
+    graphs[chosen] = current
+    report = impact(list(graphs.values()), pin)
+    for info in report['consumers']:
+        key = info['digest']
+        runs = sorted(frozen.get(key, []), key=lambda x:x['id'])
+        info.update(saved=key in saved, runs=runs)
+    result = dict(report, current=chosen, warnings=sorted(warnings))
+    require(len(encode(result)) <= _MAX_RESPONSE, 'Too many references to display.')
+    return result

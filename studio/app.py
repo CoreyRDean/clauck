@@ -103,34 +103,14 @@ class Studio:
                 graph.require(graph.digest(g) == path.stem, 'Changed snapshot')
                 graphs.append(g)
             except (ValueError, OSError, TypeError, RecursionError):
-                warnings.append('Cannot load cycle ' + path.stem)
+                warnings.append('Cannot open one saved Cycle.')
         return graphs
 
     def consumers(self, data):
         import consumers
         graph.shape(data, 'graph pin', 'Pin lookup')
         current = graph.validate(data['graph'])
-        warnings = []
-        with self.mutex:
-            library = self.saved_graphs(warnings)
-            saved = {graph.digest(g) for g in library}
-            frozen = {}
-            for path in self.snapshots(self.runs, warnings):
-                try:
-                    r = self.engine.read(path.stem)
-                    item = graph.validate(r['graph'])
-                    key = graph.digest(item)
-                    graph.require(r['digest'] == key, 'Changed run graph')
-                    if key not in frozen and key not in saved:
-                        library.append(item)
-                    frozen.setdefault(key, []).append(dict(id=r['id'], status=r['status']))
-                except (OSError, KeyError, ValueError, TypeError, RecursionError):
-                    warnings.append('Cannot verify one run graph')
-            report = consumers.impact(library + [current], data['pin'])
-        for info in report['consumers']:
-            digest = info['digest']
-            info.update(saved=digest in saved, runs=frozen.get(digest, []))
-        return dict(report, current=graph.digest(current), warnings=warnings)
+        return consumers.workspace(self.library, self.engine, current, data['pin'])
 
     def provider_info(self):
         selected = isinstance(self.invoke, provider.Selected)
@@ -168,14 +148,9 @@ class Studio:
                 self.selecting = False
 
     def bootstrap(self):
-        runs, warnings = [], []
+        warnings = []
         graphs = self.saved_graphs(warnings)
-        for path in self.snapshots(self.runs, warnings):
-            try:
-                run = self.engine.read(path.stem)
-                runs.append(dict(id=run['id'], name=run['graph']['name'], status=run['status']))
-            except (ValueError, KeyError, OSError, TypeError, RecursionError):
-                warnings.append('Cannot load run ' + path.stem)
+        runs = self.inbox.list(self.snapshots(self.runs, warnings), warnings)['runs']
         for head in self.runs.glob('*.head'):
             if not head.with_suffix('.json').is_file():
                 warnings.append('A reserved run has lost its journal. Reconcile the runs folder.')
@@ -268,7 +243,7 @@ class Studio:
             finally:
                 with self.mutex:
                     self.builds -= 1
-        if op in ('start', 'action', 'save', 'report', 'defer', 'baseline', 'extract-save', 'version-save'):
+        if op in ('recover', 'start', 'action', 'save', 'report', 'defer', 'baseline', 'extract-save', 'version-save'):
             # Keep checkpoint mutation and work admission on one side of stop().
             with self.mutex:
                 graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
@@ -436,13 +411,13 @@ class Studio:
             return self.inbox.read(key, data['node'], data['token'])
         if op == 'bundle':
             graph.require(data.get('confirmPrivate') is True, 'Confirm private download')
-            return inspection.decision(self.engine.read(key), data['node'], data['token'],
+            return inspection.decision(self.engine.peek(key), data['node'], data['token'],
                                        data['bundle'] if op == 'bundle' else None)
         if op in ('deliver', 'reconcile'):
             occurrence = data['occurrence']
             if op == 'deliver':
                 graph.require(data.get('confirmPrivate') is True, 'Confirm private delivery')
-                raw = packet.evidence(self.engine.read(key))
+                raw = packet.evidence(self.engine.peek(key))
                 self.delivery.intent(occurrence, key, raw, ['local'])
                 receipt = self.delivery.deliver(occurrence, 'local', key, raw, True)
             else:
@@ -453,14 +428,38 @@ class Studio:
         if op == 'approved-bundle':
             graph.require(data.get('confirmPrivate') is True and type(data.get('archive')) is dict,
                           'Confirm the selected private download')
-            return inspection.bundles(self.engine.read(key), data['archive'])
+            return inspection.bundles(self.engine.peek(key), data['archive'])
         if op == 'evidence':
             graph.require(data.get('confirmPrivate') is True, 'Confirm private download')
-            data = packet.evidence(self.engine.read(key))
+            data = packet.evidence(self.engine.peek(key))
             packet.verify(data, packet.sha(data))
             return dict(data=base64.b64encode(data).decode(), sha256=packet.sha(data))
+        if op == 'recover':
+            self.engine.recover(key, data['checkpoint'])
+            self.errors.pop(key, None)
+            return dict(id=key)
+        if op == 'run-roadmap':
+            view = self.engine.peek(key)
+            graph.require(not view.get('needsBaseline') and view['digest'] == data['digest']
+                          and view['events'][-1]['seq'] == data['seq'],
+                          'The run changed. Refresh and reopen the work list.')
+            plans = inspection.roadmaps(view, engine._Plan(view['graph']))
+            graph.require(plans, 'No verified work list is available at this checkpoint.')
+            return dict(plans=plans, seq=data['seq'])
         if op == 'read':
-            result = self.engine.read(key)
+            result = self.engine.peek(key, activity=True)
+            if data.get('display') is True:
+                # The snapshot includes any observed worker loss and manual
+                # reconciliation hold. A repeated poll needs no payload.
+                frame = graph.digest([result, self.errors.get(key)])
+                if data.get('since') == frame and result['status'] not in engine.FINAL:
+                    return dict(unchanged=True, frame=frame)
+                result['frame'] = frame
+            plan = engine._Plan(result['graph'])
+            result['trace'] = inspection.trace(result, plan)
+            result['hasRoadmap'] = any(n['kind'] == 'script' and n['config']['op'] == 'dependencies'
+                                       and result['states'][name]['status'] == 'completed'
+                                       for name, n in plan.nodes.items())
             result['deliveryIds'] = []
             if result['status'] == 'completed':
                 result['approvedBundles'] = inspection.bundles(result)
@@ -473,6 +472,11 @@ class Studio:
                                 result['deliveryIds'].append(folder.name)
                         except (OSError, ValueError, KeyError, TypeError, RecursionError):
                             result['deliveryWarning'] = 'An export receipt cannot be read. Check the exports folder.'
+            if data.get('display') is True:
+                result['events'] = inspection.timeline(result['events'])
+                for state in result['states'].values():
+                    state.pop('feedback', None)
+                    state.pop('reportText', None)
             if key in self.errors:
                 result['workerWarning'] = self.errors[key]
             return result
@@ -486,6 +490,8 @@ class Studio:
             return dict(id=key)
         if op == 'action':
             command = data['command']
+            if command in ('step','resume','continue'):
+                graph.require(key not in self.active, 'Wait for the current checkpoint before continuing.')
             if command == 'continue':
                 current = self.engine.read(key)
                 graph.require(current['status'] == 'ready' and not current.get('needsBaseline'),
@@ -500,7 +506,7 @@ class Studio:
                 graph.require('answers' not in data and parsed['digest'] == data['answerDigest'],
                               'Review the exact response again.')
                 answers = parsed['answers']
-            result = self.engine.action(key, command, answers=answers, add=data.get('add'),
+            result = self.engine.action(key, command, answers=answers, add=data.get('add'), expected=data.get('expected'),
                                         candidate=data.get('candidate'),
                                         draft_guard=lambda digest,seq:self.inbox.check_draft(
                                             key,data['node'],data.get('draftVersion',''),digest,seq), **{

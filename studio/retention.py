@@ -84,7 +84,7 @@ def baseline(lock, request, checksum):
     _write(lock, request, observed)
 
 
-def verify(lock, request, checksum, *, inspect_only=False):
+def verify(lock, request, checksum, *, inspect_only=False, reconcile=True):
     observed = _digest(checksum)
     if not _read(lock) and not os.path.lexists(lock.with_suffix('.head')):
         if inspect_only:
@@ -92,7 +92,7 @@ def verify(lock, request, checksum, *, inspect_only=False):
         raise ValueError('Reconcile the older record before continuing. Open Runs to inspect it.')
     latest, pending = _head(lock, request)
     _check(observed in (latest, pending))
-    if pending:
+    if pending and reconcile:
         _write(lock, request, observed)
     return True
 

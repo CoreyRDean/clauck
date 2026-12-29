@@ -62,7 +62,15 @@ See the [node reference](NODES.md) for validation, program examples, document ma
 
 **Check Codex access** may contact OpenAI. A check starts no model turn. **Maximum model attempts for this run** defaults to one pass over the model steps. Each criterion, model-designed form, retry, revision or failed preflight uses an attempt when scheduled. Start at zero to inspect a hold. At the limit, use **Add attempts** to approve a specific increase. A run limit controls how many steps Studio starts. It cannot enforce account billing or measure provider retries.
 
-Use **Step once** to stop after one node attempt. Continue from **Runs**. Pause allows current work to settle. Cancellation stops future reservations and discards late results. Already reserved calls can still reach a provider. If a process stopped during inference, inspect the uncertain attempt and account usage before deciding whether a new attempt is appropriate. A lost response may have used capacity. Never treat a successful process exit as an external receipt.
+### Watch a run
+
+Choose **Runs**. The count shows active runs. Use **Active** for work in progress, **On hold** for paused runs and decisions, or **History** for completed, rejected and stopped runs. Search by name, status or run ID. Selecting a run opens its recorded graph. **Return to editor** restores your draft.
+
+- **Following** tracks the current step, including steps inside a pinned Cycle. Select any node to stay there. Choose **Follow step** to follow progress again.
+- **Inputs** shows the supplied value or each connected port and its source version. Select a source to inspect it. Previous attempts, inactive branches, pending data and unavailable versions have separate labels.
+- **Output** shows the value once the step finishes. **Log** lists committed events with their time, attempt and review criterion when available. Select **Whole run** for the full sequence. The log records checkpoint events. It does not stream a model's private reasoning.
+- Choose **Step once** when starting a run. Each **Step** dispatches at most one ready step or review criterion. Skips can settle without work. **Pause** lets current steps finish. **Resume** continues all eligible branches.
+- **Stop** cancels future work and discards late results. Already reserved calls can still reach a provider. If the worker stopped unexpectedly, **Recover checkpoint** records the interruption without retrying. Check possible account use and external effects before retrying an uncertain step. A lost response may have used capacity.
 
 A review rejection requires a revision. Select the failed reviewer and supply instructions. Changing a reviewed result invalidates dependent decisions. Unrelated branches keep their outputs. A human approval applies only to that version of the displayed candidate. It does not establish legal identity or authorize an external action.
 

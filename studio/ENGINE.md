@@ -15,7 +15,7 @@ It has no default adapter or background service.
    finishes, pauses, or has no more independent work. With `step=True` it dispatches at
    most one node attempt, including at most one review criterion, then pauses if more
    work is ready. Skips do not count as attempts.
-3. Inspect `engine.read(rid)`. For a decision, use
+3. Inspect `engine.peek(rid, activity=True)` to read without recovery. For a decision, use
    `engine.action(rid, command, node="", token="", note="")`. Both `action` and
    `advance` return run snapshots. Start another advance after resume, approve,
    revise or retry. A paused run still requires resume.
@@ -105,7 +105,15 @@ numbers, Unix timestamps, node paths and transition details. Invalidations retai
 prior states. The file checksum detects accidental changes. Anyone with write
 access can recompute it. Treat the directory as trusted and private.
 
-After worker loss, read, action or advance detects orphaned attempts. Local work
+Studio polls with `peek`. It checks the current journal and retention marks
+under a shared lock. It does not create a lock for an older run, reconcile
+a pending checkpoint, or dispatch work. A lost worker produces a
+`needsRecovery` digest. Use `engine.recover(rid, digest)` to record the
+interruption. Recovery checks for an idle worker and an unchanged snapshot.
+The worker must also finish pausing before a one-step advance can resume.
+Studio binds that request to the observed event sequence.
+
+For compatibility, `read`, `action` and `advance` still detect orphaned attempts. Local work
 can run again. An interrupted model attempt becomes `uncertain` even if the worker
 died just before calling the adapter. Further dispatch stops. Inspect the events and
 possible charges. To accept the risk of a duplicate call, use the latest token.

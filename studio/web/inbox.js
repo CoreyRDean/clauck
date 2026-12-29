@@ -37,6 +37,7 @@ const Inbox = (() => {
     const data=await api('inbox',{});
     if(seq!==reading) return;
     items=data.items;warnings=data.warnings;
+    RunInspector.receive(data);
     update();
     if(automatic&&following&&following===run?.id&&!$('modal').open&&!active&&!acting&&!drag&&
        !document.activeElement?.matches('input,select,textarea')){
@@ -324,7 +325,10 @@ const Inbox = (() => {
         note:command==='refresh'?'':note,...(command==='respond'?{...session.response,candidate:view.digest}:{})});
       confirmed=true;
       session.dirty=false;
-      if(ticket.id===run?.id) await refreshRun();
+      if(ticket.id===run?.id){
+        if(ticket.node===runNode&&['approve','respond','revise'].includes(command)) RunInspector.start();
+        await refreshRun();
+      }
       await advance('next',session);
       if(!active&&!$('modal').open) notify(({respond:'Answers sent',approve:'Approval recorded',reject:'Run rejected',
         revise:'Revision requested',refresh:'Decision window renewed'})[command]);

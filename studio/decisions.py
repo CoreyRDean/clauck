@@ -39,25 +39,32 @@ class Inbox:
         self.cache = {}
 
     def list(self, paths, warnings):
-        items, updated = [], {}
+        items, updated, runs = [], {}, []
         for path in paths:
             try:
-                info = path.stat()
-                mark = path.with_suffix('.head')
-                identity = (path.name, info.st_ino, info.st_mtime_ns, info.st_size,
-                            mark.stat().st_ino if mark.is_file() else None)
+                def stamp(target):
+                    try:
+                        info = target.lstat()
+                    except FileNotFoundError:
+                        return None
+                    return (info.st_ino, info.st_size, info.st_ctime_ns, info.st_mtime_ns)
+                identity = (path.name, stamp(path), stamp(path.with_suffix('.head')),
+                            stamp(path.with_suffix('.lock')))
                 # A writer may replace the file immediately after stat. A click
                 # always reopens the exact token and checks it under the run lock.
-                if identity in self.cache:
-                    entries = self.cache[identity]
+                cached = self.cache.get(identity)
+                if cached and not cached[1]['active'] and cached[1]['status'] != 'running':
+                    entries, summary = cached
                 else:
-                    entries = pending(self.service.read(path.stem))
-                updated[identity] = entries
+                    current = self.service.peek(path.stem, activity=True)
+                    entries, summary = pending(current), inspection.activity(current)
+                updated[identity] = (entries, summary)
+                runs.append(summary)
                 items.extend(entries)
-            except (OSError, ValueError, KeyError, TypeError, RecursionError):
-                warnings.append('Cannot read requests for ' + path.stem)
+            except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
+                warnings.append('Cannot verify one journal in the decision inbox.')
         self.cache = updated
-        return dict(items=sorted(items,key=lambda x:(x['arrival'],x['id'],x['seq'])), warnings=warnings)
+        return dict(runs=runs, items=sorted(items,key=lambda x:(x['arrival'],x['id'],x['seq'])), warnings=warnings)
 
     def _file(self, rid, node, occurrence):
         # A renewal changes the permission token but not the waiting event.
