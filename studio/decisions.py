@@ -76,7 +76,7 @@ class Inbox:
         return payload['draft'], checksum
 
     def read(self, rid, node, token):
-        with self.service._edit(self.service._path(rid)) as run:
+        with self.service._edit(self.service._path(rid), inspect_only=True) as run:
             view = inspection.decision(run, node, token)
             path = self._file(rid, node, view['occurrence'])
             draft, revision = self._load(path, view['digest'])

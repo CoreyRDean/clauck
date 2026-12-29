@@ -5,7 +5,6 @@ import tempfile
 import unittest
 
 import app
-import engine
 import examples
 import gates
 import graph
@@ -59,6 +58,25 @@ class InboxTests(unittest.TestCase):
         self.studio = app.Studio(self.home, self.infer)
         self.addCleanup(self.studio.stop)
         self.engine=self.studio.engine
+
+    def test_unmarked_record_allows_inspection_before_reconciliation(self):
+        rid = self.engine.create(workflow(),dict(left='A',right='B'),[])
+        held = self.engine.advance(rid)
+        path = self.engine._path(rid)
+        path.with_suffix('.head').unlink()
+        path.with_suffix('.lock').write_bytes(b'')
+        before = path.read_bytes()
+        token = held['states']['approve']['token']
+        self.assertEqual(self.studio.request('inbox',{})['items'],[])
+        view = self.studio.request('decision',dict(id=rid,node='approve',token=token))
+        self.assertEqual(view['candidate'],'A')
+        with self.assertRaises(ValueError):
+            self.engine.action(rid,'approve','approve',token)
+        self.assertEqual(before,path.read_bytes())
+        check = self.studio.request('read',dict(id=rid))['needsBaseline']
+        self.studio.request('baseline',dict(id=rid,expected=check,reconciled=True))
+        self.assertEqual(len(self.studio.request('inbox',{})['items']),2)
+        self.assertEqual(before,path.read_bytes())
 
     def infer(self,prompt,schema,cancel=None):
         self.calls.append(prompt)

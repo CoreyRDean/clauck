@@ -6,7 +6,6 @@ import unittest
 
 import app
 import builder
-import engine
 from examples import cycle, node, library
 import graph
 import packet
