@@ -332,11 +332,14 @@ function select(value){
   if(snapshot) runNode=current()?qualified(selection):'';
   render();
 }
+function updateUndo(){
+  $('undo').disabled=locked||!past.length;
+  $('redo').disabled=locked||!future.length;
+}
 function renderChrome(){
   $('title').innerHTML='<span>'+esc(graph.name)+'</span>'+icon('down',13);
   $('status').textContent=repair?'Repair draft':edition?'New version':locked?(snapshot?'Run snapshot':'Pinned'):dirty()?'Unsaved':parents.length?'Saved · pin pending':'Saved';
-  $('undo').disabled=locked||!past.length;
-  $('redo').disabled=locked||!future.length;
+  updateUndo();
   $('add').disabled=locked;
   $('save').disabled=locked||saving||!!repair;
   $('saveAs').disabled=locked||saving||!!parents.length||!!repair;
@@ -719,7 +722,8 @@ function live(id,apply){
     render(false);
   };
   input.onblur=()=>{
-    if(before){record(before);before=null;renderChrome();}
+    // Replacing the breadcrumbs on blur would drop a click on Pin to parent.
+    if(before){record(before);before=null;updateUndo();}
   };
 }
 function bind(id,apply,refresh=false){
