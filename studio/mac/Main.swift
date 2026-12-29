@@ -305,7 +305,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         guard frame.isMainFrame else { completionHandler(nil); return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json, .plainText, UTType(filenameExtension:"md") ?? .text]
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         completionHandler(panel.runModal() == .OK ? panel.urls : nil)
     }
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,

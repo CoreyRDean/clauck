@@ -932,7 +932,9 @@ function attachInputs(inputs){
   inputs.forEach((entry,i)=>{
     const picker=$('file'+i),field=$('value'+i);
     fields.push(picker,field);
+    if($('capture'+i)) Sources.bind(i,fields,blocked,update);
     let generation=0;
+    if($('modeInput'+i)) $('modeInput'+i).addEventListener('change',()=>{generation++;picker.value='';});
     field.oninput=()=>{
       generation++;blocked.delete(i);picker.value='';update();
       if(field.isConnected) $('error').hidden=true;
@@ -1033,8 +1035,9 @@ async function startDialog(){
   if(scope!==epoch||rev!==revision) return;
   const inputs=graph.nodes.filter(n=>n.kind==='input');
   modal('Run '+graph.name,'<p>Current graph · '+esc(digest.slice(0,12))+'</p>'+
-    planSummary(plan)+inputs.map((n,i)=>field('value'+i,n.label+' · '+n.out,'',n.out==='text'?3:2)+
-      '<label class="loadFile">Load from a local file<input id="file'+i+'" type="file" accept=".txt,.md,.json"></label>').join('')+
+    planSummary(plan)+inputs.map((n,i)=>'<div id="fileInput'+i+'">'+field('value'+i,n.label+' · '+n.out,'',n.out==='text'?3:2)+
+      '<label class="loadFile">Load from a local file<input id="file'+i+'" type="file" accept=".txt,.md,.json"></label></div>'+
+      Sources.controls(n,i,plan.collections)).join('')+
     '<hr><h3>Required grants</h3>'+
     (effects.length?effects.map((name,i)=>`<label><input type="checkbox" id="grant${i}">Allow ${esc(name)} for this run</label>`).join('')+
       '<p>Send inputs, prompts, revision requests and upstream decision scopes to personal Codex. Approval notes stay local. Review the active route before continuing. Adapter · '+esc(adapter)+'</p>'+button('preflight','Check Codex access')+'<p id="eligibility" role="status"></p>':'<p>None</p>')+

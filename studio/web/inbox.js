@@ -86,7 +86,8 @@ const Inbox = (() => {
   }
   function evidence(view){
     return `<div class="row wrap viewTabs">${button('showArtifact',view.isForm?'All inputs':'Artifact','active')}
-      ${button('showChecks','Checks · '+view.checks.length,'')+button('showSource','Exact data','')}</div>
+      ${button('showOriginals','Sources · '+view.originals.reduce((n,s)=>n+(s.collection?s.value.units.length:1),0),'')+button('showChecks','Checks · '+view.checks.length,'')+
+        (view.previous?button('showChanges','Changes',''):'')+button('showSource','Exact data','')}</div>
       <div class="reading" tabindex="0" id="reading"></div>
       <details><summary>Candidate · ${esc(view.digest.slice(0,12))}</summary>
       ${showData({sha256:view.digest,graph:view.graphDigest,inputs:view.versions})}</details>
@@ -94,16 +95,29 @@ const Inbox = (() => {
         <p class="mono">SHA-256 ${esc(b.sha256)}</p>${button('bundle'+i,'Download private review copy')}</div>`).join('')}`;
   }
   function bindEvidence(view,ticket){
+    const tabs=['showArtifact','showOriginals','showChecks','showSource'];
+    if(view.previous) tabs.push('showChanges');
+    const panes=new Map(),positions={};
+    let last;
     function changeTab(selected){
-      for(const name of ['showArtifact','showChecks','showSource']){
+      if(last) positions[last]=$('reading').scrollTop;
+      last=selected;
+      for(const name of tabs){
         $(name).classList.toggle('active',selected===name);
         $(name).setAttribute('aria-pressed',String(name===selected));
       }
-      $('reading').innerHTML=selected==='showArtifact'?documentView(view.isForm?view.candidate.inputs:view.candidate):
-        selected==='showChecks'?assessments(view.checks):showData(view.candidate);
-      $('reading').scrollTop=0;
+      if(!panes.has(selected)){
+        const pane=document.createElement('div');
+        pane.innerHTML=selected==='showArtifact'?documentView(view.isForm?view.candidate.inputs:view.candidate):
+          selected==='showChecks'?assessments(view.checks):
+          selected==='showOriginals'?Evidence.originals(view.originals):
+          selected==='showChanges'?Evidence.changes(view):showData(view.candidate);
+        panes.set(selected,pane);
+      }
+      $('reading').replaceChildren(panes.get(selected));
+      $('reading').scrollTop=positions[selected]||0;
     }
-    for(const name of ['showArtifact','showChecks','showSource']) click(name,()=>changeTab(name));
+    for(const name of tabs) click(name,()=>changeTab(name));
     changeTab('showArtifact');
     view.bundles.forEach((b,i)=>click('bundle'+i,async()=>{
       if(!confirm('Save an unapproved local copy for private review? It may contain confidential material.')) return;
@@ -143,6 +157,7 @@ const Inbox = (() => {
       <div>${esc(view.prompt)}</div>
       ${view.expiresAt?`<small>Expires ${esc(new Date(view.expiresAt*1000).toLocaleString())}</small>`:''}</div>
       <div id="responseBody">${view.draftVersion?'<p class="savedDraft">Restored your private draft</p>':''}
+        ${view.previous?'<p class="revisionNotice">Revised candidate · See Changes for the prior version.</p>':''}
         ${display}${downstream(view)}</div>
       <div id="confirmation" hidden><h3 id="reviewTitle"></h3><div id="reviewDetails"></div></div>
       <details id="notes" ${view.draft.note?'open':''}><summary>Note or revision instructions</summary>

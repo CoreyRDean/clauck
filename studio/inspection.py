@@ -35,6 +35,20 @@ def parse_inputs(g, raw):
     return values
 
 
+def collection_inputs(plan):
+    """Offer capture only when an unmodified source reaches an inventory check."""
+    roots = {}
+    for key, node in plan.nodes.items():
+        if node['kind'] != 'check' or node['config']['op'] != 'sources':
+            continue
+        source = plan.edges[key][0][0]
+        while '/' in source and plan.nodes[source]['kind']=='input':
+            source = plan.edges[source][0][0]
+        if '/' not in source and plan.nodes[source]['kind']=='input':
+            roots.setdefault(source,[]).append(node['config']['arg'])
+    return {key:next((pin for pin in pins if pin),'') for key,pins in roots.items()}
+
+
 def summary(g):
     plan = engine._Plan(g)
     calls = []
@@ -46,8 +60,52 @@ def summary(g):
         if node['kind'] == 'human':
             gates.append(dict(node=key, prompt=node['config']['prompt'],
                               mode=node['config'].get('form',{}).get('mode','approval')))
-    return dict(turns=sum(x['turns'] for x in calls), calls=calls, gates=gates,
+    return dict(collections=collection_inputs(plan), turns=sum(x['turns'] for x in calls), calls=calls, gates=gates,
                 expanded=len(plan.nodes), revisions=engine.MAX_REVISIONS, retries=engine.MAX_RETRIES)
+
+
+def originals(run, plan, contributors):
+    result = []
+    for key, n in plan.nodes.items():
+        if key not in contributors or n['kind'] != 'input' or '/' in key:
+            continue
+        state, value = run['states'][key], run['inputs'][key]
+        sha = graph.digest(value)
+        graph.require(state['status']=='completed' and graph.digest(state['output'])==sha
+                      and state['version']==graph.digest([run['id'], key, state['attempts'], {}, value]),
+                      'Original input changed')
+        collection = False
+        if type(value) is dict and 'inventoryText' in value:
+            import intake
+            try:
+                intake.check_sources(value)
+                collection = True
+            except (TypeError,ValueError):
+                pass
+        result.append(dict(key=key, label=n['label'], version=state['version'], digest=sha,
+                           collection=collection, value=value))
+    return result
+
+
+def previous_candidate(run, node):
+    # Compare the most recent candidate a person could have reviewed.
+    # Preserve the exact previous data, including expired and unanswered drafts.
+    for event in reversed(run['events']):
+        if event['event'] == 'invalidated' and event['node'] == node:
+            state = event['previous']
+            if 'candidate' in state:
+                prior = state['candidate']
+            elif 'formEvidence' in state:
+                prior = state['formEvidence']
+            elif state['status'] == 'completed':
+                prior = state['output']
+            else:
+                continue
+            action = next((e for e in run['events'][event['seq']:] if e['event']=='revise'),None)
+            return dict(value=prior, digest=graph.digest(prior), oldStatus=state['status'],
+                        note=action['note'] if action and action['node']==node else '',
+                        target=event['target'])
+    return None
 
 
 def decision(run, node, token, download=None):
@@ -90,6 +148,7 @@ def decision(run, node, token, download=None):
     graph.require(download is None, 'No such bundle in this decision')
     definition = plan.nodes[node]
     return dict(digest=graph.digest(candidate), graphDigest=run['digest'], checks=checks,
+                originals=originals(run, plan, contributors), previous=previous_candidate(run, node),
                 occurrence=next(e['seq'] for e in reversed(run['events'])
                                 if e['event']=='waiting' and e['node']==node),
                 bundles=bundles, prompt=definition['config']['prompt'],

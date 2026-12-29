@@ -51,6 +51,9 @@ class InspectionTests(unittest.TestCase):
         args = dict(id=rid,node='gate',token=target['token'])
         result = self.studio.request('decision', args)
         self.assertEqual(len(result['checks']), 1)
+        self.assertEqual(result['originals'][0]['key'],'inbox')
+        self.assertIsNone(result['previous'])
+        self.assertEqual(result['originals'][0]['digest'],graph.digest({}))
         self.assertEqual(result['digest'], graph.digest(target['candidate']))
         self.assertEqual(result['bundles'][0]['sha256'], target['candidate']['sha256'])
         for op in ('bundle','evidence'):
@@ -62,7 +65,15 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(body['sha256'],packet.sha(packet.bundle({'audit': {'title':'Result'}})[1]))
         self.assertEqual(2, len(self.calls))
         e.action(rid,'revise','gate',target['token'],'Check again')
-        e.advance(rid)
+        new=e.advance(rid)
+        updated=inspection.decision(new,'gate',new['states']['gate']['token'])
+        self.assertEqual(updated['previous']['value'],result['candidate'])
+        self.assertEqual(updated['previous']['digest'],result['digest'])
+        self.assertEqual(updated['previous']['note'],'Check again')
+        self.assertEqual(updated['originals'],result['originals'])
+        new['inputs']['inbox']={'other': True}
+        with self.assertRaisesRegex(ValueError, 'Original input changed'):
+            inspection.decision(new,'gate',new['states']['gate']['token'])
         with self.assertRaisesRegex(ValueError, 'Decision has changed'):
             self.studio.request('decision', args)
         target['candidate'] = {'text': 'different'}

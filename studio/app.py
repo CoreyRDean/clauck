@@ -178,6 +178,10 @@ class Studio:
                 except (ValueError, TypeError, KeyError, OSError, RecursionError):
                     warnings.append('An earlier proposal could not be verified.')
             return dict(items=items,warnings=warnings)
+        if op == 'capture':
+            import intake
+            value = intake.selected(data['files'], data['request'])
+            return dict(value=value, bytes=len(graph.encode(value)), digest=graph.digest(value))
         if op == 'contract':
             envelope = graph.loads(data['raw'])
             graph.contract(envelope)

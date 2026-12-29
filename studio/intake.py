@@ -116,10 +116,46 @@ def check_sources(value, pin=''):
     return value
 
 
+def selected(files, question):
+    """Package explicitly selected bytes. Do not infer the contents of a directory."""
+    if type(files) is not list or not 1 <= len(files) <= 256:
+        raise ValueError('Select 1 to 256 source files')
+    manifest, units, names = {}, [], set()
+    for item in files:
+        if type(item) is not dict or item.keys() != {'name','text','sha256'}:
+            raise ValueError('Invalid selection')
+        name, text = item['name'], item['text']
+        if (type(name) is not str or type(text) is not str or not name.isprintable()
+                or len(name.encode()) > 255 or name.casefold() in names):
+            raise ValueError('Use distinct, readable filenames')
+        names.add(name.casefold())
+        raw = text.encode()
+        if sha(raw) != item['sha256']:
+            raise ValueError('Source bytes changed during import')
+        # The mode describes the private snapshot, not the unseen source file.
+        manifest[name] = dict(bytes=len(raw),sha256=sha(raw),mode='0600')
+        units.append(dict(item))
+    inventory = json.dumps(manifest,sort_keys=True,ensure_ascii=False,separators=(',',':'))
+    result = dict(inventoryText=inventory, inventorySHA=sha(inventory.encode()),
+                  units=sorted(units,key=lambda v:v['name']),ownerRequest=question,
+                  scope='Only the selected files. Mode 0600 describes the private copy.')
+    _control(result)
+    if len(json.dumps(result,ensure_ascii=False).encode()) > 2_000_000:
+        raise ValueError('Review copy exceeds 2 MB')
+    return result
+
+
 def prepare(directory, inventory, pin, question):
     units = capture(directory, inventory, pin)
     result = dict(inventoryText=Path(inventory).read_bytes().decode(), inventorySHA=pin,
                   units=units, ownerRequest=question)
+    _control(result, pin)
+    if capture(directory, inventory, pin) != units:
+        raise ValueError('Changed before writing the review copy')
+    return result
+
+
+def _control(result, pin=''):
     check_sources(result, pin)
     # The control changes bytes but retains the last line of a multi-line source.
     from copy import deepcopy
@@ -136,9 +172,6 @@ def prepare(directory, inventory, pin, question):
                                  retainedLastLine=last > 0 and index < last)
     else:
         raise ValueError('Clipping control failed')
-    if capture(directory, inventory, pin) != units:
-        raise ValueError('Changed before writing the review copy')
-    return result
 
 
 def write_packet(directory, inventory, pin, question, output):
