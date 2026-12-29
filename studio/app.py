@@ -512,6 +512,10 @@ class Studio:
 
 
 class Server(ThreadingHTTPServer):
+    # WebKit requests the document, styles and deferred scripts together. The
+    # Python 3.9 default of five can reset an asset connection during launch.
+    request_queue_size = 64
+
     # Finish accepted requests before the owner exits. Bound idle connections,
     # including a client that opens a TCP connection but sends no headers.
     daemon_threads = False

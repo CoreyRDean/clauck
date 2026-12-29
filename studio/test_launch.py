@@ -1,5 +1,7 @@
 """Opt-in offline Studio launcher roundtrip."""
+from concurrent.futures import ThreadPoolExecutor
 import http.client
+import threading
 import json
 import os
 from pathlib import Path
@@ -86,6 +88,28 @@ class LauncherRoundtrip(unittest.TestCase):
             raise AssertionError('Studio HTTP exchange failed: ' + operation) from None
         finally:
             connection.close()
+
+    def test_load_all_scripts_and_styles_together(self):
+        web = Path(__file__).resolve().parent / 'web'
+        files = re.findall(r'(?:href|src)="([\w.-]+\.(?:css|js))"', (web / 'index.html').read_text())
+        self.assertGreater(len(files), 5)
+        start = threading.Barrier(len(files), timeout=10)
+
+        def fetch(name):
+            connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+            try:
+                start.wait()
+                connection.request('GET', '/' + name)
+                reply = connection.getresponse()
+                self.assertEqual(reply.status, 200)
+                self.assertEqual(reply.read(), (web / name).read_bytes())
+            finally:
+                connection.close()
+
+        with tempfile.TemporaryDirectory() as home, self.launch(home):
+            with ThreadPoolExecutor(len(files)) as pool:
+                for attempt in range(4):
+                    list(pool.map(fetch, files))
 
     def check_result(self, run, key):
         self.assertEqual(run['id'], key)
