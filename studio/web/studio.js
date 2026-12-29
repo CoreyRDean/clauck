@@ -261,8 +261,13 @@ function switchScope(){
   if(snapshot) runNode=current()?qualified(selection):'';
   render();
 }
+function confirmedSnapshot(pin){
+  document.body.dataset.savedDigest=pin;
+  window.studioSaveFailed=false;
+  window.webkit?.messageHandlers?.studioSnapshot?.postMessage(pin);
+}
 function loadGraph(g,readOnly=false,isSaved=true){
-  if(!parents.length&&!snapshot) document.body.dataset.savedDigest=savedPins[library.indexOf(g)]||'';
+  if(!parents.length&&!snapshot) confirmedSnapshot(savedPins[library.indexOf(g)]||'');
   graph=copy(g);
   saved=isSaved?JSON.stringify(graph):'';
   selection=graph.nodes[0]?.id??null;
@@ -805,9 +810,13 @@ async function save(){
     const {digest}=await api('save',{graph});
     if(epoch===scope){
       saved=value;
-      if(!parents.length&&!snapshot) document.body.dataset.savedDigest=digest;
+      window.studioSaveFailed=false;
+      if(!parents.length&&!snapshot) confirmedSnapshot(digest);
       notify('Saved locally · '+digest.slice(0,12));
     }
+  }catch(error){
+    if(epoch===scope) window.studioSaveFailed=true;
+    throw error;
   }finally{saving=false;renderChrome();}
 }
 async function validate(){

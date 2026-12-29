@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 // The native window owns only the loopback session it starts.
 final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
-                    WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
+                    WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate, WKScriptMessageHandler {
     private var window: NSWindow!
     private var web: WKWebView?
     private var child: Process?
@@ -21,7 +21,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var loading = false
     private var checkingSave = false
     private var saveCheckID = UUID()
-    private var saveDispatches = 0
+    private var dispatchTicket: UUID?
+    private var confirmedSnapshot: String?
+    private var detached = false
     private var quitApproved = false
     private var startupFailed = false
     private var shutdownNotice: DispatchWorkItem?
@@ -126,10 +128,17 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     @objc private func saveGraph() {
         guard let view = web, !closing, !checkingSave, !loading else { return }
-        saveDispatches += 1
+        guard dispatchTicket == nil else { return }
+        let ticket = UUID()
+        dispatchTicket = ticket
+        DispatchQueue.main.asyncAfter(deadline: .now()+5) { [weak self] in
+            guard let self = self, self.dispatchTicket == ticket else { return }
+            self.dispatchTicket = nil
+            _ = self.ask("Save could not be confirmed", "The editor did not respond. If you close it, check the local graphs before resuming.")
+        }
         view.evaluateJavaScript("document.activeElement?.blur();if(!document.querySelector('dialog[open]'))document.getElementById('save').click()") { [weak self] _, error in
-            guard let self = self, self.web === view else { return }
-            self.saveDispatches -= 1
+            guard let self = self, self.web === view, self.dispatchTicket == ticket else { return }
+            self.dispatchTicket = nil
             if error != nil { _ = self.ask("Save could not be confirmed", "Check the graph and try saving again before closing.") }
         }
     }
@@ -155,9 +164,16 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private func afterSaveCheck(_ proceed: @escaping (String?) -> Void) {
         guard !closing, !checkingSave, nextSession == nil else { return }
         guard let view = web else { proceed(nil); return }
-        guard saveDispatches == 0 else {
+        guard dispatchTicket == nil else {
             _ = ask("Save in progress", "Keep this session open until saving finishes, then try again.")
             return
+        }
+        let unconfirmed: (String) -> Void = { [weak self, weak view] message in
+            guard let self = self, let view = view, self.web === view else { return }
+            if self.ask("Save is unconfirmed", message + " You may lose unsaved edits. Check Graphs before resuming.", "Continue Without Saving"),
+               self.web === view, !self.closing {
+                proceed(self.confirmedSnapshot)
+            }
         }
         checkingSave = true
         let ticket = UUID()
@@ -166,18 +182,20 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let timeout = DispatchWorkItem { [weak self] in
             guard let self = self, self.generation == id, self.saveCheckID == ticket, self.checkingSave else { return }
             self.checkingSave = false
-            _ = self.ask("Save status unavailable", "The editor has not responded. The session remains open. Try again when it responds.")
+            unconfirmed("The editor did not respond in time.")
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: timeout)
-        view.evaluateJavaScript("(() => { if (typeof window.studioSavePending !== 'boolean') return 'unknown'; if (window.studioSavePending) return 'pending'; return 'ready:' + (document.body.dataset.savedDigest || ''); })()") { [weak self] value, error in
+        view.evaluateJavaScript("(() => { if (typeof window.studioSavePending !== 'boolean') return 'unknown'; if (window.studioSavePending) return 'pending'; if (window.studioSaveFailed) return 'failed'; return 'ready:' + (document.body.dataset.savedDigest || ''); })()") { [weak self] value, error in
             guard let self = self, !timeout.isCancelled, self.saveCheckID == ticket, self.checkingSave, self.generation == id, self.web === view else { return }
             timeout.cancel()
             self.checkingSave = false
             guard error == nil, let status = value as? String, status.hasPrefix("ready:") else {
                 if value as? String == "pending" {
-                    _ = self.ask("Save in progress", "Keep this session open until saving finishes, then try again.")
+                    unconfirmed("A save is still in progress. Cancel to wait for confirmation.")
+                } else if value as? String == "failed" {
+                    unconfirmed("The last save failed. Cancel to fix the graph or retry.")
                 } else {
-                    _ = self.ask("Save status unavailable", "The session remains open. Check the editor and try again.")
+                    unconfirmed("The editor could not verify its save status.")
                 }
                 return
             }
@@ -226,12 +244,13 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private func stop() {
         origin = nil
         web?.stopLoading()
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSnapshot")
         web?.navigationDelegate = nil
         web?.uiDelegate = nil
         window.contentView = nil
         web = nil
         checkingSave = false
-        saveDispatches = 0
+        dispatchTicket = nil
         window.title = "Clauck Studio — saving checkpoints"
         loading = true
         try? control?.fileHandleForWriting.close()
@@ -245,11 +264,38 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let notice = DispatchWorkItem { [weak self, weak process] in
             guard let self = self, let process = process, self.child === process, self.control == nil else { return }
             self.window.title = "Clauck Studio — still waiting for active work"
-            status.stringValue = "Active work is taking longer than expected. Studio will wait for the local process to exit safely."
+            status.stringValue = "Active work is taking longer than expected. Waiting for it to finish safely."
+            #if !SMOKE
+            self.offerBackgroundExit(process)
+            #endif
         }
         shutdownNotice = notice
         DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: notice)
     }
+
+    #if !SMOKE
+    private func offerBackgroundExit(_ process: Process) {
+        guard child === process, control == nil, process.isRunning else { return }
+        let alert = NSAlert()
+        alert.messageText = "Still finishing local work"
+        alert.informativeText = "You can wait here or close Studio and leave the local process to finish. If you leave, checkpoint completion is unconfirmed. Check the journal before retrying."
+        alert.addButton(withTitle: "Keep Waiting")
+        alert.addButton(withTitle: "Close and Leave Running")
+        let answer = alert.runModal()
+        guard child === process, control == nil, process.isRunning else { return }
+        if answer == .alertSecondButtonReturn {
+            nextSession = nil
+            detached = true
+            process.terminationHandler = nil
+            if closing { NSApp.reply(toApplicationShouldTerminate: true) }
+            else { NSApp.terminate(nil) }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now()+30) { [weak self, weak process] in
+                if let process = process { self?.offerBackgroundExit(process) }
+            }
+        }
+    }
+    #endif
 
     private func start() {
         guard child == nil else { return }
@@ -361,10 +407,11 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         finishSmoke(false)
         #else
         origin = nil
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSnapshot")
         web?.navigationDelegate = nil
         web?.uiDelegate = nil
         web = nil
-        saveDispatches = 0
+        dispatchTicket = nil
         checkingSave = false
         window.contentView = nil
         window.title = "Clauck Studio — stopped"
@@ -375,6 +422,8 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         origin = url
         let c = WKWebViewConfiguration()
         c.websiteDataStore = .nonPersistent()
+        confirmedSnapshot = savedDigest
+        c.userContentController.add(self, name: "studioSnapshot")
         let new = WKWebView(frame: window.contentView?.bounds ?? NSRect(x:0,y:0,width:1300,height:800), configuration: c)
         new.navigationDelegate = self
         new.uiDelegate = self
@@ -402,19 +451,39 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         guard view === web, !closing else { return }
         recoverEditor("The editor process stopped. Unsaved edits may have been lost.")
     }
+    // Accept a local reference only. A restart verifies both the file and its
+    // digest again in the private workspace before it can appear in the editor.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let base = origin, let view = web, view === message.webView,
+              message.name == "studioSnapshot", message.frameInfo.isMainFrame,
+              message.frameInfo.securityOrigin.protocol == base.scheme,
+              message.frameInfo.securityOrigin.host == base.host,
+              message.frameInfo.securityOrigin.port == base.port,
+              let pin = message.body as? String else { return }
+        if pin.isEmpty { confirmedSnapshot = nil }
+        else if pin.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil {
+            confirmedSnapshot = pin
+        }
+    }
     private func recoverEditor(_ detail: String) {
         if loading { startupFailure(detail); return }
         #if SMOKE
         finishSmoke(false)
         #else
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSnapshot")
         web?.navigationDelegate = nil
         web?.uiDelegate = nil
         web = nil
         checkingSave = false
-        saveDispatches = 0
+        dispatchTicket = nil
         window.contentView = nil
         window.title = "Clauck Studio — editor unavailable"
-        if ask("Editor unavailable", detail + " Save completion cannot be verified. Retry waits for accepted work to finish before reopening.", "Retry") { replaceSession() }
+        let source = confirmedSnapshot.map { "the last confirmed snapshot " + String($0.prefix(12)) } ?? "the starter graph"
+        savedDigest = confirmedSnapshot
+        if savedDigest == nil { graphURL = nil }
+        if ask("Editor unavailable", detail + " Reopen " + source + " after active work settles? Check Graphs for any later save.", "Reopen") {
+            replaceSession()
+        }
         #endif
     }
 
@@ -462,6 +531,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
     func windowShouldClose(_ sender: NSWindow) -> Bool { NSApp.terminate(nil); return false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if detached { return .terminateNow }
         if closing { return .terminateLater }
         if child == nil && web == nil { return .terminateNow }
         #if !SMOKE
@@ -540,6 +610,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
             case "saved":
                 self.afterSaveCheck { pin in
                     guard let pin = pin else { self.finishSmoke(false); return }
+                    guard pin == self.confirmedSnapshot else { self.finishSmoke(false); return }
                     if let previous = self.savedDigest {
                         if previous == pin { print("Native WebKit saved and reopened the same graph after process replacement.") }
                         self.finishSmoke(previous == pin)
