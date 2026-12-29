@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 from intake import sha
+import privacy
 
 
 def inspect_job(data):
@@ -53,6 +54,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     report = inspect_job(args.job.read_bytes())
     if args.archive:
+        privacy.screen(restore(report).decode('utf-8-sig'))
         import os
         with os.fdopen(os.open(args.archive, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as handle:
             json.dump(report, handle)

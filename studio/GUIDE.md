@@ -63,6 +63,15 @@ Verification checks the manifest, journal structure, typed outputs, source versi
 
 The default output gives counts and a digest. Use `--archive private.json` to write a new private record. The disabled inspection record preserves original bytes, ordered dependency entries and trigger text. It reports unsupported fields. It cannot run or install jobs. Keep its output private. Rebuild a job as a new Cycle only after reviewing its effects. Leave live schedules alone.
 
+To compare the producer graph of a few jobs, copy their Markdown files into an isolated folder. Select only the root and every reachable producer. The filenames must match the job names. For example, if `summary` depends only on `notes`, run these commands from the checkout or source bundle.
+
+```sh
+/usr/bin/python3 -B studio/shadow.py --root summary --archive comparison.json notes.md summary.md
+/usr/bin/python3 -B studio/shadow.py --verify DIGEST comparison.json
+```
+
+Replace `DIGEST` with the returned SHA-256. Keep the digest separately. Review `layers`, `edges`, `timeouts` and `diagnostics` in that private file. It includes the original bytes. The comparison supports bare producer names and inline entries such as `{name: notes, timeout_seconds: 60}`. It refuses partial input and ambiguous producer declarations. Trigger text and unsupported fields are for inspection only. It cannot predict execution results, convert jobs or switch schedules.
+
 ## Check source fidelity
 
 Give the source custodian a folder of nonempty UTF-8 Markdown or text files. Keep the inventory outside that folder.
