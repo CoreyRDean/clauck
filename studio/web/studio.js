@@ -374,7 +374,7 @@ function wires(){
     const label=e.when==='always'?'':e.when;
     const related=selection===e.from||selection===e.to;
     const source=evidence(e.from);
-    const active=source?.status==='completed'&&(e.when==='always'||String(source.output)===e.when);
+    const active=source?.status==='completed'&&(e.when==='always'||String(source.output)===e.when.replace(/^only-/,''));
     return `<g data-edge="${i}" class="${selection===i?'selected':related?'related':''} ${active?'traversed':''}"><title>${esc(e.from+' → '+e.to+'.'+e.port+' · '+e.when)}</title>
       <path class="link" d="${d}"/><path class="hit" d="${d}"/>
       <text text-anchor="middle" x="${(a.x+208+b.x)/2}" y="${(a.y+b.y)/2+54}">${esc(label)}</text></g>`;
@@ -652,7 +652,8 @@ function inspectWire(e){
   $('panel').innerHTML='<h2>Connection</h2><p>'+esc(e.type)+' output</p>'+
     field('from','Source',e.from,graph.nodes.map(n=>n.id))+
     field('to','Destination',e.to,graph.nodes.filter(n=>n.kind!=='input').map(n=>n.id))+
-    field('port','Input name',e.port)+field('when','Follow wire',e.when,source.out==='boolean'?['always','true','false']:['always'])+
+    field('port','Input name',e.port)+field('when','Follow wire',e.when,source.out==='boolean'?['always','true','false','only-true','only-false']:['always'])+
+    (source.out==='boolean'?'<p>True or false joins the matching input with any others. Only-true or only-false skips the entire destination if the condition does not match.</p>':'')+
     '<hr>'+button('remove','Delete wire','danger edit');
   for(const k of ['from','to','port','when']) bind(k,v=>{
     if(k==='from'||k==='to'){

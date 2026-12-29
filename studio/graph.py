@@ -146,7 +146,7 @@ def validate(g):
             require(slug(a) and slug(b) and a in by_id and b in by_id, 'Unknown endpoint')
             require(slug(p) and p not in incoming[b], b + ': duplicate or invalid port ' + str(p))
             require(e['type'] == by_id[a]['out'], a + ': wire type must match output')
-            require(e['when'] == 'always' or (e['type'] == 'boolean' and e['when'] in ('true', 'false')),
+            require(e['when'] == 'always' or (e['type'] == 'boolean' and e['when'] in ('true', 'false', 'only-true', 'only-false')),
                     a + ': route requires a Boolean')
             incoming[b][p] = e
             outgoing[a].add(b)

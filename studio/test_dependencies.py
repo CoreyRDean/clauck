@@ -201,3 +201,24 @@ class Work(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspection.bundles(partial,archives[0])
         packet.evidence(done)
+
+    def test_required_condition_controls_data_and_calls(self):
+        for when in ('only-true','only-false'):
+            g=cycle('Optional check',[
+                node('message','Message','input',0),
+                node('condition','Ask?','input',0,380,'boolean'),
+                node('ask','Ask','agent',1,out='object',prompt='Summarize',fields=['finding']),
+                node('result','Record','script',2,out='object',op='collect',arg='')
+            ],[('message','ask'),('condition','ask','flag',when),('message','result'),('ask','result')])
+            for condition in (True,False):
+                count=len(self.calls)
+                key=self.service.create(g,dict(message='Text',condition=condition),['inference'])
+                done=self.service.advance(key)
+                asked=condition==(when=='only-true')
+                self.assertEqual('completed',done['status'])
+                self.assertEqual(asked, 'ask' in done['states']['result']['output'])
+                self.assertEqual(count+int(asked), len(self.calls))
+                packet.evidence(done)
+        g['edges'][0]['when']='only-true'
+        with self.assertRaises(ValueError):
+            graph.validate(g)

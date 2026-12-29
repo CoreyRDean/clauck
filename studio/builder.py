@@ -15,6 +15,8 @@ Node = {id,label,x,y,kind,out,config}. Short unique ASCII IDs starting with a le
 x,y integers. Place nodes left to right at x=60+270*depth and y=60+210*row.
 Edge = {from,to,port,type,when}. Unique input port names per destination, slug like IDs.
 type must equal source out. when is "always", or "true"/"false" from boolean only.
+Conditional ports join any matching inputs. To skip the whole step unless a boolean matches,
+use "only-true" or "only-false" on that boolean wire. Other inputs can then carry the payload.
 DAG. Never use back edges. At least one wire into every node except input.
 Types text boolean number object array. Allowed kinds and exact configs:
 input {} with no predecessors. human {prompt} one input unchanged, optional target upstream agent ID.

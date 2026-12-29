@@ -172,10 +172,14 @@ class _Plan:
             state = states[source]
             if state["status"] not in DONE:
                 return None
-            if state["status"] == "completed" and (
-                    when == "always" or state["output"] is (when == "true")):
+            active = state["status"] == "completed" and (
+                when == "always" or state["output"] is (when in ("true", "only-true")))
+            if active:
                 values[port] = state["output"]
                 versions[port] = state["version"]
+            elif when in ("only-true", "only-false"):
+                # A required condition gates other data entering this same step.
+                return False
         if self.edges[key] and not values:
             return False
         return values, versions
