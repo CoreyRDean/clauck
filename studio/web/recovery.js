@@ -115,6 +115,7 @@ const Recovery=(()=>{
         opened={scope:epoch,pin:result.pin,version:result.version};
       }else opened=result.stale||convertsLines?null:{scope:epoch,pin:'',version:result.version};
       const editor=$('intent');
+      BuilderDock.open();
       editor.value=result.intent;
       editor.dispatchEvent(new Event('input'));
       editor.focus();
@@ -156,6 +157,7 @@ const Recovery=(()=>{
     return [root,...root.parents.slice().reverse()].find(c=>!c.locked&&(c.intent||c.proposal));
   }
   function refresh(){
+    BuilderDock.sync();
     const action=$('returnToDraft');
     if(!action) return;
     const target=pending();
@@ -173,6 +175,7 @@ const Recovery=(()=>{
       if(parents.length>=depth) return;
     }
     if(locked) return;
+    BuilderDock.open();
     if($('intent').value) $('intent').focus();
     else if(proposal){
       $('thread').hidden=false;
@@ -195,10 +198,94 @@ const Recovery=(()=>{
     $('intent').addEventListener('input',refresh);
     refresh();
     click('builderDrafts',show);
+    BuilderDock.init();
     Object.defineProperty(window,'studioDraftUnsaved',{get:unsaved});
     window.addEventListener('beforeunload',e=>{
       if(unsaved()){e.preventDefault();e.returnValue='';}
     });
   }
   return {init,refresh,keep};
+})();
+
+// The dock only moves its toggle. The editor, draft controls and conversation
+// retain their identity and the normal locked-graph rules still own hidden.
+globalThis.BuilderDock=(()=>{
+  let minimized=false,composing=false,toggle,tools;
+  const seen=new WeakSet();
+  function notice(){
+    const last=messages.at(-1);
+    if($('send').disabled) return 'Working';
+    if(last&&!seen.has(last)){
+      if(['Error','Needs a fix'].includes(last[0])) return 'Check request';
+      if(last[0]==='Question') return 'Question';
+      if(!proposal) return 'Reply';
+    }
+    if(proposal) return 'Review proposal';
+    if($('intent').getAttribute('aria-invalid')==='true') return 'Check draft';
+    return '';
+  }
+  function sync(){
+    if(!toggle) return;
+    const dock=$('builderDock');
+    dock.hidden=locked||!minimized;
+    if(dock.hidden) return;
+    const note=notice(),hold=$('builderHold');
+    const label=note?'Builder · '+note:'Builder';
+    if(toggle.textContent!==label) toggle.textContent=label;
+    const held=['prior_attempt','trial_stopped','trial_storage'].includes(providerChoice.hold);
+    hold.hidden=!held;
+    if(held){
+      const text='Review hold'+(providerChoice.credits===false?' · Credits off':providerChoice.credits?' · Credits allowed':'');
+      if(hold.textContent!==text) hold.textContent=text;
+    }
+  }
+  function open(){
+    if(!minimized||locked) return;
+    minimized=false;
+    $('compose').classList.remove('minimized');
+    tools.append(toggle);
+    toggle.textContent='Minimize';
+    toggle.setAttribute('aria-expanded','true');
+    toggle.setAttribute('aria-label','Minimize builder');
+    sync();
+    const input=$('intent');
+    input.style.height='auto';
+    if(input.value) input.style.height=input.scrollHeight+'px';
+  }
+  function change(){
+    if(locked||composing) return;
+    if(minimized){
+      const showReply=proposal||$('send').disabled||messages.length&&!seen.has(messages.at(-1));
+      open();
+      if(showReply){
+        const panel=$('thread');
+        if(panel.hidden){panel.hidden=false;thread();}
+        panel.scrollTop=panel.scrollHeight;
+        panel.tabIndex=-1;
+        panel.focus();
+      }else $('intent').focus();
+      return;
+    }
+    minimized=true;
+    if(messages.length) seen.add(messages.at(-1));
+    $('builderDock').prepend(toggle);
+    toggle.removeAttribute('aria-label');
+    toggle.setAttribute('aria-expanded','false');
+    $('compose').classList.add('minimized');
+    sync();
+    toggle.focus();
+  }
+  function init(){
+    toggle=$('builderToggle');
+    tools=$('builderDrafts').parentElement;
+    tools.append(toggle);
+    toggle.onkeydown=e=>{
+      if((e.key==='Enter'||e.key===' ')&&(e.repeat||e.isComposing)) e.preventDefault();
+    };
+    click('builderToggle',change);
+    click('builderHold',providerSettings);
+    $('intent').addEventListener('compositionstart',()=>{composing=true;});
+    $('intent').addEventListener('compositionend',()=>{composing=false;});
+  }
+  return {init,sync,open,get minimized(){return minimized;}};
 })();

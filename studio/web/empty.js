@@ -55,6 +55,7 @@ const EmptyCanvas=(()=>{
       click(id,()=>{
         if(!control.isConnected||!blank()||$('modal').open||step!==state()) return;
         if(step==='start'&&(preparingBuilder||mode!==$('mode').value)) return;
+        if(id!=='firstInput') globalThis.BuilderDock?.open();
         fn();
       });
     }

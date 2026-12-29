@@ -54,9 +54,11 @@ class RehearsalPaths(unittest.TestCase):
 
     def test_named_outlet_does_not_wait_for_unrelated_approval(self):
         definition = branching()
+        definition['nodes'].reverse()
         inputs = {'seed': '  mixed Case  '}
         result = rehearsal.preview(definition, inputs, target='end')
-        end = next(s for s in result['steps'] if s['id'] == 'end')
+        self.assertEqual([s['id'] for s in result['steps']], ['seed', 'end'])
+        end = result['steps'][-1]
         self.assertEqual(end['status'], 'completed')
         self.assertEqual(end['output'], 'MIXED CASE')
         self.assertFalse(end['simulated'])

@@ -97,6 +97,8 @@ python3 -B studio/cli.py run --stable --json \
 
 ## Check a Cycle in GitHub Actions
 
+For a manual workflow that checks a Markdown document twice, try [Check a release note](../examples/portable/release-note/README.md). It includes a failure you can reproduce without changing a file.
+
 Rehearse both checks from the repository root. The second command uses [Library welcome](../examples/studio/library-welcome.json), which requires a decision.
 
 ```sh

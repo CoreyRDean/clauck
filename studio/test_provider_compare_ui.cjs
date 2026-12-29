@@ -8,6 +8,7 @@ class Element {
   setAttribute(name,value){this[name]=value;}
   contains(child){return this===child||this.children.some(item=>item.contains(child));}
   find(tag){return this.tag===tag?this:this.children.map(item=>item.find(tag)).find(Boolean);}
+  review(){return this.className==='holdReview'?this:this.children.map(item=>item.review()).find(Boolean);}
   text(){return [this.textContent,...this.children.map(item=>item.text())].join(' ');}
 }
 global.window={};
@@ -32,12 +33,12 @@ function mount(...list){
 const compare=()=>panel.find('button').onclick();
 function noReview(){
   assert.equal(panel.find('input'),undefined);
-  assert.equal(panel.find('details'),undefined);
+  assert.equal(panel.review(),undefined);
   assert.doesNotMatch(panel.text(),/PRIVATE|Review recorded/);
   assert.equal(changes,0);
 }
 function verified(){
-  const disclosure=panel.find('details');
+  const disclosure=panel.review();
   const button=disclosure.find('button'),box=disclosure.find('input');
   assert.equal(disclosure.open,false);
   assert.equal(button.disabled,true);

@@ -2,9 +2,11 @@
 import copy
 import json
 import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
+import audit
 import codex_adapter
 import engine
 import graph
@@ -105,6 +107,8 @@ class ProviderPair(unittest.TestCase):
                 self.assertEqual(receipt['speed'], 'default')
                 for field in ('model', 'adapter', 'version', 'provider', 'effort', 'tools', 'includedCheck'):
                     self.assertEqual(meta[field], receipt[field])
+                self.assertEqual(meta['allowanceAudit'], receipt['allowanceAudit'])
+                self.check_allowance(run, service)
                 for field in ('synthetic-sensitive-value', 'balance', 'email',
                               'accountId', 'Garden', prompt):
                     self.assertNotIn(field, json.dumps([receipt, meta]))
@@ -123,6 +127,51 @@ class ProviderPair(unittest.TestCase):
         invoke.assert_called_once()
         self.assertEqual(len(self.offline.children), int(use_codex))
         return requests
+
+    def check_allowance(self, run, service):
+        plan = engine._Plan(run['graph'])
+        audit.trace(run, plan, require_allowance=True)
+        def observation(data):
+            return next(e for e in data['events'] if e['event'] == 'inference')
+
+        legacy = copy.deepcopy(run)
+        old = observation(legacy)
+        del old['provenance']['allowanceAudit']
+        del old['allowanceAuditDigest']
+        raw = graph.encode(legacy)
+        audit.trace(legacy, plan)
+        self.assertEqual(raw, graph.encode(legacy))
+        with self.assertRaisesRegex(ValueError, 'Missing included allowance'):
+            audit.trace(legacy, plan, require_allowance=True)
+
+        for change in ('pre', 'post', 'digest', 'pair', 'inconsistent', 'extra', 'bool',
+                       'missing', 'tamper', 'credits', 'reserve', 'inactive', 'simulated'):
+            with self.subTest(change=change):
+                bad = copy.deepcopy(run)
+                event = observation(bad)
+                info = event['provenance']
+                pair = info['allowanceAudit']
+                if change in ('pre', 'post'): del pair[change]
+                if change == 'digest': del event['allowanceAuditDigest']
+                if change == 'pair': del info['allowanceAudit']
+                if change == 'inconsistent': pair['post']['usedPercent'] = 33
+                if change == 'extra': pair['post']['private'] = 'discard'
+                if change == 'bool': pair['pre']['usedPercent'] = True
+                if change == 'missing': del pair['pre']['ordinaryUsageAllowed']
+                if change == 'tamper': pair['pre']['usedPercent'] = 48
+                if change == 'credits': info['creditsAllowed'] = True
+                if change == 'reserve': info['reservePercent'] = 99
+                if change == 'inactive': pair['post']['ordinaryUsageAllowed'] = False
+                if change == 'simulated': info['simulated'] = True
+                if change not in ('pair', 'digest', 'tamper'):
+                    event['allowanceAuditDigest'] = engine._allowance_digest(run['id'], event)
+                with self.assertRaises(ValueError):
+                    packet.evidence(bad)
+                with tempfile.TemporaryDirectory() as root:
+                    path = Path(root) / (run['id'] + '.json')
+                    path.write_bytes(graph.encode(dict(bad, checksum=graph.digest(bad))))
+                    with self.assertRaises(ValueError):
+                        service._checked(path)
 
     def test_accepted_and_replayed(self):
         self.assertEqual(self.exercise(False, False), self.exercise(True, False))

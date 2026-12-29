@@ -22,7 +22,7 @@ window.ProviderHold=(()=>{
         result.usedPercent>=0&&result.usedPercent<=100));
   }
 
-  async function mount(el,afterChange){
+  async function mount(el,afterChange,viewRuns){
     const section=document.createElement('section');
     section.className='providerHold';
     section.setAttribute('aria-label','Review previous Codex turn');
@@ -42,6 +42,29 @@ window.ProviderHold=(()=>{
         year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',timeZoneName:'short'
       }),parent);
       time.dateTime=date.toISOString();
+    }
+    function recovery(){
+      const help=add('details','',section,'holdHelp');
+      add('summary','What if I can’t verify it?',help);
+      add('p','Leave the hold in place. Do not retry the request or record a review.',help);
+      const steps=add('ol','',help);
+      add('li','In Runs, open the step and check Log and Output around the time above. For a builder request, look for the reply in the conversation.',steps);
+      add('li','Check usage and credits in your personal Codex account. A matching time or balance alone cannot prove what happened.',steps);
+      add('p','Studio blocks Codex requests. A due schedule that needs Codex pauses when Studio checks it. You can still use Try safely or run local-only Cycles.',help);
+      if(!viewRuns) return;
+      const link=add('button','View runs',help);
+      link.type='button';
+      add('small','Closes Settings and shows the local list. Press ⌘, to return to Settings.',help);
+      const note=add('p','',help);
+      note.setAttribute('role','status');
+      link.onclick=()=>{
+        if(!active()||!section.contains(link)||!help.open) return;
+        if(section.querySelector('.holdCompare button:disabled, .holdReview input:disabled')){
+          note.textContent='Wait for the current check to finish.';
+          return;
+        }
+        note.textContent=viewRuns()||'';
+      };
     }
     function disclosure(parent,state,disableCompare){
       const review=add('details','',parent,'holdReview');
@@ -150,10 +173,8 @@ window.ProviderHold=(()=>{
       const attempt=add('div','',section,'holdAttempt');
       add('strong','Earlier turn · outcome unknown',attempt);
       stamp(attempt,state.at);
-      add('p','This turn may have used allowance or credits. Leave it on hold unless you can verify exactly what happened.');
-      const steps=add('ol','');
-      add('li','In Studio, find the matching step in Runs or the reply in the builder. Check its time and result.',steps);
-      add('li','In your personal Codex account, check usage and credits around that time. A matching balance alone cannot confirm the result.',steps);
+      add('p','This turn may have used allowance or credits. Keep the hold unless you can verify the exact result and usage.');
+      recovery();
       if(state.canCompare===true&&validTime(state.savedAt)){
         comparePanel(state);
       }else if((state.canCompare===undefined&&state.canAcknowledge===undefined)||
@@ -162,7 +183,7 @@ window.ProviderHold=(()=>{
       }else{
         add('p','Studio has no verified account reference for this turn. Leave it on hold.');
       }
-      add('small','Close this window to leave the hold in place. Changing the reserve cannot resolve an unknown result.',section,'holdDefault');
+      add('small','Closing this window or changing the reserve leaves the hold in place.',section,'holdDefault');
     }
     add('p','Checking the local turn record…').setAttribute('role','status');
     let state;

@@ -1,6 +1,7 @@
 // Exercise only the reserve edit. The fixture owns an isolated synthetic journal.
-async function inspectReserve(expected) {
-  await command('Settings');
+async function inspectReserve(expected, fromDock=false) {
+  if(fromDock) press('builderHold');
+  else await command('Settings');
   await until(() => find('dialog[open] #providerReview .holdAttempt time'),
               'The pending turn was not displayed');
   const field = find('#reserveValue'), slider = find('#reserveRange');
@@ -19,6 +20,8 @@ async function inspectReserve(expected) {
   return hold.querySelector('time').dateTime;
 }
 
+press('builderToggle');
+check(!find('#compose').getClientRects().length,'Builder did not minimize');
 const earlier = await inspectReserve(45);
 const original = find('#reserveValue');
 original.scrollIntoView({block: 'center'});
@@ -34,6 +37,11 @@ find('#chooseCodex').scrollIntoView({block: 'center'});
 press('chooseCodex');
 await until(() => !find('dialog[open]'), 'Saving the reserve did not close Settings');
 
+const link=find('#builderHold'), box=link.getBoundingClientRect();
+check(document.activeElement===link,'Save must restore keyboard focus to the visible hold');
+check(link.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)) &&
+      /Review hold.*Credits off/.test(link.textContent),'Missing compact hold or credit policy');
+press('builderToggle');
 const toast = find('#toast');
 check(!toast.hidden && toast.getClientRects().length && toast.textContent.includes('0%') &&
       /hold/i.test(toast.textContent), 'Missing visible reserve and hold confirmation');
@@ -43,7 +51,8 @@ check(!find('#providerLine').hidden && find('#sendScope').getClientRects().lengt
       /on hold.*0% reserve.*Credits off/i.test(find('#sendScope').textContent),
       'Saving lost the composer hold');
 check(find('#providerSettings').textContent==='Review hold','Missing hold action');
-const later = await inspectReserve(0);
+press('builderToggle');
+const later = await inspectReserve(0,true);
 check(find('#reserveValue') !== original, 'Expected a freshly opened dialog');
 check(earlier === later && Number.isFinite(Date.parse(later)), 'A different turn is on hold');
 return {before: 45, after: 0, pendingAt: Date.parse(later) / 1000};

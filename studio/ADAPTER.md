@@ -91,8 +91,10 @@ window. Each reset must be more than 120 seconds away and plausible for
 that window. Checks must take less than ten seconds and remain that fresh
 through dispatch. Missing permission, ambiguous balances and spending holds
 block work. An explicit credit choice requires a positive available balance
-to continue past a reported usage limit. The unconfigured command-line route
-still refuses accounts with spendable credits.
+to continue past a reported usage limit. The unconfigured route supports
+preflight only in Studio. Select Codex in Settings before a model request
+from the command line. A preview or a check does not save an account.
+After you forget a provider, select it again before you resume model work.
 
 The workspace file `codex-choice.json` stores the selection and a salted
 change detector. It contains no raw account ID, balance, prompts or credentials.

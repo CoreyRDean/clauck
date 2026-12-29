@@ -168,7 +168,7 @@ summary{cursor:pointer;padding:5px 0}
 }
 #mode{width:auto;min-height:32px;margin:0;padding:4px 8px;font-size:12px;font-weight:550;cursor:pointer}
 .loadFile{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:-8px;font-weight:450}
-.loadFile input{flex:1;padding:4px;min-width:130px;margin:0;border:none;box-shadow:none;font-size:12px}
+.loadFile .fileOrigin{flex:1 1 150px;min-width:0;color:var(--muted);font-size:12px;overflow-wrap:anywhere;unicode-bidi:plaintext}
 .plan,.scope,.archive{background:#f5f7fc;border-radius:10px;padding:12px 14px;margin:12px 0}
 .plan details{margin:4px 0 0}
 .plan p{margin:4px 0}

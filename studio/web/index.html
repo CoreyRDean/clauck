@@ -133,6 +133,10 @@
     <div class="tabs"><button id="inspectTab" data-icon="sliders">Inspector</button><button id="runsTab" data-icon="pulse">Runs <span id="activeRuns" hidden></span></button></div>
     <div id="activity"></div>
     <div id="panel"></div>
+    <div id="builderDock" hidden>
+      <button id="builderToggle" type="button" aria-expanded="true" aria-controls="compose" aria-label="Minimize builder" aria-live="polite">Minimize</button>
+      <button id="builderHold" type="button" hidden>Review hold</button>
+    </div>
   </aside>
 </main>
 <dialog id="modal" aria-labelledby="heading"><div class="row"><h2 id="heading"></h2><span class="grow"></span><button id="close" data-icon="close" title="Close"></button></div><div id="content"></div></dialog>

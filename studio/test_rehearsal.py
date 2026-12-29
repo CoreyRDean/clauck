@@ -34,11 +34,44 @@ class Rehearsal(unittest.TestCase):
         self.assertEqual(inputs, {'text': '  mint  '})
         self.assertEqual(trial['status'], 'completed')
         self.assertEqual(trial['mode'], 'rehearsal')
-        self.assertEqual(trial['steps'][0]['output'], 'mint!!')
+        self.assertEqual([s['id'] for s in trial['steps']], ['text', 'trim', 'check', 'mark'])
+        self.assertEqual(trial['steps'][-1]['output'], 'mint!!')
         self.assertEqual({s['id'] for s in trial['steps']}, {'text', 'trim', 'check', 'mark'})
         self.assertEqual(whole['status'], 'blocked')
         self.assertEqual(whole['steps'][0]['status'], 'blocked')
         self.assertNotIn('output', whole['steps'][0])
+
+    def test_object_input_before_earlier_created_schema_check(self):
+        contract = dict(version=1, schema=dict(type='object', additionalProperties=False,
+                        properties={'title': {'type': 'string'}}, required=['title']))
+        g = cycle('Read object', [
+            node('check', 'Check', 'check', 1, out='object', op='schema', arg=graph.encode(contract).decode()),
+            node('data', 'Input', 'input', 0, out='object'),
+        ], [('data', 'check')])
+        for values, expected in [({'data':'{"title":"ok"}'}, 'completed'), ({'data':'{}'}, 'failed'),
+                                 ({}, 'blocked')]:
+            report = rehearsal.request(dict(graph=g, rawInputs=values, target='check'))
+            self.assertEqual([s['id'] for s in report['steps']], ['data', 'check'])
+            self.assertEqual(report['steps'][1]['status'], expected)
+        # Sorting cannot change which output was omitted at the display limit.
+        value = {'title': 'ok'}
+        with patch.object(rehearsal, 'DISPLAY_BYTES', len(graph.encode(value))):
+            first, second = rehearsal.preview(g, {'data': value})['steps']
+        self.assertTrue(first['outputOmitted'])
+        self.assertEqual(second['output'], value)
+
+    def test_ready_peers_keep_saved_order_even_with_samples_and_skips(self):
+        g = cycle('Route', [
+            node('gate', 'Approve', 'human', 2, out='object', prompt='Proceed?'),
+            node('write', 'Write', 'agent', 1, out='object', prompt='Draft.', fields=['title']),
+            node('hold', 'Wait', 'script', 1, out='boolean', op='identity', arg=''),
+            node('ready', 'Ready', 'input', 0, out='boolean'),
+        ], [('ready','hold','no','false'), ('ready','write','yes','true'), ('write','gate')])
+        for ready, expected in [(True, [('write','simulated'), ('gate','blocked'), ('hold','skipped')]),
+                                (False, [('write','skipped'), ('gate','skipped'), ('hold','completed')])]:
+            report = rehearsal.preview(g, {'ready': ready}, samples={'write': {'title':'ok'}})
+            self.assertEqual([(s['id'], s['status']) for s in report['steps']],
+                             [('ready','completed')] + expected)
 
     def test_failure_and_recovery(self):
         g = tidy()

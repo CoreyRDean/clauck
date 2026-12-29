@@ -410,6 +410,7 @@ const CycleEditor=(()=>{
       $('mode').value='codex';updateComposer(false);thread();$('thread').hidden=true;
       builderUpdate={id:n.id,pin};
       $('intent').value='Update '+n.id+' to v'+candidate.version+' ('+pin+'). Repair its connections. Keep all other behavior and approvals. '+result.error;
+      globalThis.BuilderDock?.open();
       $('intent').dispatchEvent(new Event('input'));
       $('intent').focus();
       notify('Review the request before sending. The current pin is unchanged.');
@@ -464,6 +465,7 @@ const CycleEditor=(()=>{
     for(const el of [$('stage'),$('outline')]){
       el.oncontextmenu=guard(e=>{
         const id=e.target.closest('[data-node]')?.dataset.node;
+        if(id&&locked&&snapshot) return forkContext(e,id);
         if(!id||locked) return;
         e.preventDefault();
         begin(id);

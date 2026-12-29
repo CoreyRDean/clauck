@@ -11,6 +11,8 @@ class Element{
   find(tag){return this.tag===tag?this:this.children.map(item=>item.find(tag)).find(Boolean);}
   text(){return [this.textContent,...this.children.map(item=>item.text())].join(' ');}
   setAttribute(k,v){this[k]=v;}
+  getAttribute(k){return this[k];}
+  querySelector(){return this.busy||null;}
 }
 let fields,calls,answers,open;
 const context=vm.createContext({
@@ -53,5 +55,38 @@ async function show(...states){
   assert.ok(open);
   assert.equal(fields.reserveValue.value,'37');
   assert.ok(fields.chooseCodex.onclick&&fields.testCodex.onclick);
+  let renders=0,focused=false;
+  Object.assign(context,{snapshot:null,run:null,inspectorDraft:null,acting:false,CycleEditor:{active:()=>false},
+    tab:'inspect',renderPanel(){renders++;}});
+  const oldModal=context.modal;
+  context.modal=(title,html)=>{
+    oldModal(title,html);
+    fields.modal={open:true};
+    fields.runsTab={focus(){focused=true;}};
+    fields.creditChoice.checked=false;
+  };
+  const held=await show({...pending,canAcknowledge:false});
+  const help=held.find('details'),link=help.find('button');
+  assert.equal(link.textContent,'View runs');
+  help.open=true;
+  link.onclick();
+  assert.ok(open && held.text().includes('unsaved settings'));
+  assert.equal(fields.reserveValue.value,'37');
+  fields.reserveValue.value='20';
+  held.find('section').busy=true;
+  link.onclick();
+  assert.ok(open && held.text().includes('Wait for the current check'));
+  held.find('section').busy=false;
+  context.inspectorDraft={};
+  link.onclick();
+  assert.equal(renders,0);
+  context.inspectorDraft=null;
+  link.onclick();
+  assert.ok(!open&&focused);
+  assert.equal(context.tab,'runs');
+  assert.equal(renders,1);
+  assert.deepEqual(calls,[['provider-hold',{}]]);
+  context.snapshot={};
+  assert.ok(!(await show({...pending,canAcknowledge:false})).find('button'));
   console.log('PASS: local-only review, unavailable, clear and pending, preserved settings edits');
 })().catch(err=>{console.error(err);process.exitCode=1;});

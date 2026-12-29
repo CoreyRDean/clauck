@@ -43,10 +43,11 @@ vm.runInContext(source,context);
 const open = target=>context.Rehearsal.open(target);
 const submit = ()=>$('trySubmit').onclick();
 const output = ()=>$('tryResults').innerHTML;
+const badges = ()=>[...output().matchAll(/class="tryBadge">([^<]+)</g)].map(m=>m[1]);
 const reply = ({target})=>({target,mode:'rehearsal',status:'blocked',simulated:true,steps:[
   {id:'topic',kind:'input',label:'<Topic>',status:'completed',output:'<danger>'},
   {id:'judge',kind:'agent',label:'Classify',status:'simulated',simulated:true,output:{ready:false}},
-  {id:'gate',kind:'human',label:'Approve',status:'blocked',reason:'<Human needed>'}
+  {id:'gate',kind:'human',label:'Approve',status:'blocked',simulated:true,reason:'<Human needed>'}
 ]});
 async function main() {
   const original = clone(graph);
@@ -61,7 +62,8 @@ async function main() {
   handler=reply;
   await submit();
   assert.deepEqual(calls[0],{graph:original,target:'gate',rawInputs:{topic:'  A B  '},rawSamples:{judge:'{"ready":false}'}});
-  assert.match(output(),/Uses a sample/);
+  assert.match(output(),/3 steps · 1 input · 1 sample reply · 1 blocked/);
+  assert.deepEqual(badges(),['Input','Sample reply','Blocked']);
   assert.match(output(),/&lt;Human needed&gt;/);
   assert.doesNotMatch(output(),/<danger>|<Topic>/);
   $('tryFields').input();
@@ -86,7 +88,27 @@ async function main() {
     {id:'c',kind:'script',label:'Failed',status:'failed',reason:'Bad data'}
   ]});
   await submit();
-  assert.match(output(),/<pre>0<\/pre>/);assert.match(output(),/Untested/);assert.match(output(),/Bad data/);
+  assert.match(output(),/<pre>0<\/pre>/);assert.match(output(),/3 steps · 1 local result · 1 failed · 1 skipped/);assert.match(output(),/Bad data/);
+  // Field notes with both supplied agent replies. The review and approval inherit
+  // sample ancestry but neither produces a result.
+  handler=payload=>({...reply(payload),steps:[
+    ['input','completed'], ['agent','simulated'], ['check','simulated'], ['script','simulated'],
+    ['script','simulated'], ['check','simulated'], ['agent','simulated'], ['review','blocked'], ['human','blocked']
+  ].map(([kind,status],i)=>({id:'s'+i,label:'Step '+i,kind,status,simulated:i!==0}))});
+  await submit();
+  assert.match(output(),/9 steps · 1 input · 2 sample replies · 4 results based on samples · 2 blocked/);
+  assert.deepEqual(badges(),['Input','Sample reply',...Array(4).fill('Based on sample'),'Sample reply','Blocked','Blocked']);
+  handler=payload=>({...reply(payload),status:'failed',steps:[
+    {id:'raw',label:'False',kind:'input',status:'completed',output:false},
+    {id:'copy',label:'Copy',kind:'script',status:'simulated',outputOmitted:true},
+    {id:'unused',label:'Unused',kind:'agent',status:'skipped',simulated:true},
+    {id:'bad',label:'Bad',kind:'check',status:'failed',simulated:true},
+    {id:'missing',label:'Missing',kind:'input',status:'blocked'}
+  ]});
+  await submit();
+  assert.match(output(),/5 steps · 1 input · 1 result based on samples · 1 blocked · 1 failed · 1 skipped/);
+  assert.match(output(),/<pre>false<\/pre>/);
+  assert.deepEqual(badges(),['Input','Based on sample','Skipped','Failed','Blocked']);
   // File order can place a blocked agent before the step that needs fixing.
   const blocked = {id:'judge',kind:'agent',label:'Classify',status:'blocked',reason:'Topic failed'};
   const failed = {id:'topic',kind:'input',label:'Topic',status:'failed',reason:'Enter text'};

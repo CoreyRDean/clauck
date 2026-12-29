@@ -20,7 +20,8 @@ function element(id,value=''){
     setAttribute(key,v){this[key]=v;},focus(){document.activeElement=this;},
     blur(){document.activeElement=null;this.onchange?.({target:this});this.onblur?.();},
     querySelectorAll(){return [];},closest(){return this;},matches(){return true;},insertAdjacentHTML(_,html){mount(html);},
-    set innerHTML(html){if(id==='panel'){for(const e of elements.values()) if(e.onchange)e.isConnected=false;mount(html);}}
+    set innerHTML(html){if(id==='panel'){for(const e of elements.values()) if(e.onchange)e.isConnected=false;
+      elements.delete('cfg-target');elements.delete('revisionHelp');mount(html);}}
   };
   elements.set(id,control);
   return control;
@@ -81,6 +82,11 @@ function type(id,value){
   assert.equal(get('id').value,'A');
   assert.equal(run('past.length'),1);
   run("selection='B';render()");
+  for(const kind of ['script','check','human']){
+    run("current().kind='"+kind+"';render()");
+    assert.equal(get('cfg-target'),undefined,kind+' without an upstream agent');
+    assert.equal(get('revisionHelp'),undefined);
+  }
   assert.equal(get('cfg-expiresAfter')['aria-describedby'],'decisionWindowHelp');
   assert.ok(get('decisionWindowHelp'));
   type('cfg-expiresAfter','604801');
@@ -138,8 +144,8 @@ function type(id,value){
   type('cfg-target','').blur();
   assert.equal(run("'target' in current().config"),false);
   assert.equal(run('past.length'),before+1);
-  assert.ok(get('revisionHelp'));
-  assert.ok(target().disabled);
+  assert.equal(get('revisionHelp'),undefined);
+  assert.equal(target(),undefined,'An unrelated agent is not a revision target');
   run('travel(past,future)');
   assert.equal(target().value,'Draft');
   run(`
@@ -150,5 +156,8 @@ function type(id,value){
   assert.equal(target().value,'Draft');
   assert.ok(target().disabled);
   assert.deepEqual(target().options.map(o=>o.value),['','Draft']);
+  run("graph.edges=[];current().config.target='';render()");
+  assert.ok(target().disabled);
+  assert.equal(target().value,'','Review still needs an author');
   console.log('Inspector regression checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

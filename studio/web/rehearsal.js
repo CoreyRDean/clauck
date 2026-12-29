@@ -1,9 +1,19 @@
 'use strict';
 globalThis.Rehearsal = (() => {
-  const states = new Map([
-    ['completed','Calculated here'], ['simulated','Uses a sample'],
-    ['blocked','Needs a real step'], ['failed','Check this step'], ['skipped','Untested']
-  ]);
+  const states = new Set(['completed','simulated','blocked','failed','skipped']);
+  const labels = {
+    input:['Input','input','inputs'],
+    local:['Local result','local result','local results'],
+    sample:['Sample reply','sample reply','sample replies'],
+    derived:['Based on sample','result based on samples','results based on samples'],
+    blocked:['Blocked','blocked'], failed:['Failed','failed'], skipped:['Skipped','skipped']
+  };
+  function category(step) {
+    // The simulated flag tracks ancestry even when a step produced no result.
+    if (step.status !== 'completed' && step.status !== 'simulated') return step.status;
+    if (step.status === 'simulated' || step.simulated) return step.kind === 'agent' ? 'sample' : 'derived';
+    return step.kind === 'input' ? 'input' : 'local';
+  }
   function ancestors(g, target) {
     if (target === null) return g.nodes;
     const ids = new Set([target]), parents = new Map();
@@ -76,7 +86,7 @@ globalThis.Rehearsal = (() => {
       throw Error('Could not verify the rehearsal result. Check the graph and try again.');
     }
     const {steps} = data;
-    // Reports preserve saved graph order, which can put a consumer before its source.
+    // Focus the cause of a block even if an older report lists a consumer first.
     const blocked = steps.filter(s => s.status === 'blocked');
     const unresolved = new Set(blocked.map(s => s.id));
     const waiting = new Set(edges.filter(e => unresolved.has(e.from)).map(e => e.to));
@@ -85,25 +95,28 @@ globalThis.Rehearsal = (() => {
       blocked.find(s => !waiting.has(s.id)) || blocked[0];
     const focus = issue || steps.find(s => s.id === target) ||
       steps.find(s => !sources.has(s.id) && s.status !== 'skipped') || steps[steps.length-1];
-    const used = s => s.simulated || s.status === 'simulated';
-    const count = steps.filter(s => s.status === 'completed' && !used(s)).length;
-    const samples = steps.filter(used).length;
+    const categories = steps.map(category);
+    const counts = new Map();
+    for (const key of categories) counts.set(key, (counts.get(key) || 0) + 1);
+    const summary = [steps.length + (steps.length === 1 ? ' step' : ' steps')];
+    for (const [key,[,one,many = one]] of Object.entries(labels)) {
+      const count = counts.get(key);
+      if (count) summary.push(count + ' ' + (count === 1 ? one : many));
+    }
     const heading = issue ? 'Stopped at '+issue.label :
-      steps.some(s => s.status === 'skipped') ? 'Some steps remain untested' :
-      samples ? 'Preview with sample values' : 'Local calculations complete';
-    return '<h3>'+esc(heading)+'</h3><p>'+count+' of '+steps.length+' calculated without samples'+
-      (samples ? ' · '+samples+' used a sample' : '')+'</p>'+
+      counts.has('skipped') ? 'Some branches were skipped' :
+      counts.has('sample') || counts.has('derived') ? 'Preview with sample values' : 'Local preview complete';
+    return '<h3>'+esc(heading)+'</h3><p>'+summary.join(' · ')+'</p>'+
       steps.map((s,i) => {
-        const done = s.status === 'completed' || s.status === 'simulated';
-        const status = done && used(s) ? 'simulated' : s.status;
-        const label = status === 'blocked' ? 'Stopped here' : states.get(status);
+        const key = categories[i], label = labels[key][0];
+        const status = key === 'sample' || key === 'derived' ? 'simulated' : s.status;
+        const done = status === 'completed' || status === 'simulated';
         const output = done && Object.hasOwn(s,'output')
           ? '<pre>'+esc(typeof s.output === 'string' && s.output !== '' ? s.output : json(s.output))+'</pre>' : '';
         return '<details class="tryStep '+status+'"'+(s === focus ? ' open' : '')+'><summary>'+
           '<span class="tryIndex">'+(i+1)+'</span><strong>'+esc(s.label)+'</strong><span class="tryBadge">'+label+'</span></summary>'+
           '<div><small>'+esc(s.kind)+' · '+esc(s.id)+'</small>'+
           (s.reason ? '<p>'+esc(s.reason)+'</p>' : '')+
-          (status === 'simulated' ? '<p>This value depends on a sample. The model was never called.</p>' : '')+
           output+'</div></details>';
       }).join('');
   }

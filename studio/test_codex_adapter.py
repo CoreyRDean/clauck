@@ -109,6 +109,8 @@ for i in range(2):
     if mode == "expired": rate["secondary"]["resetsAt"] = 100
     if mode == "negative": rate["secondary"]["usedPercent"] = -1
     if mode == "duration": rate["primary"]["windowDurationMins"] = 15
+    if mode == "audit_windows":
+        rate["secondary"]["usedPercent"] = 73 if i else 61
     if mode == "reserve" or (mode == "changed" and i):
         rate["secondary"]["usedPercent"] = 100
     mapped = dict(rate)
@@ -206,6 +208,7 @@ if True:
     if mode == "duration": rate["primary"]["windowDurationMins"] = 15
     if mode == "reserve" or (mode == "changed" and i):
         rate["secondary"]["usedPercent"] = 100
+    if mode == "audit_windows": rate["secondary"]["usedPercent"] = 75
     if mode == "trial_boundary": rate["primary"]["usedPercent"] = 56
     if mode == "trial_spent": rate["credits"]["balance"]="1.4"
     if mode == "opt_used": rate["credits"]["balance"]="1.25"
@@ -310,6 +313,19 @@ class Offline(unittest.TestCase):
                     self.assertNotIn(field, json.dumps([meta, receipt]))
         self.assertEqual(len(set(self.roots)), 4)
 
+    def test_included_allowance_audit_uses_last_preflight_and_postflight(self):
+        self.mode = "audit_windows"
+        self.assertNotIn("allowanceAudit", adapter.status())
+        output, receipt = adapter.invoke(PROMPT, SCHEMA)
+        self.assertEqual(output, ANSWER)
+        self.assertEqual(receipt["allowanceAudit"], {
+            "version": 1,
+            "pre": {"ordinaryUsageAllowed": True, "usedPercent": 73},
+            "post": {"ordinaryUsageAllowed": True, "usedPercent": 75},
+        })
+        self.assertEqual(receipt["allowanceUsedPercent"], 75)
+        self.assertIsNot(receipt["allowanceAudit"]["pre"], receipt["allowanceAudit"]["post"])
+
     def test_json_integer_forms(self):
         for value in (1,1.0,1e0):
             self.assertTrue(adapter._matches(value,{'type':'integer'}))
@@ -381,6 +397,11 @@ class Offline(unittest.TestCase):
                     self.assertFalse(receipt["creditsAllowed"])
                     self.assertEqual(receipt["reservePercent"], reserve)
                     self.assertEqual(receipt["allowanceUsedPercent"], 100)
+                    self.assertEqual(receipt["allowanceAudit"], {
+                        "version": 1,
+                        "pre": {"ordinaryUsageAllowed": True, "usedPercent": 99},
+                        "post": {"ordinaryUsageAllowed": True, "usedPercent": 100},
+                    })
 
     def test_only_explicit_credit_choice_handles_exhaustion_on_identical_route(self):
         import provider
@@ -395,6 +416,7 @@ class Offline(unittest.TestCase):
             self.assertEqual(output, ANSWER)
             self.assertTrue(receipt["creditsAllowed"])
             self.assertFalse(receipt["includedCheck"])
+            self.assertNotIn("allowanceAudit", receipt)
             self.assertNotIn("1.25", json.dumps(receipt))
             for mode in ("opt_unknown", "opt_spend", "reserve", "denied", "reached", "opt_noflag", "opt_unconfirmed"):
                 self.mode = mode

@@ -107,20 +107,20 @@ function showSchedules(){
   const automaticHelp='While Studio is open, the timer checks enabled schedules every 15 seconds and starts due runs. When you reopen Studio, one missed occurrence may run.';
   function mode(s){
     if(s.rule.type==='manual') return 'Run now only';
-    return s.automatic===true?'Automatic checks allowed':'Check all triggers only';
+    return s.automatic===true?'Automatic checks allowed':'Manual checks only';
   }
   function grant(s){
     if(s.retired||s.paused||s.running) return '<p>'+mode(s)+' · Run now unavailable.</p>';
     if(s.rule.type==='manual') return '<p>Use Run now to start this schedule.</p>';
     return '<p><strong>'+mode(s)+'</strong> · '+(s.automatic===true?automaticHelp:
-      'Use Check all triggers to check for due runs. You can also use Run now.')+'</p>';
+      'Check schedules manually or choose Run now.')+'</p>';
   }
   let rows=[],timerStatus='';
   function readStatus(result){
     rows=result.schedules;
     const active=result.automatic===true;
     const status=active?'Studio timer running · Checks schedules with automatic runs enabled every 15 seconds.':
-      'Studio timer stopped · Use Check all triggers to check for due runs.';
+      'Studio timer stopped · Automatic checks are off.';
     timerStatus='<p class="sc-timer" role="status">'+status+'</p>'+
       (result.warning?'<p class="bad" role="alert">'+esc(result.warning)+'</p>':'');
   }
@@ -156,7 +156,7 @@ function showSchedules(){
         <span>${state(s)}<small>${outcome(s)}</small></span></button>`).join(''):
         '<div class="sc-empty"><h3>No schedules yet</h3><p>Choose New schedule to set a time or event for the open Cycle. Review it before enabling it.</p></div>'}`);
     if(rows.some(canCheck)){
-      $('scheduleWorkspace').insertAdjacentHTML('beforeend','<hr><div class="row wrap"><p class="grow">Check triggers to start due runs.</p>'+control('tick','Check all triggers')+'</div>');
+      $('scheduleWorkspace').insertAdjacentHTML('beforeend','<hr><div class="row wrap"><p class="grow">Check for due runs after reviewing permissions.</p>'+control('tick','Review schedules')+'</div>');
       action('tick',()=>confirmAction('tick'));
     }
     action('refresh',()=>refresh());
@@ -174,7 +174,7 @@ function showSchedules(){
     retire:['Retire','Stop future triggers and keep this history.'],
     inspect:['Inspect status','Check the current run and record its status. This does not retry work.'],
     fire:['Run now','Start a run using the fixed inputs and permissions below.'],
-    tick:['Check all triggers','Check all enabled schedules now. Due schedules can start runs with their existing permissions.']
+    tick:['Check and start due runs','Studio will check every schedule listed below and may start due runs']
   };
   function detail(s,message=''){
     const actions=s.retired?[]:s.paused?['resume']:s.running?['pause']:['fire','pause'];
@@ -210,7 +210,10 @@ function showSchedules(){
     const [title,description]=commands[key];
     const reviewed=rows.filter(canCheck);
     const payload=s?{id:s.id,expected:s.checkpoint}:{expected:Object.fromEntries(reviewed.map(r=>[r.id,r.checkpoint]))};
-    page(title+(s?' · '+s.id:''),`<p>${esc(description)}</p>
+    const effect=key!=='tick'?'':reviewed.some(r=>r.grants.includes('usageCredits'))?
+      ' that send data to Codex and use credits.':reviewed.some(r=>r.grants.includes('inference'))?
+      ' that send data to Codex.':' on this Mac.';
+    page(title+(s?' · '+s.id:''),`<p>${esc(description+effect)}</p>
       ${timerStatus}${s?meta(s):reviewed.map(r=>
         '<hr><strong>'+esc(r.id)+'</strong>'+meta(r)).join('')}
       <div class="row wrap">${control('back','Cancel')}${control('confirm',title,key==='retire'?'raised danger':'primary')}</div>`);

@@ -5,7 +5,7 @@ import privacy
 import packet
 from graph import encode, loads, validate, require, effects, digest, interface
 
-RECEIPT_FORMAT = 4
+RECEIPT_FORMAT = 5
 SCHEMA = {'type': 'object', 'properties': {k: {'type': 'string'} for k in
           ('graph', 'summary', 'question')}, 'required': ['graph', 'summary', 'question'],
           'additionalProperties': False}
@@ -115,10 +115,21 @@ def _literals(intent, *, attachments=RECEIPT_FORMAT):
     version = re.match(r'^\s*(?:upgrade|fork|save|copy|create|build|rename)\s+[^\n]{0,220}?'
                        r'\b(?:into|as|named)\s+[“"]([^”"\n]+)[”"]\s+version\s+'
                        r'([0-9]+\.[0-9]+\.[0-9]+)' + ending, intent, re.I)
-    if version and not re.search(r'\b(?:example|don.t|not|never)\b', version[0], re.I):
-        result['name'], result['version'] = version.groups()
+    if version:
+        # Through receipt 4 the negation check included the title. Only exclude
+        # the contents of a matched pair of quotes for new requests.
+        instruction = version[0]
+        quotes = intent[version.start(1)-1] + intent[version.end(1)]
+        if attachments >= 5 and quotes in ('“”', '""'):
+            instruction = intent[:version.start(1)]
+        if not re.search(r'\b(?:example|don.t|not|never)\b', instruction, re.I):
+            if attachments >= 5:
+                alternative = re.match(r'\s*,?\s*or\s+(?:(?:as\s+)?[“"][^”"\n]+[”"]\s+)?'
+                                       r'version\s+[0-9]+\.[0-9]+\.[0-9]+', intent[version.end():], re.I)
+                require(not alternative, 'Choose one graph name and version before sending.')
+            result['name'], result['version'] = version.groups()
     if not previous:
-        return _exact_map(intent, result, legacy=attachments == 3)
+        return _exact_map(intent, result, grammar=attachments)
     # Receipt format 2 used a narrower grammar. Reconstruct its binding only
     # when reading an earlier receipt, never when sending a new request.
     # A trailing literal is data only when the author asks to use it exactly.
@@ -154,11 +165,12 @@ def _literals(intent, *, attachments=RECEIPT_FORMAT):
     return result
 
 
-def _exact_map(intent, result, *, legacy):
+def _exact_map(intent, result, *, grammar):
     """An explicit attachment must resolve once, before the provider sees any of it."""
     import json
     import re
     from graph import slug
+    legacy = grammar == 3
     # Replay format 3 with its original grammar. A leading example label
     # used to have different meaning, even for otherwise identical requests.
     label = r'(?:this\s+is\s+an\s+)?' if legacy else r'(?:(?:this\s+is\s+an|for)\s+)?'
@@ -173,18 +185,22 @@ def _exact_map(intent, result, *, legacy):
                          r'ignore this|do not use|(?:do not|never)(?:\s+add)?(?:\s+a)?)$',
                          line, re.I) is not None
 
+    # Format 5 also recognizes "Add a script" without the redundant "new".
+    script = r'(?:add\s+(?:a\s+)?)?new\s+script' if grammar < 5 else r'(?:add\s+(?:a\s+)?(?:new\s+)?|new\s+)script'
     declarations = list(re.finditer(
-        r'(?:^|[.!?\n])\s*' + lead + r'(?:add\s+(?:a\s+)?)?new\s+script\s+(\S+)'
+        r'(?:^|[.!?\n])\s*' + lead + script + r'\s+(\S+)'
         r'\s+(?:that\s+)?(?:takes|receives)\s+([^.]+)\.\s*Use\s+(?:(?:op|operation)\s+)?documents\b'
         r'[^.:]*[.:]\s*(?:Set\s+(?:arg\s+to\s+)?|Use\s+)(?:(?:the|this)\s+)?exact\s+(?:compact\s+)?'
         r'(?:JSON(?:\s+string)?|document\s+map)\b', intent, re.I))
-    markers = list(re.finditer(r'\bnew\s+script\b', intent, re.I))
+    marker = r'new\s+script' if grammar < 5 else script
+    markers = list(re.finditer(r'\b' + marker + r'\b', intent, re.I))
     if not declarations:
         # Do not let a near miss quietly turn an exact file map into a
         # free-form suggestion. Other JSON requests and examples are prose.
         example = markers and (legacy or len(markers) == 1) and example_or_negation(intent[:markers[0].start()])
         if (markers and not example and re.search(r'\bexact\b', intent, re.I)
-                and re.search(r'"documents"\s*:', intent)):
+                and (re.search(r'"documents"\s*:', intent) or
+                     (grammar >= 5 and re.search(r'\bdocuments\b', intent, re.I) and re.search(r'\{\s*"', intent)))):
             raise ValueError('Name one new ZIP step and its sources. For example, “New script pack receives '
                              'note. Use op documents. Set the exact JSON below.” Then paste the list.')
         return result
@@ -203,7 +219,9 @@ def _exact_map(intent, result, *, legacy):
         port = pair[2] or pair[1]
         require(port not in wires, 'Each ZIP input needs a different name.')
         wires[port] = pair[1]
-    literal = re.compile(r'\{\s*"(?:documents|version)"\s*:').search(intent, declaration.end())
+    # Never skip a malformed first object and send it as ordinary prose.
+    start_key = r'\{\s*"(?:documents|version)"\s*:' if grammar < 5 else r'\{\s*"'
+    literal = re.compile(start_key).search(intent, declaration.end())
     require(literal, 'Paste the exact JSON list of ZIP files at the end of the request.')
     start = literal.start()
     prefix = intent[:start].rstrip()
@@ -375,13 +393,19 @@ def preview(g, intent, share, keep, update=None, repair=None):
                 retained=list(retained), packages=len(catalog), files=fixed.get('files', 0))
 
 
-def _approval_links(graph, updated):
+def _approval_links(graph, updated, stable):
     """Compare gates independently of layout and renamed ports on the updated Cycle."""
     gates = {n['id']: (n['kind'], n['label'], n['config'], n['out']) for n in graph['nodes']
              if n['kind'] in ('human', 'review')}
+    inputs, outputs = stable
+
+    def port(edge, endpoint, field, unchanged):
+        name = edge.get(field, '')
+        return name if edge[endpoint] != updated or (name, edge['type']) in unchanged else ''
+
     links = sorted((e['from'], e['to'], e['when'], e['type'],
-                    '' if e['from'] == updated else e.get('outlet', ''),
-                    '' if e['to'] == updated else e['port'])
+                    port(e, 'from', 'outlet', outputs),
+                    port(e, 'to', 'port', inputs))
                    for e in graph['edges'] if e['from'] in gates or e['to'] in gates)
     return gates, links
 
@@ -411,7 +435,13 @@ def propose(g, intent, invoke, keep=None, *, share=False, update=None, repair=No
                             '. Select individual fields in the file list.')
         if update is not None and not reply['question']:
             key = update['id']
-            require(_approval_links(g, key) == _approval_links(result['graph'], key),
+            # A renamed port can need repair. A surviving compatible port must stay wired.
+            old = next(n['config']['pin'] for n in g['nodes'] if n['id'] == key)
+            # Single ports allow aliases without changing what passes through.
+            ports = zip(interface(g['packages'][old]), interface(update['child']))
+            stable = tuple(set() if len(a) == len(b) == 1 else a.items() & b.items()
+                           for a, b in ports)
+            require(_approval_links(g, key, stable) == _approval_links(result['graph'], key, stable),
                     'Keep approvals and their connections unchanged during pin repair.')
     except privacy.Sensitive:
         raise

@@ -386,6 +386,7 @@ function loadGraph(g,readOnly=false,isSaved=true){
   selection=graph.nodes[0]?.id??null;
   past=[];future=[];messages=[];proposal=null;
   locked=readOnly;
+  if(!graph.nodes.length) globalThis.BuilderDock?.open();
   $('mode').value=providerDefault||'local';
   updateComposer();
   $('intent').value='';
@@ -465,7 +466,7 @@ function transform(){
 }
 function bounds(){
   const w=$('stage').clientWidth||$('work').clientWidth;
-  const h=($('stage').clientHeight||$('work').clientHeight-58)-(locked?60:135);
+  const h=($('stage').clientHeight||$('work').clientHeight-58)-(locked||globalThis.BuilderDock?.minimized?60:135);
   return {w,h:Math.max(120,h)};
 }
 function fit(){
@@ -510,6 +511,10 @@ function wires(){
       <text text-anchor="middle" x="${x}" y="${y}">${esc(label)}</text></g>`;
   }).join('')+'<path class="preview" id="preview"/>';
 }
+// A named Cycle exit keeps the original step label in the graph.
+function stepTitle(n){
+  return n.kind==='script'&&n.config?.op==='identity' ? (cardCopy(n).title??n.label) : n.label;
+}
 function draw(){
   transform();
   wires();
@@ -523,7 +528,7 @@ function draw(){
     const update=CycleEditor.next(n),isMember=CycleEditor.chosen(n.id);
     const child=pinned(n)?graph.packages[n.config.pin]:null;
     const status=cardState(state,run);
-    return `<div role="button" tabindex="0" aria-pressed="${selection===n.id}" aria-label="${esc(n.label+' '+Steps.label(n)+' · '+n.out+(child?' · v'+child.version:'')+(status?' · '+status.label:'')+(update?' · update available':'')+(isMember?' · selected for packaging':'')+Returns.badgeLabel(revisions,n))}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(status?.tone||'')} ${selection===n.id?'selected':''} ${isMember?'member':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
+    return `<div role="button" tabindex="0" aria-pressed="${selection===n.id}" aria-label="${esc(stepTitle(n)+' '+Steps.label(n)+' · '+n.out+(child?' · v'+child.version:'')+(status?' · '+status.label:'')+(update?' · update available':'')+(isMember?' · selected for packaging':'')+Returns.badgeLabel(revisions,n))}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(status?.tone||'')} ${selection===n.id?'selected':''} ${isMember?'member':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
       ${renderNodeCard(n,state,child,update,{status,locked,snapshot,canOpen:child&&!locked&&!pending&&!CycleEditor.active()})}
       ${Returns.badgeMarkup(revisions,n)}
       ${n.kind!=='input'?'<span class="port in" title="Input"></span>':''}
@@ -533,7 +538,7 @@ function draw(){
   if(outline){
     $('outline').innerHTML='<h2>Nodes</h2>'+
       (graph.nodes.length?'':'<p>Add a node or describe a graph below.</p>')+graph.nodes.map(n=>
-      `<button class="item ${selection===n.id?'active':''} ${CycleEditor.chosen(n.id)?'member':''}" aria-pressed="${selection===n.id}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(n.label)}</span><small>${esc(Steps.label(n))} · ${esc(n.out)}</small>${CycleEditor.next(n)?'<b>Update available</b>':''}${displayState(n)?badge(displayState(n).status):''}</button>`
+      `<button class="item ${selection===n.id?'active':''} ${CycleEditor.chosen(n.id)?'member':''}" aria-pressed="${selection===n.id}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(stepTitle(n))}</span><small>${esc(Steps.label(n))} · ${esc(n.out)}</small>${CycleEditor.next(n)?'<b>Update available</b>':''}${displayState(n)?badge(displayState(n).status):''}</button>`
     ).join('')+'<hr><h2>Wires</h2>'+graph.edges.map((e,i)=>
       `<button class="item ${selection===i?'active':''} ${CycleEditor.issuesFor(e)?'brokenWire':''}" aria-pressed="${selection===i}" data-edge="${i}">${esc(e.from+(e.outlet?'.'+e.outlet:'')+' → '+e.to+'.'+CycleEditor.inputLabel(e))}<span class="grow"></span>${esc(e.when)}</button>`
     ).join('')+Returns.outlineMarkup(revisions,selection);
@@ -734,9 +739,33 @@ async function pinUses(pin){
         ${entry.runs.map(r=>'<p>Run · '+esc(r.id)+' · '+esc(r.status)+'</p>').join('')}</details>`;
     };
     const entries=result.consumers.sort((a,b)=>Number(b.digest===result.current)-Number(a.digest===result.current));
+    function omissions(){
+      const skipped=result.omitted;
+      const fallback='<p role="alert" class="bad">Incomplete results · Some local records could not be checked.</p>';
+      if(!skipped) return result.warnings.length?fallback:'';
+      const {saved,runs,missing,repairs}=skipped;
+      if(![saved,runs,missing].every(n=>Number.isSafeInteger(n)&&n>=0)||!Array.isArray(repairs)||
+         repairs.some(r=>typeof r?.digest!=='string'||!/^[a-f0-9]{64}$/.test(r.digest))) return fallback;
+      const total=saved+runs+missing+repairs.length;
+      if(!total) return result.warnings.length?fallback:'';
+      const reasons=[];
+      if(saved) reasons.push(saved+(saved===1?' saved graph':' saved graphs')+' could not be verified.');
+      if(runs) reasons.push(runs+(runs===1?' run snapshot':' run snapshots')+' could not be verified.');
+      if(missing) reasons.push(missing+(missing===1?' run journal is missing.':' run journals are missing.'));
+      if(repairs.length) reasons.push(repairs.length+(repairs.length===1?' saved graph needs':' saved graphs need')+' text in a Contains step.');
+      const ids=repairs.map(({digest,version})=>{
+        const label=typeof version==='string'&&/^\d+\.\d+\.\d+$/.test(version)?'v'+esc(version)+' · ':'';
+        return '<li>'+label+'<code class="mono">'+esc(digest)+'</code></li>';
+      }).join('');
+      return `<p role="alert" class="bad">Incomplete results · ${total} ${total===1?'record':'records'} skipped. ${reasons.join(' ')}</p>
+        <p>Skipped records may also use this pin.</p>`+
+        (ids?`<details><summary>Find the snapshots that need search text</summary>
+          <p>Search Graphs for each snapshot ID. Choose Make a Copy and fill in Text to find. The original stays unchanged and remains outside this count.</p>
+          <ul>${ids}</ul></details>`:'');
+    }
     modal('Uses of this pin',`<p class="mono">${esc(pin)}</p>
       <p class="scope">${result.instances} references across ${entries.length} local graph versions. A fork changes only the parent step you repin. Saved versions and existing runs keep their pins.</p>
-      ${result.warnings.length?'<p role="alert" class="bad">Incomplete results · '+result.warnings.length+' unreadable local records.</p>':''}
+      ${omissions()}
       <div class="reading" id="pinResults" tabindex="0">${entries.map(render).join('')}</div>
       <p>Includes the open graph, saved graphs and run snapshots in this workspace. Repeats count once per reference, even at zero. Other copies and registries are outside this search.</p>`);
     $('modal').classList.add('reader');
@@ -937,19 +966,21 @@ function inspectNode(n){
   const k=n.kind,c=n.config;
   const config=Object.keys(kinds[k][1]).filter(f=>!['arg','op'].includes(f)&&!(f==='fields'&&c.contract));
   const isContract=k==='agent'||(k==='check'&&c.op==='schema');
-  if(k==='human') config.push('target','expiresAfter');
-  if(['script','check'].includes(k)) config.push('target');
+  const optionalTarget=['script','check','human'].includes(k);
+  const targets=optionalTarget||k==='review'?revisionAgents(n):[];
+  // Keep disconnected targets available for repair. Review always needs an author.
+  if(optionalTarget&&(targets.length||Object.hasOwn(c,'target'))) config.push('target');
+  if(k==='human') config.push('expiresAfter');
   const names={expiresAfter:'Decision window (seconds)',prompt:'Instructions',fields:'Output fields · one per line',
     criteria:'Criteria · one per line',limit:'Number of passes · 0 to 25',until:'Stop when text contains (optional)',target:k==='review'?'Agent to review':k==='human'?'Revision target':'On failure · return to agent'};
   const links=graph.edges.map((e,i)=>({e,i})).filter(({e})=>[e.from,e.to].includes(n.id));
-  const targets=config.includes('target')?revisionAgents(n):[];
   const stale=c.target&&!targets.includes(c.target);
   const options={prompt:5,fields:3,criteria:4};
   const free=k==='input'||(k==='script'&&['field','program'].includes(c.op));
-  $('panel').innerHTML=`<div class="row ${esc(k)}">${tile(k)}<div class="cut"><div class="kicker">${esc(Steps.label(n))}</div><h2 class="cut" id="nodeTitle">${esc(n.label)}</h2></div></div>
+  $('panel').innerHTML=`<div class="row ${esc(k)}">${tile(k)}<div class="cut"><div class="kicker">${esc(Steps.label(n))}</div><h2 class="cut" id="nodeTitle">${esc(stepTitle(n))}</h2></div></div>
     ${globalThis.Rehearsal?.available()?button('tryStep','Try this step safely','raised tryStepButton'):''}
     ${CycleEditor.summary(n)}
-    ${field('label','Label',n.label)}${field('id','Node ID',n.id)}
+    ${field('label',CycleEditor.returnValue?.(n)?'Label when used as a script':'Label',n.label)}${field('id','Node ID',n.id)}
     ${field('out','Output type',n.out,types)}
     ${k==='input'&&n.out==='text'?`<label><input type="checkbox" id="requireValue"${c.required===true?' checked':''}${locked?' disabled':''}>Require a value</label>`:''}
     ${config.length?'<hr><div class="caps">Configuration</div>':''}
@@ -976,7 +1007,7 @@ function inspectNode(n){
     $('cfg-expiresAfter').setAttribute('inputmode','numeric');
     Forms.mount(n);
   }
-  live('label',v=>{n.label=v;$('nodeTitle').textContent=v;});
+  live('label',v=>{n.label=v;$('nodeTitle').textContent=stepTitle(n);});
   bind('id',v=>{if(n.id!==v){rename(graph,n.id,v);selection=v;}},true);
   bind('out',v=>{
     if(k==='input'&&v!=='text') delete c.required;
@@ -1413,24 +1444,27 @@ async function proposalLibrary(){
         $('intent').value='';textRevision++;
         $('mode').value='codex';updateComposer();
         $('intent').placeholder='Describe a workflow or change…';
+        globalThis.BuilderDock?.open();
         $('thread').hidden=false;thread();$('thread').scrollTop=$('thread').scrollHeight;
       });
     });
   });
 }
 function updateComposer(recheck=true){
+  globalThis.BuilderDock?.sync();
   const use=$('mode').value==='codex',btn=$('send');
   if(!use&&(builderUpdate||pendingQuestion())) endContinuation();
   if(recheck) queueDraftCheck();
-  const held=use&&['prior_attempt','trial_stopped','trial_storage'].includes(providerChoice.hold);
-  $('providerLine').hidden=!use;
+  const onHold=['prior_attempt','trial_stopped','trial_storage'].includes(providerChoice.hold);
+  const held=use&&onHold;
+  $('providerLine').hidden=!use&&!onHold;
   btn.hidden=held;
   $('reviewSend').hidden=!use||held;
-  $('providerSettings').textContent=held?'Review hold':'Settings';
+  $('providerSettings').textContent=onHold?'Review hold':'Settings';
   $('intent').placeholder=use?'Describe a workflow or change…':'Try “Add a human gate”';
   btn.title=use?'Send one turn to Codex':'Propose a local revision';
   btn.setAttribute('aria-label',btn.title);
-  $('sendScope').textContent=held?'Codex on hold · '+(providerChoice.credits?'Credits allowed':(providerChoice.reserve||0)+'% reserve · Credits off'):
+  $('sendScope').textContent=onHold?'Codex on hold · '+(providerChoice.credits?'Credits allowed':(providerChoice.reserve||0)+'% reserve · Credits off'):
     providerChoice.reason?explain(providerChoice.reason):
     providerChoice.credits?'Codex credits allowed after included usage':
     providerChoice.reserve?'Included usage · Keep '+providerChoice.reserve+'% available':'Included usage';
@@ -1443,6 +1477,12 @@ async function chooseProvider(choice, options={}){
   adapter=picked.label;
   providerDefault=picked.configured?'codex':'local';
   updateComposer();
+}
+function focusAfterProviderEdit(){
+  if(locked) return;
+  if(!globalThis.BuilderDock?.minimized) return $('intent').focus();
+  const hold=$('builderHold');
+  (hold.hidden?$('builderToggle'):hold).focus();
 }
 function providerSettings(){
   const p=providerChoice,changeable=p.canSelect||p.remembered;
@@ -1516,7 +1556,21 @@ function providerSettings(){
     update();
   }
   const reviewed=()=>{review={status:'clear'};syncHold();};
-  window.ProviderHold.mount($('providerReview'),reviewed).then(state=>{
+  // Only Settings can leave for Runs. Preserve in-progress edits and never
+  // replace a run snapshot or fetch new records as a side effect of navigation.
+  function viewRuns(){
+    if(!status.isConnected||!$('modal').open||form.getAttribute('aria-busy')==='true') return 'Wait for Settings to finish.';
+    if(field.value!==String(p.reserve||0)||credit.checked!==!!p.credits)
+      return 'You have unsaved settings. Finish editing before opening Runs.';
+    if(snapshot||run||inspectorDraft||acting||CycleEditor.active())
+      return 'Finish the current edit or run view before opening Runs.';
+    closeModal();
+    tab='runs';
+    renderPanel();
+    $('runsTab').focus();
+  }
+  const navigate=$('runsTab')&&!snapshot&&!run?viewRuns:null;
+  window.ProviderHold.mount($('providerReview'),reviewed,navigate).then(state=>{
     if(!status.isConnected) return;
     review=state;
     syncHold();
@@ -1541,12 +1595,12 @@ function providerSettings(){
           if(!sender.isConnected||!$('modal').open) return;
           closeModal();
           notify('Saved '+reserve+'% reserve for future turns. Credits are off. The earlier turn stays on hold.');
-          $('intent').focus();
+          focusAfterProviderEdit();
         }else if(choice){
           await chooseProvider(choice,{credits,reserve});
           $('mode').value=providerDefault;updateComposer();
           if(!sender.isConnected||!$('modal').open) return;
-          closeModal();$('intent').focus();
+          closeModal();focusAfterProviderEdit();
         }else{
           const data=await api('status',{});
           status.textContent=data.available?'Connected. No turn was sent.':explain(data.reason);
@@ -1732,6 +1786,7 @@ async function checkDraft(payload,serial){
   line.hidden=!problem&&!files&&!linked;
   line.classList.toggle('issue',!!problem);
   if(problem) editor.setAttribute('aria-invalid','true');
+  globalThis.BuilderDock?.sync();
   const detail=problem||(!files?'':files+(files===1?' ZIP file name':' ZIP file names')+
     ' checked locally. Studio will keep your exact list.');
   $('draftInfo').textContent=[linked,detail].filter(Boolean).join(' · ');
@@ -1759,7 +1814,7 @@ async function checkDraft(payload,serial){
 }
 async function build(e,review=false,retry=null){
   e.preventDefault();
-  if(preparingBuilder) return;
+  if(preparingBuilder||globalThis.BuilderDock?.minimized) return;
   const intent=$('intent').value;
   if(!intent.trim()||locked||$('send').disabled) return;
   if($('mode').value==='codex'&&$('send').hidden) return providerSettings();
@@ -1868,7 +1923,11 @@ function inputFields(inputs,collections,value){
     '<div id="fileInput'+i+'">'+field('value'+i,n.label+' · '+({boolean:'Yes or no',number:'Number'}[n.out]||n.out)+
       (n.out==='text'?(n.config?.required===true?' · Required':' · Optional'):''),value(n),n.out==='text'?3:2,n.out!=='text')+
     (n.out==='text'&&n.config?.required===true?'<p id="requiredError'+i+'" class="bad" hidden></p>':'')+
-    '<label class="loadFile">Load from a local file<input id="file'+i+'" type="file" accept=".txt,.md,.json"></label>'+
+    '<div class="loadFile">'+
+      '<input id="file'+i+'" type="file" hidden accept=".txt,.md,.json">'+
+      '<button id="loadFile'+i+'" type="button" class="raised" aria-describedby="fileName'+i+' fileError'+i+'">Load file…</button>'+
+      '<span id="fileName'+i+'" role="status" class="fileOrigin"></span>'+
+      '<button id="keepValue'+i+'" type="button" hidden>Keep current value</button></div>'+
     '<p id="fileError'+i+'" role="status" hidden></p></div>').join('');
 }
 
@@ -1962,14 +2021,24 @@ function attachInputs(inputs,refresh){
 const recordedText=new WeakMap();
 function bindLocalFile(entry,i,fields,blocked,update,editor){
   const picker=$('file'+i),field=$('value'+i),message=$('fileError'+i);
-  fields.push(picker,field);
+  const choose=$('loadFile'+i),origin=$('fileName'+i),keep=$('keepValue'+i);
+  fields.push(picker,field,choose,keep);
+  let name='',reading=false;
   let generation=0,loaded=recordedText.get(field)||null;
   recordedText.delete(field);
   // A textarea exposes LF even when the file contains CR or CRLF.
   function raw(){
     return loaded&&loaded.display===field.value?loaded.text:field.value;
   }
+  function describe(){
+    const label=name?(loaded?'Loaded from ':'Edited after loading ')+name:'TXT, Markdown or JSON · Up to 2 MB';
+    if(origin.textContent!==label) origin.textContent=label;
+    choose.textContent=reading?'Cancel load':name?'Replace file…':'Load file…';
+  }
   function status(text,busy=false){
+    reading=busy;
+    keep.hidden=!text||busy;
+    describe();
     picker.setAttribute('aria-busy',String(busy));
     message.textContent=text;
     message.hidden=!text;
@@ -1982,6 +2051,12 @@ function bindLocalFile(entry,i,fields,blocked,update,editor){
     picker.value='';
     status('');
   }
+  choose.onclick=()=>{
+    if(reading) return cancel();
+    picker.click();
+  };
+  keep.onclick=()=>{cancel();choose.focus();};
+  describe();
   field.oninput=()=>{
     loaded=null;
     cancel();
@@ -2005,14 +2080,16 @@ function bindLocalFile(entry,i,fields,blocked,update,editor){
       return;
     }
     const pending=['object','array'].includes(entry.out)&&editor?.problem();
-    if((field.value||pending)&&!confirm('Replace the current value with this file?')){
+    if((pending||(field.value&&raw()!==text))&&!confirm('Replace the current value with this file?')){
       if(active()) cancel();
       return;
     }
     if(!active()) return;
     field.value=text;
     loaded={text,display:field.value};
-    editor?.sync();
+    // The input contains a copy. Never display a picker path or include a filename in raw().
+    name=(file.name||'').split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim()||'local file';
+    editor?.sync(true);
     $('error').hidden=true;
     cancel();
     if(!field.hidden) field.focus();
@@ -2486,6 +2563,7 @@ function attemptCount(id,low,high){
   return Number(text);
 }
 function commands(status){
+  if(typeof run!=='undefined'&&run?.blockedReady&&['ready','paused','limited'].includes(status)) return ['cancel'];
   if(status==='limited') return run.callBudget.maximum<100000?['extend','cancel']:['cancel'];
   if(status==='ready') return ['continue','pause','cancel'];
   if(status==='running') return ['pause','cancel'];
@@ -2500,6 +2578,7 @@ function decisions(state){
     if(current()?.config.form) return ['respond','reject'];
     return current()?.config.target?['approve','revise','reject']:['approve','reject'];
   }
+  if(typeof run!=='undefined'&&run?.replayBlocked?.includes(runNode)) return [];
   if(state.denied) return ['revise'];
   if(['failed','uncertain'].includes(state.status)) return ['retry'];
   return [];
@@ -2655,6 +2734,64 @@ async function viewRoadmap(){
   $('modal').classList.add('reader');
   Roadmap.mount($('runPlan'),result.plans,{run:id,graph:digest,event:seq});
 }
+function forkable(id){
+  return snapshot&&run?.forkCheckpoint&&run.status==='completed'&&!acting&&!run.workerWarning&&
+    !run.grants.length&&run.states[id]?.status==='completed'&&!id.includes('/')&&
+    ['script','check','loop'].includes(node(id,run.graph)?.kind)&&!replayProblem(run);
+}
+function forkContext(e,id){
+  if(!id||!forkable(qualified(id))||$('modal').open) return;
+  e.preventDefault();
+  if(e.repeat) return;
+  select(id);
+  $('forkStep')?.focus();
+  forkDialog();
+}
+function forkDialog(){
+  if(!forkable(runNode)||$('modal').open) return;
+  const source=run,key=runNode,step=node(key,source.graph),editor=snapshot;
+  const currentFork=()=>snapshot===editor&&sameReplay(source,run)&&runNode===key&&!acting;
+  const edit=step.kind==='script'&&step.config.op==='template';
+  modal('Fork from '+step.label+'?',
+    '<p>Make a separate local run from this step. It will reuse earlier values and repeat the work that depends on this step. Your original run and editor stay unchanged.</p>'+
+    '<p>Approvals and permissions stay with the original. No model calls or automatic exports.</p>'+
+    (edit?field('forkText','Template for the new run',step.config.arg,4,true):'')+
+    button('reviewFork','Review fork','primary'));
+  const review=$('reviewFork');
+  click('reviewFork',async()=>{
+    if(!currentFork()||review.disabled) return;
+    const data={id:source.id,node:key,checkpoint:source.forkCheckpoint,template:edit?$('forkText').value:null};
+    review.disabled=true;
+    let plan;
+    try{plan=await api('fork-preview',data);}
+    finally{review.disabled=false;}
+    if(!currentFork()||review!==$('reviewFork')||!$('modal').open) return;
+    const occurrence=crypto.randomUUID().replaceAll('-','');
+    modal('Review local fork',
+      '<p>From '+esc(source.graph.name)+' · '+esc(key)+'</p>'+
+      '<h3>Reuse recorded values</h3>'+plan.recorded.map(item=>
+        '<details><summary>'+esc(item.source)+' · '+esc(item.version.slice(0,12))+'</summary><pre>'+esc(item.value)+'</pre></details>').join('')+
+      (edit?'<h3>Template</h3><pre>'+esc(data.template)+'</pre>':'')+
+      '<h3>Run again</h3><p>'+esc(plan.rerun.join(', '))+'</p>'+
+      (plan.decisions.length?'<p>Ask again for approval at '+esc(plan.decisions.join(', '))+'.</p>':'')+
+      '<p>The new run will wait for you to choose Continue.</p>'+button('createFork','Create separate run','primary'));
+    const create=$('createFork');
+    click('createFork',async()=>{
+      if(!currentFork()||create.disabled) return;
+      create.disabled=true;
+      try{
+        const result=await api('fork-stage',{...data,preview:plan.preview,occurrence});
+        if(create!==$('createFork')||!$('modal').open||!currentFork()) return;
+        if(result.id!==occurrence) throw Error('Check the new run in Runs.');
+        await openRun(result.id,()=>create===$('createFork')&&$('modal').open&&currentFork());
+        if(run?.id===result.id&&create===$('createFork')) closeModal();
+      }catch(error){
+        throw Error(error.message+' Check Runs before starting another fork. Retrying here uses the same run ID.');
+      }finally{create.disabled=false;}
+    });
+  });
+}
+
 function runPanel(){
   if(!run) return RunInspector.index();
   const info=run.trace?.[runNode];
@@ -2671,6 +2808,8 @@ function runPanel(){
     <p class="mono runID">${esc(run.id)}</p>${RunInspector.progress()}${budgetSummary()}
     ${run.needsBaseline?'<section role="alert"><h3>Check this older run</h3><p>This journal has no freshness record. Read the events and compare any prior calls or exports with your records. If an effect is unclear, leave this run on hold.</p><p class="mono">'+esc(run.needsBaseline)+'</p>'+button('baseline','Record my check')+'</section>':''}
     ${run.needsRecovery?'<section role="alert"><h3>Interrupted run</h3><p>The worker stopped. Check the log, then mark unfinished work for recovery. An uncertain model call needs a separate decision.</p>'+button('recover','Recover checkpoint')+'</section>':''}
+    ${run.forkParent?'<p>Forked from '+esc(run.forkParent.node)+' · '+esc(run.forkParent.id)+'. Earlier values were copied. Approvals start fresh.</p>'+button('showOriginal','Open original run'):''}
+    ${run.forkWarning?'<p role="alert">'+esc(run.forkWarning)+'</p>':''}
     ${run.hasRoadmap&&!run.needsBaseline?button('runPlanOpen','Inspect work list') : ''}
     ${run.workerWarning?'<p role="alert" class="bad">'+esc(run.workerWarning)+'</p>':''}
     <div class="row wrap runControls">${controls.map(commandButton).join('')}${button('refresh','Refresh')}</div>
@@ -2679,6 +2818,7 @@ function runPanel(){
     ${state?`<hr><div class="row"><h3 class="grow stepPath" id="stepPath" tabindex="-1">${esc(runNode)}</h3>${badge(visibleStatus(runNode))}</div>
       ${pinned(current())?nestedButtons():''}
       ${incomingEvidence()}
+      ${forkable(runNode)?button('forkStep','Fork from this step…'):''}
       ${state.error?'<pre class="bad">'+esc(typeof state.error==='string'?explain(state.error):json(state.error))+'</pre>':''}
       <div class="row wrap runControls">${actions.map(commandButton).join('')}</div>
       ${info?RunInspector.view(state,info):''}
@@ -2690,6 +2830,8 @@ function runPanel(){
     ${exportControls()}
     ${button('allRuns','All runs')}`;
   RunInspector.bind(info);
+  if($('forkStep')) click('forkStep',forkDialog);
+  if($('showOriginal')) click('showOriginal',()=>openRun(run.forkParent.id));
   if($('runAgain')) click('runAgain',runAgain);
   if($('runPlanOpen')) click('runPlanOpen',viewRoadmap);
   if($('recover')) click('recover',async()=>{
@@ -2769,6 +2911,7 @@ function key(e){
   const index=e.target.closest('[data-edge]')?.dataset.edge;
   const focused=id??(index===undefined?selection:Number(index));
   const inGraph=e.target.closest('#stage,#outline');
+  if(inGraph&&id&&snapshot&&(k==='contextmenu'||(k==='f10'&&e.shiftKey))) return forkContext(e,id);
   if(e.target.closest('[data-return]')&&['backspace','delete','p'].includes(k)){e.preventDefault();return;}
   if(inGraph&&k==='p'&&!locked&&typeof focused==='string'){e.preventDefault();CycleEditor.begin(focused);return;}
   if(['backspace','delete'].includes(k)){
@@ -2823,7 +2966,7 @@ function welcome(){
     $('send').disabled||hasJsonDraft()||CycleEditor.active()||saving);
   return StudioWelcome.show({
     example:tutorialGraph?()=>{if(!hasDraft()) loadGraph(copy(tutorialGraph));}:undefined,
-    describe:()=>$('intent').focus(),library:libraryModal,importFile:jsonModal,blank:blankGraph,
+    describe:()=>{globalThis.BuilderDock?.open();$('intent').focus();},library:libraryModal,importFile:jsonModal,blank:blankGraph,
     resume:()=>$(outline?'outlineTab':'stage').focus(),currentName:graph.name,hasDraft
   });
 }
@@ -2852,7 +2995,7 @@ function openCommands(){
     add('Workspace','Import Markdown',importLegacy,!root,'Bring an older Cycle into Studio');
     add('Explore','Try an Agent layout',()=>LayoutTour.show(),!root,'Offline example · no model calls');
     add('Edit','Add node',palette,locked,'','N');
-    add('Edit','Go to workflow builder',()=>$('intent').focus(),locked);
+    add('Edit','Go to workflow builder',()=>{globalThis.BuilderDock?.open();$('intent').focus();},locked);
     add('Edit','Arrange graph',arrangeGraph,$('arrange').disabled,'Align nodes by dependency');
     add('Edit','Fit graph',fit,false,'','F');
     add('Graph','Validate',validate);
@@ -2870,7 +3013,7 @@ function openCommands(){
 }
 
 function shortcuts(){
-  modal('Keyboard shortcuts','<pre>⌘ K          Find commands and nodes\n⌘ I          Decision inbox\n⌘ S          Save graph\n⇧ ⌘ S        Save As…\n⌘ ,          Settings\n⌘ Z          Undo\n⇧ ⌘ Z        Redo\nN            Add node\nO            Canvas or outline\nF            Fit graph\n+ / −        Zoom\nArrows       Move node or browse outline\n⇧ Arrows     Move 10 pixels\nDelete       Remove selection\nEsc          Cancel or deselect</pre><p>Drag the background or scroll to pan. Pinch to zoom. Drag an output onto a node, or use Connect in the inspector. Drag the input end of a selected wire to move it.</p>');
+  modal('Keyboard shortcuts','<pre>⌘ K          Find commands and nodes\n⌘ I          Decision inbox\n⌘ S          Save graph\n⇧ ⌘ S        Save As…\n⌘ ,          Settings\n⌘ Z          Undo\n⇧ ⌘ Z        Redo\nN            Add node\nO            Canvas or outline\nF            Fit graph\n+ / −        Zoom\nArrows       Move node or browse outline\n⇧ Arrows     Move 10 pixels\nShift F10    Fork a completed local step\nDelete       Remove selection\nEsc          Cancel or deselect</pre><p>Drag the background or scroll to pan. Pinch to zoom. Drag an output onto a node, or use Connect in the inspector. Drag the input end of a selected wire to move it.</p>');
 }
 window.studioUpdateReadiness=async()=>{
   document.activeElement?.blur();
@@ -2912,7 +3055,10 @@ function init(){
   click('providerSettings',providerSettings);
   $('intent').oninput=builderInput;
   $('intent').onkeydown=e=>{
-    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('ask').requestSubmit();}
+    if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
+      e.preventDefault();
+      if(!e.repeat) $('ask').requestSubmit();
+    }
   };
   $('panel').onclick=e=>{Returns.activate(e);};
   $('outline').onclick=e=>{

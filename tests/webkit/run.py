@@ -17,7 +17,9 @@ ALLOWED = frozenset(('updates', 'parse', 'validate', 'save', 'inbox', 'pin',
 
 
 CASES = {
+    'file-label.js': (),
     'reserve.js': (),
+    'hold-review.js': (),
     'rehearsal.js': ('rehearse',),
     'graph.js': ('save',),
     'command.js': (),
@@ -25,6 +27,7 @@ CASES = {
     'library-repair.js': (),
     'copy.js': ('save', 'copy-graph'),
     'json-draft.js': (),
+    'composer.js': (),
     'connect.js': (),
     'gate-form.js': ('form',),
     'form-prefill.js': ('form',),
@@ -53,6 +56,9 @@ def restricted(app, home, refused, case=None):
         refused.append('provider')
         raise ValueError('No provider in the fixture')
 
+    if case == 'hold-review.js':
+        import webkit_hold_review
+        return webkit_hold_review.fixture(app, home, refused, deny)
     if case == 'reserve.js':
         import webkit_reserve
         return webkit_reserve.fixture(app, home, refused, deny)
@@ -112,6 +118,8 @@ def verify_case(app, studio, case, result, pending):
         if any(studio.runs.iterdir()) or any(studio.library.iterdir()):
             raise ValueError('Rehearsal created durable work')
         return
+    if case == 'hold-review.js':
+        return studio.verify_hold(result)
     if case == 'reserve.js':
         return studio.verify_reserve(result)
     if case == 'form-types.js':

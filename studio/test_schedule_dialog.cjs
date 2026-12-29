@@ -9,6 +9,7 @@ const controls=new Map(),opened=[],calls=[];
 let markup,focused;
 function $(id){
   if(!controls.has(id)) controls.set(id,{
+    insertAdjacentHTML(where,html){markup+=html;},
     isConnected:true, value:'', hidden:false, closest:()=>null,
     focus(){focused=id;}, setAttribute(k,v){this[k]=v;}, removeAttribute(k){delete this[k];},
     querySelectorAll(selector){
@@ -119,5 +120,31 @@ const context=vm.createContext({
     assert.match(notices[0],fails?/Could not save/:/completed/);
     prior.isConnected=true;
   }
-  console.log('Schedule recovery, exact fields, review and late notice checks passed.');
+  // Review and Cancel never dispatch. Only eligible schedules inform the warning.
+  const tickCalls=[];
+  const paid=['inference','usageCredits'];
+  for(const grants of [[],['inference'],paid]){
+    const active={...row,id:'enabled',checkpoint:'v1',rule:{type:'cron',cron:'0 9 * * *'},grants,callLimit:2};
+    const schedules=[active,{...active,id:'paused',paused:true,grants:paid},
+      {...active,id:'retired',retired:true,grants:paid},{...row,id:'manual',grants:paid}];
+    context.api=async(op,body)=>{
+      if(op==='schedule-list') return {schedules};
+      tickCalls.push([op,body]);
+      return {schedules,admitted:[]};
+    };
+    await vm.runInContext('showSchedules()',context);
+    assert.match(markup,/id="sc-tick">Review schedules</);
+    await $('sc-tick').onclick();
+    assert.match(markup,/id="sc-confirm">Check and start due runs</);
+    assert.match(markup,/check every schedule listed below and may start due runs/);
+    assert.equal(markup.includes('send data to Codex'),grants.includes('inference'));
+    assert.equal(markup.includes('use credits'),grants.includes('usageCredits'));
+    assert.doesNotMatch(markup,/Check all triggers|<strong>(paused|retired|manual)<\/strong>/);
+    await $('sc-back').onclick();
+    assert.equal(tickCalls.length,0);
+  }
+  await $('sc-tick').onclick();
+  await $('sc-confirm').onclick();
+  assert.deepEqual(JSON.parse(JSON.stringify(tickCalls)),[['schedule-tick',{expected:{enabled:'v1'},confirmed:true}]]);
+  console.log('Schedule recovery, exact fields, review, late notice and trigger confirmation checks passed.');
 })();

@@ -51,6 +51,14 @@ class RehearsalCLI(unittest.TestCase):
         self.assertIn('--target', cli.parser().format_help())
         self.assertIn('rawInputs', self.invoke('describe', 'rehearse', '--summary'))
 
+    def test_supplied_replies_do_not_unlock_agent_review(self):
+        data = dict(graph=examples.library()[2], inputs={'note': 'buds'},
+                    samples={'classify': {'season': 'spring'}, 'draft': {'sentence': 'Buds appear.'}})
+        summary = self.invoke('rehearse', '--summary', data=data)
+        self.assertIn('critic  blocked', summary)
+        self.assertIn('cannot perform agent reviews', summary)
+        self.assertNotIn('Buds appear.', summary)
+
     def test_invocation_errors_are_repairable(self):
         for flags, data, expected in [
                 (['validate', '--target', 'trim'], {}, 'options'),

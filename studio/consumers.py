@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import stat
 
-from graph import digest, encode, loads, validate, require, LIMIT
+from graph import digest, encode, loads, validate, require, LIMIT, EmptyCriterion, check_search_repair
 
 
 _MAX_GRAPHS = 4096
@@ -92,7 +92,9 @@ def workspace(library, service, current, pin):
     graphs, frozen, saved, missing, seen = {}, {}, set(), set(), set()
     remaining = _MAX_BYTES
     scanned = 0
+    # Keep legacy warning categories separate from actual record counts.
     warnings = set()
+    omitted = dict(saved=0, runs=0, missing=0, repairs=[])
     for directory, is_run in ((library, False), (service.root, True)):
         with os.scandir(directory) as entries:
             for entry in entries:
@@ -106,6 +108,7 @@ def workspace(library, service, current, pin):
                 if is_run:
                     require(len(seen) < _MAX_RUNS, 'Too many journals for a complete lookup.')
                     seen.add(path.stem)
+                category = 'runs' if is_run else 'saved'
                 error = 'Cannot verify one run graph' if is_run else 'Cannot open one saved Cycle.'
                 try:
                     info = entry.stat(follow_symlinks=False)
@@ -113,6 +116,7 @@ def workspace(library, service, current, pin):
                             info.st_uid == os.getuid(), 'Not a local checkpoint.')
                 except (ValueError, OSError):
                     warnings.add(error)
+                    omitted[category] += 1
                     continue
                 require(info.st_size <= remaining, 'Workspace too large for a complete lookup.')
                 remaining -= info.st_size
@@ -130,14 +134,26 @@ def workspace(library, service, current, pin):
                             require(os.path.samestat(info, os.fstat(stream.fileno())), 'Snapshot changed')
                             data = stream.read(info.st_size + 1)
                         require(len(data) == info.st_size, 'Snapshot changed')
-                        item = validate(loads(data))
+                        item = loads(data)
                         key = digest(item)
                         require(key == path.stem, 'Changed snapshot')
+                        try:
+                            validate(item)
+                        except EmptyCriterion:
+                            check_search_repair(item)
+                            # Only verified IDs and validated version numbers may leave
+                            # this branch. Never include a label, path or exception.
+                            omitted['repairs'].append(dict(digest=key, version=item['version']))
+                            warnings.add('A saved graph needs search text.')
+                            continue
                         saved.add(key)
                     graphs[key] = item
                 except (OSError, ValueError, KeyError, TypeError, RecursionError, IndexError):
                     warnings.add(error)
-    if missing - seen:
+                    omitted[category] += 1
+    omitted['repairs'].sort(key=lambda entry: entry['digest'])
+    omitted['missing'] = len(missing - seen)
+    if omitted['missing']:
         warnings.add('A reserved run has lost its journal. Results may be incomplete.')
     chosen = digest(current)
     graphs[chosen] = current
@@ -146,6 +162,6 @@ def workspace(library, service, current, pin):
         key = info['digest']
         runs = sorted(frozen.get(key, []), key=lambda x:x['id'])
         info.update(saved=key in saved, runs=runs)
-    result = dict(report, current=chosen, warnings=sorted(warnings))
+    result = dict(report, current=chosen, warnings=sorted(warnings), omitted=omitted)
     require(len(encode(result)) <= _MAX_RESPONSE, 'Too many references to display.')
     return result

@@ -56,7 +56,7 @@ def _rehearse(report):
     for step in report['steps']:
         yield f"  {_line(step['id'])}  {_line(step['status'])}"
     if report['status'] == 'blocked':
-        yield 'Check missing inputs and steps that need a person or an agent sample.'
+        yield 'Check the blocked steps. Rehearsal cannot perform agent reviews or make human decisions.'
     yield 'Omit --summary for details. The report can include private inputs.'
 
 

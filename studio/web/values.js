@@ -563,9 +563,10 @@ globalThis.ValueEditor = (() => {
       guided = false;
       read();
     }
-    function sync() {
+    function sync(replace = false) {
       if (destroyed) return;
-      if (textarea.value !== raw) {
+      // A confirmed import can replace an incomplete edit even when the last valid JSON is unchanged.
+      if (replace === true || textarea.value !== raw) {
         history.length = 0;
         read();
       } else {

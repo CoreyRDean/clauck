@@ -124,7 +124,7 @@ def result_type(outputs):
     return next(iter(outputs.values())) if len(outputs) == 1 else 'object'
 
 
-def validate(g, *, document_plan=None):
+def validate(g, *, document_plan=None, step_ranks=None):
     encoded = encode(g)
     require(len(encoded) <= LIMIT, 'Graph exceeds 2 MB')
     versions, layouts = {}, {}
@@ -252,6 +252,9 @@ def validate(g, *, document_plan=None):
     # bodies. Then specialize each executed call site within the expansion cap.
     for child in layouts:
         _shapes(child, layouts, {}, document_plan if child == id(g) else None)
+    if step_ranks is not None:
+        # Top-level display order. Saved order breaks ties among ready steps.
+        step_ranks.update((key, rank) for rank, key in enumerate(layouts[id(g)][2]))
     return g
 
 
@@ -398,6 +401,19 @@ def _contract(n, incoming, ancestors, nodes, children):
 
 class EmptyCriterion(ValueError):
     """A formerly accepted check needs a human correction before execution."""
+
+
+def check_search_repair(g):
+    """Check a legacy snapshot after EmptyCriterion. Never change it or its pins."""
+    nodes = []
+    for node in g['nodes']:
+        config = node['config']
+        if (node['kind'] in ('check', 'script') and type(config) is dict and config.get('op') == 'contains'
+                and type(config.get('arg')) is str and not string(config['arg'])):
+            node = dict(node, config=dict(config, arg='Needs a search term'))
+        nodes.append(node)
+    # Recheck all other constraints, including every unedited nested definition.
+    validate(dict(g, nodes=nodes))
 
 
 def _require_search_text(node, arg):

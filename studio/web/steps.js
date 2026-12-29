@@ -21,7 +21,7 @@ const Steps=(()=>{
     field:['Read one field','Choose a field in the incoming object. Set the output type to match it.','Field name'],
     contains:['Contains text','Check for an exact, case-sensitive phrase.','Text to find'],
     equals:['Equals text','Compare all the text, including case and spaces.','Expected text'],
-    count:['Count items','Count characters in text, items in a list or fields in an object.'],
+    count:['Count items','Count Unicode code points in text, items in a list or fields in an object. One emoji can count as several code points.'],
     fixture:['Look up a value','Match an exact text input to a saved result.'],
     nonempty:['Has a value','Stop if the input is empty.'],
     sources:['Verify source files','Check every source against its inventory. Optionally require a specific inventory.','Inventory SHA-256 (optional)'],

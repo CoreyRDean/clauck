@@ -22,7 +22,7 @@ const UpdateDraft=(()=>{
     if(proposed) return 'Open Revision history. Apply or discard the pending proposal before updating.';
     if(typed){
       if(edition||repair) return 'Finish editing the graph before saving the unsent builder request.';
-      if($('mode').value==='codex'&&messages.at(-1)?.[0]==='Question')
+      if($('mode').value==='codex'&&(messages.at(-1)?.[0]==='Question'||messages.at(-1)?.[3]?.question))
         return 'This reply depends on the earlier conversation. Finish the reply or copy the full request before updating.';
       return draft;
     }
@@ -61,6 +61,7 @@ const UpdateDraft=(()=>{
   function cancel(){generation++;offered=null;}
   function focus(){
     cancel();
+    globalThis.BuilderDock?.open();
     $('intent').focus();
     $('intent').scrollIntoView({block:'nearest'});
   }

@@ -179,7 +179,8 @@ def _report(plan, states, target):
 
 def preview(graph, inputs, *, target=None, samples=None):
     """Try all steps or one top-level step and its prerequisites without dispatch."""
-    spec.validate(inspection.safe_numbers(graph))
+    ranks = {}
+    spec.validate(inspection.safe_numbers(graph), step_ranks=ranks)
     roots = spec.input_nodes(graph)
     _mapping(inputs, 'inputs')
     spec.require(inputs.keys() <= roots.keys(), 'Check the input names.')
@@ -192,4 +193,7 @@ def preview(graph, inputs, *, target=None, samples=None):
     plan = engine._Plan(graph)
     parents, order = _order(plan, target)
     states = _evaluate(plan, parents, order, inputs, samples)
-    return _report(plan, states, target)
+    report = _report(plan, states, target)
+    # Reorder only visible rows, after execution and display budgets are settled.
+    report['steps'].sort(key=lambda step: ranks[step['id']])
+    return report

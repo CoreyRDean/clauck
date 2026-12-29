@@ -10,6 +10,7 @@ import packet
 import privacy
 import provider
 import trial_state
+import recovery_preview
 import rehearsal
 import ref_grants
 import ref_tools
@@ -82,9 +83,6 @@ class Studio:
                     self.invoke = provider.Selected(home, saved)
             except codex_adapter.AdapterError as err:
                 self.provider_error = err.code
-        # Local graph branches can run concurrently. This one Codex account
-        # needs a fresh allowance check after the previous turn settles.
-        self.route_lock = threading.Lock()
         self.picker = ref_grants.Picker()
         self.engine = engine.Engine(self.runs, self.infer, authorize=self.authorize_run,
                                     reader_factory=self.open_references)
@@ -132,17 +130,20 @@ class Studio:
         return parsed, ref_grants.Store(self.home).bind(
             request['token'], data['occurrence'], request['selected'])
 
+    def inference_route(self):
+        if self.provider_error:
+            raise codex_adapter.AdapterError(self.provider_error)
+        route = self.invoke
+        if route is codex_adapter.invoke:
+            # This default supports preflight but has no saved account reference.
+            # A lost reply could otherwise leave no route to review the attempt.
+            raise codex_adapter.AdapterError(provider_review.reason(self) or 'provider_changed')
+        return route
+
     def infer(self, prompt, schema, cancel=None, *, reader=None):
         extra = {'reader': reader} if reader is not None else {}
         privacy.screen([prompt, schema])
-        if self.provider_error:
-            raise codex_adapter.AdapterError(self.provider_error)
-        if self.invoke is not codex_adapter.invoke:
-            return self.invoke(prompt, schema, cancel=cancel, **extra)
-        with self.route_lock:
-            if cancel and cancel():
-                raise codex_adapter.AdapterError("cancelled")
-            return self.invoke(prompt, schema, cancel=cancel, **extra)
+        return self.inference_route()(prompt, schema, cancel=cancel, **extra)
 
     @staticmethod
     def snapshots(folder, warnings):
@@ -168,18 +169,7 @@ class Studio:
                 try:
                     graph.validate(g)
                 except graph.EmptyCriterion:
-                    # Only reopen previously valid shapes. Never run or save the
-                    # uncorrected version, or change its immutable content.
-                    import copy
-                    check = copy.deepcopy(g)
-                    graph.require(not any(n['kind'] in ('cycle', 'repeat') and
-                                          graph.digest(check['packages'][n['config']['pin']])!=n['config']['pin']
-                                          for n in check['nodes']), 'Changed pin')
-                    for n in check['nodes']:
-                        if n['kind'] in ('check', 'script') and n['config'].get('op')=='contains' and not graph.string(n['config'].get('arg')):
-                            n['config']['arg'] = 'Needs a search term'
-                    graph.validate(check)
-                    # The picker marks this snapshot for repair. Keep unrelated graphs quiet.
+                    graph.check_search_repair(g)
                 graph.require(graph.digest(g) == path.stem, 'Changed snapshot')
                 if modified is not None:
                     modified[path.stem] = info.st_mtime_ns // 1_000_000
@@ -195,6 +185,7 @@ class Studio:
         return consumers.workspace(self.library, self.engine, current, data['pin'])
 
     def authorize_run(self, grants):
+        self.inference_route()
         # Settings can narrow existing authority but cannot expand it.
         if self.provider_info()['credits'] and 'usageCredits' not in grants:
             raise codex_adapter.AdapterError('included_only')
@@ -384,6 +375,12 @@ class Studio:
     def request(self, op, data, *, local_log=False):
         graph.require(type(data) is dict, 'Expected a JSON object')
         # Only the authenticated HTTP handler opts in. Tool arguments cannot enable this.
+        if op in ('fork-preview', 'fork-stage'):
+            import rerun_node
+            graph.require(local_log, 'Use the local run inspector')
+            with self.mutex:
+                graph.require(not self.stopping, 'Studio is closing.')
+                return rerun_node.request(self, data, save=op == 'fork-stage')
         if local_log and op == 'read':
             return self._request(op, data, local_log=True)
         if local_log and op == 'operator-note':
@@ -550,6 +547,8 @@ class Studio:
                     token = secrets.token_hex(16)
                     self.previews[token] = (now + 300, view['material'])
                     return dict(view, ticket=token)
+                if not self.provider_info()['configured']:
+                    self.inference_route()
                 ticket = self.previews.pop(data.get('ticket'), None)
                 graph.require(data.get('confirmed') is True and ticket and
                               ticket[1] == data.get('material') == view['material'],
@@ -587,6 +586,11 @@ class Studio:
             graph.require(data['grants'] == grants, 'Review required permissions')
             graph.require(type(data.get('step', False)) is bool, 'Expected Boolean step')
             graph.require(('rawInputs' in data) != ('inputs' in data), 'Select one input format')
+            # A duplicate only returns the existing occurrence. A zero limit
+            # permits local preparation and cannot dispatch a model turn.
+            if ('inference' in grants and data.get('callLimit') != 0 and
+                    not ('occurrence' in data and self.engine._path(data['occurrence']).exists())):
+                self.inference_route()
             reference = None
             if 'references' in data:
                 inputs, reference = self.reference_input(g, data, grants)
@@ -658,6 +662,28 @@ class Studio:
             return dict(plans=plans, seq=data['seq'])
         if op == 'read':
             result = self.engine.peek(key, activity=True)
+            if 'inference' in result['grants']:
+                paths = engine.replay_locks(result)
+                if paths:
+                    try:
+                        marker = trial_state.inspect_pending()
+                    except trial_state.StateError:
+                        marker = None
+                    # An older hold cannot identify a run. The restriction comes
+                    # from this journal and remains in force without a marker.
+                    result['recoveryReview'] = recovery_preview.preview(result, marker)
+                    result['replayBlocked'] = sorted(paths)
+                    result['blockedReady'] = any(result['states'][k]['status'] == 'ready' for k in paths)
+            if local_log and data.get('display') is True:
+                if result['status'] == 'completed' and not result['grants']:
+                    result['forkCheckpoint'] = graph.digest(result)
+                if os.path.lexists(self.engine._path(key).with_suffix('.fork')):
+                    import rerun_node
+                    try:
+                        parent = rerun_node.origin(self.engine, key)
+                        result['forkParent'] = dict(id=parent['parent'], node=parent['step'])
+                    except (OSError, ValueError, KeyError, IndexError, TypeError, RecursionError):
+                        result['forkWarning'] = 'Cannot verify the link to the original run.'
             result['providerHold'] = provider_review.reason(self) if 'inference' in result['grants'] else ''
             result['retryLimit'] = engine.MAX_RETRIES
             if data.get('display') is True:
@@ -723,11 +749,14 @@ class Studio:
             command = data['command']
             if command in ('step','resume','continue'):
                 graph.require(key not in self.active, 'Wait for the current checkpoint before continuing.')
+            if command == 'extend':
+                self.inference_route()
             if command == 'retry':
                 current = self.engine.peek(key)
                 target = data.get('node')
                 plan = engine._Plan(current['graph'])
                 if target in plan.nodes and engine.uses_model(plan.nodes[target]):
+                    self.inference_route()
                     hold = provider_review.reason(self)
                     if hold:
                         raise codex_adapter.AdapterError(hold)
@@ -744,6 +773,7 @@ class Studio:
                               data['expected'] == current['events'][-1]['seq'], 'Run changed. Refresh the run.')
                 graph.require(current['status'] == 'ready' and not current.get('needsBaseline'),
                               'Reconcile the older record or reopen the run')
+                engine._require_replay_safe(current)
                 self.schedule(key, False, current['events'][-1]['seq'])
                 return dict(id=key)
             if command == 'step':
@@ -836,7 +866,7 @@ class Handler(BaseHTTPRequestHandler):
             graph.require(0 < size <= 4_100_000, 'Invalid request size')
             graph.require(self.path.startswith('/api/'), 'Unknown operation')
             data = graph.loads(self.rfile.read(size).decode())
-            if self.path in ('/api/read', '/api/operator-note'):
+            if self.path in ('/api/read', '/api/operator-note', '/api/fork-preview', '/api/fork-stage'):
                 result = self.server.studio.request(self.path[5:], data, local_log=True)
             else:
                 result = self.server.studio.request(self.path[5:], data)
@@ -858,6 +888,8 @@ def adapter_failure(err):
               'The turn may have started. Check the run and account usage before retrying.'
               if err.attempted else 'No turn was sent for this request.')
     message = diagnostics.SERVICE_MESSAGES.get(err.code)
+    if err.code == 'provider_changed':
+        message = 'Reopen Studio and select Codex in Settings before sending.'
     return dict(error=(message or 'Codex held · ' + err.code + '.') + ' ' + reason, code=err.code,
                 guidance=message, attempted=err.attempted)
 

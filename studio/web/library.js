@@ -5,8 +5,10 @@ const GraphLibrary=(()=>{
   let sources=[];
   const titles={unknown:'Source unavailable',file:'Opened file',saved:'My graphs',example:'Examples',pinned:'In this graph'};
   const key=name=>name.normalize('NFKC').toLowerCase().trim();
-  const stamp=new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',
-    hour:'numeric',minute:'2-digit',second:'2-digit'}).format;
+  const localTime={year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'};
+  const seconds=new Intl.DateTimeFormat(undefined,localTime);
+  const milliseconds=new Intl.DateTimeFormat(undefined,{...localTime,fractionalSecondDigits:3});
+  const stamp=t=>(t%1000?milliseconds:seconds).format(t);
   const singular=(count,term)=>count+' '+term+(count===1?'':'s');
   const versionOrder=new Intl.Collator('en',{numeric:true});
   const inputs=g=>g.nodes.filter(n=>n.kind==='input');
@@ -135,10 +137,10 @@ const GraphLibrary=(()=>{
     return time!==unknownTime?'Modified '+stamp(time):'';
   }
   // Compare visible graph structure only. Never print labels, prompts or settings.
-  function changes(before,after){
+  function changes(before,after,inspectChild=true){
     const old=new Map(before.nodes.map(n=>[n.id,n])),parts=[],fields=new Set();
-    const settings=step=>Object.fromEntries(Object.entries(step.config||{}).filter(([k])=>k!=='pin'));
-    let added=0;
+    const settings=(step,skip)=>Object.fromEntries(Object.entries(step.config||{}).filter(([k])=>k!=='pin'&&k!==skip));
+    let added=0,pins=0,childChange;
     for(const n of after.nodes){
       const prior=old.get(n.id);
       if(!prior){added++;continue;}
@@ -146,8 +148,23 @@ const GraphLibrary=(()=>{
       if(n.kind!==prior.kind||n.out!==prior.out) fields.add('Step types');
       if(n.label!==prior.label) fields.add('Labels');
       if(n.x!==prior.x||n.y!==prior.y) fields.add('Layout');
-      if(pinned(n)&&pinned(prior)&&n.config.pin!==prior.config.pin) fields.add('Pinned Cycle');
-      if(n.kind===prior.kind&&!equal(settings(n),settings(prior))) fields.add('Step settings');
+      if(pinned(n)&&pinned(prior)&&n.config.pin!==prior.config.pin){
+        pins++;
+        const a=before.packages?.[prior.config.pin],b=after.packages?.[n.config.pin];
+        if(inspectChild&&pins===1&&a&&b){
+          if(a.name!==b.name) childChange='Different Cycle name';
+          else{
+            const category=changes(a,b,false)[0];
+            childChange=category==='Pinned Cycle changed'?'Nested pin':category?.replace(/ changed$/,'');
+          }
+        }
+      }
+      if(n.kind===prior.kind){
+        const search=['check','script'].includes(n.kind)&&n.config.op==='contains'&&prior.config.op==='contains';
+        const skip=n.kind==='review'?'criteria':search?'arg':null;
+        if(skip&&!equal(n.config[skip],prior.config[skip])) fields.add(search?'Search text':'Review criteria');
+        if(!equal(settings(n,skip),settings(prior,skip))) fields.add('Step settings');
+      }
     }
     if(added) parts.push(singular(added,'step')+' added');
     if(old.size) parts.push(singular(old.size,'step')+' removed');
@@ -159,8 +176,12 @@ const GraphLibrary=(()=>{
     }
     if(!added&&!old.size&&before.nodes.some((n,i)=>n.id!==after.nodes[i].id)) fields.add('Step order');
     if(before.version!==after.version) fields.add('Version');
-    if(fields.delete('Pinned Cycle')) parts.unshift('Pinned Cycle changed');
+    if(pins) parts.unshift(pins===1?'Pinned Cycle changed'+(childChange?' ('+childChange+')':''):
+      'Pinned Cycles changed in '+singular(pins,'step'));
     for(const field of fields) parts.push(field+' changed');
+    return parts;
+  }
+  function summary(parts){
     if(!parts.length) return 'Different snapshot IDs';
     return parts.slice(0,2).join(' · ')+(parts.length>2?' · +'+(parts.length-2)+' more':'');
   }
@@ -170,24 +191,53 @@ const GraphLibrary=(()=>{
     return Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>
       Object.prototype.hasOwnProperty.call(b,k)&&equal(a[k],b[k]));
   }
-  function comparison(entry,entries){
-    if(timeKey(entry)===unknownTime) return '';
-    // The index is newest first, before search and version sorting. File times
-    // do not establish lineage. Name the actual comparison instead.
-    const earlier=entries.find(it=>it.g.name===entry.g.name&&timeKey(it)!==unknownTime&&it.modified<entry.modified);
-    if(!earlier) return '';
-    return `<div class="snapshotChange">${esc(changes(earlier.g,entry.g))}
-      <small>Compared with ${esc(stamp(earlier.modified))} · ID ${esc(earlier.pin.slice(0,12))}</small></div>`;
+  // Work from the full, newest-first library, independently of search. Only
+  // compare with strictly older file times. Neither names nor times prove lineage.
+  function historyFor(entries){
+    const earlier=new Map(),names=new Map(),versions=new Map(),cache=new Map();
+    const versionKey=it=>JSON.stringify([it.g.name,it.g.version]);
+    for(let i=entries.length-1;i>=0;){
+      const end=i,time=timeKey(entries[i]);
+      while(i>=0&&timeKey(entries[i])===time) i--;
+      if(time===unknownTime) continue;
+      for(let j=end;j>i;j--){
+        const item=entries[j];
+        earlier.set(item,versions.get(versionKey(item))||names.get(item.g.name));
+      }
+      for(let j=end;j>i;j--){
+        const item=entries[j];
+        versions.set(versionKey(item),item);
+        names.set(item.g.name,item);
+      }
+    }
+    return entry=>{
+      const base=earlier.get(entry);
+      if(!base) return null;
+      if(!cache.has(entry)) cache.set(entry,{base,text:summary(changes(base.g,entry.g))});
+      return cache.get(entry);
+    };
   }
-  function provenance(entry,group,entries){
-    const id=contentID(entry),date=modifiedLabel(entry);
+  function provenance(entry,group,history){
+    const id=contentID(entry),date=modifiedLabel(entry),comparison=history(entry);
+    const option=it=>{
+      const change=history(it);
+      const label=['v'+it.g.version,it.missing?'Needs search text':'',
+        change?.base.g.version===it.g.version?change.text:'',
+        timeKey(it)!==unknownTime?stamp(it.modified):'',sourceLabel(it)].filter(Boolean).join(' · ');
+      return '<option value="'+esc(it.i)+'" '+(it===entry?'selected':'')+'>'+esc(label)+'</option>';
+    };
     const version=group.length>1?
-      `<label>Choose a snapshot<select id="versionPick">${group.map(it=>
-        `<option value="${esc(it.i)}" ${it===entry?'selected':''}>v${esc(it.g.version)}${it.missing?' · Needs search text':''} · ${esc([modifiedLabel(it)?stamp(it.modified):'',sourceLabel(it)].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>`:
-      `<div class="singleVer"><strong>v${esc(entry.g.version)}</strong><small>${esc(sourceLabel(entry))}</small></div>`;
-    return version+(date?`<small>${esc(date)}</small>`:'')+
-      comparison(entry,entries)+
-      (id?`<details class="graphID"><summary>Full snapshot ID</summary><code>${esc(id)}</code></details>`:'');
+      '<label>Choose a snapshot<select id="versionPick">'+group.map(option).join('')+'</select></label>':
+      '<div class="singleVer"><strong>v'+esc(entry.g.version)+'</strong><small>'+esc(sourceLabel(entry))+'</small></div>';
+    const base=comparison?.base;
+    const details=it=>'<code>'+esc(contentID(it))+'</code>'+
+      (timeKey(it)!==unknownTime?'<small>'+esc(new Date(it.modified).toISOString())+'</small>':'');
+    return version+(date?'<small>'+esc(date)+'</small>':'')+
+      (base?'<div class="snapshotChange">'+esc(comparison.text)+'<small>Compared with v'+esc(base.g.version)+
+        ' · '+esc(stamp(base.modified))+' · ID '+esc(base.pin.slice(0,12))+'</small></div>':'')+
+      (id?'<details class="graphID"><summary>Full snapshot ID'+(base?'s':'')+'</summary>'+
+        (base?'<strong>Selected</strong>':'')+details(entry)+(base?'<strong>Compared with</strong>'+details(base):'')+
+        '</details>':'');
   }
 
   function sample(digest){
@@ -201,7 +251,7 @@ const GraphLibrary=(()=>{
     await bootstrap();
     if(previousContent!==$('content').firstElementChild||wasOpen!==$('modal').open) return;
     if(before!==epoch||rev!==revision||snapshot||(!kind&&parents.length)||locked) return;
-    const entries=index(kind);
+    const entries=index(kind),history=historyFor(entries);
     const repeat=kind==='repeat';
     const title=!kind?'Local graphs':repeat?'Choose a Cycle to loop':'Add a Cycle';
     const primary=!kind?'Open graph':repeat?'Use in loop':'Add Cycle';
@@ -262,7 +312,7 @@ const GraphLibrary=(()=>{
         ${missing?`<p class="bad">Fill in Text to find for “${esc(missing.label)}” before running.
           ${kind?'Open Graphs to repair this version before adding it.':'Choose Make a Copy to fix it without changing the original.'}</p>`:''}
         ${chart(g)}
-        ${provenance(chosen,group,entries)}
+        ${provenance(chosen,group,history)}
         ${ports('In',ins)}${ports('Out',outs)}
         ${self?'<p class="bad">This name matches the open graph. Choose another graph or make a copy with a different name.</p>':
           kind?'<small>This version stays pinned until you choose to update it.</small>':''}`;

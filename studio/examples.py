@@ -71,7 +71,7 @@ def entries():
     card['version'] = '1.0.1'
     mixed['version'] = '1.1.0'
     return [
-        (card, dict(summary='Turn a title into a headline and count its characters after trimming.',
+        (card, dict(summary='Turn a title into a headline. Count Unicode code points after trimming. One emoji can contain several.',
                     inputs={'title': '  Evening walk  '})),
         (route, None), (mixed, None),
         (clean, dict(summary='Remove spaces at both ends of a line. A blank line stops the run.',

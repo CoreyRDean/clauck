@@ -46,6 +46,8 @@ class BriefProtocol(unittest.TestCase):
 
         def probe(server):
             server.used = 0
+            setattr(server, "post_allowance" if server.attempted else "pre_allowance",
+                    dict(ordinaryUsageAllowed=True, usedPercent=0))
             return "fixture", time.monotonic()
 
         audit = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(

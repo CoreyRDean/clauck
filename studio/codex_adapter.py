@@ -190,6 +190,12 @@ def _probe(server):
     server.used = max(window["usedPercent"] for snapshot in
                       ([limits["rateLimits"], by_id["codex"]] if by_id is not None else [limits["rateLimits"]])
                       for window in (snapshot["primary"], snapshot["secondary"]) if window is not None)
+    # The final pre-send probe supersedes the initial thread check.
+    observation = dict(ordinaryUsageAllowed=ordinary, usedPercent=server.used)
+    if server.attempted:
+        server.post_allowance = observation
+    else:
+        server.pre_allowance = observation
     return plan, start
 
 
@@ -603,6 +609,8 @@ def _run(prompt=None, schema=None, cancel=None, personal_trial=None, *, reader=N
                                 attempted=True, outcome="completed")
                 if journal is not None:
                     journal.finish()
+                if metadata["includedCheck"]:
+                    metadata["allowanceAudit"] = dict(version=1, pre=server.pre_allowance, post=server.post_allowance)
                 return output, metadata
     except trial_state.StateError as exc:
         code = str(exc)

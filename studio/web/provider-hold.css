@@ -24,8 +24,11 @@
 .providerHold .holdReport:not(:empty) {margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 .providerHold .holdReserve {font-weight:600;color:var(--text)}
 .providerHold .holdReview, .providerHold .holdDefault {margin-top:12px}
-.providerHold .holdReview summary {
-  cursor:pointer;font-size:13px;font-weight:600;padding-block:6px;color:var(--text)
+.providerHold .holdHelp {margin-top:8px}
+.providerHold .holdHelp[open] {padding:6px 10px 10px;border-radius:9px;background:var(--canvas)}
+.providerHold .holdHelp summary {color:var(--blue)}
+.providerHold .holdHelp summary, .providerHold .holdReview summary {
+  cursor:pointer;font-size:13px;font-weight:600;padding-block:6px
 }
 .providerHold .holdReview[open] {border-top:1px solid var(--line);padding-top:8px}
 .providerHold label {

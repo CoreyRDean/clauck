@@ -1,5 +1,14 @@
 # Studio changes
 
+## 0.1.8 · Mac preview · build 9
+
+- Minimize Builder to make room on the canvas. Reopen it with your draft, proposals and hold guidance intact.
+- See why an unconfirmed model step followed by a blocked retry cannot run again. Inspect its journal without repeating the request. This update leaves existing holds in place.
+- Rehearsal lists inputs before the steps that depend on them. See which replies you supplied, which results used them and where the rehearsal stopped.
+- Fork a completed local run from a step. Review the new run separately. The original history stays intact.
+- See the file you loaded, compare saved snapshots and identify local records that a search skipped.
+- Review schedules before starting due runs. See when a text count uses Unicode code points.
+
 ## 0.1.7 · Mac preview · build 8
 
 - Change your included-use reserve in **Settings** while an earlier Codex turn is on hold. Saving this preference keeps the earlier result unknown and leaves credits off. The composer shows **Review hold** in place of Send.

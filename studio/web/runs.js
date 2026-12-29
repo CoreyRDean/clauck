@@ -372,7 +372,7 @@ const RunInspector=(()=>{
   }
   function callProblem(key){
     const s=run.states[key],info=run.trace?.[key];
-    return s?.status==='uncertain'||(s?.status==='failed'&&!s.denied&&
+    return run.replayBlocked?.includes(key)||s?.status==='uncertain'||(s?.status==='failed'&&!s.denied&&
       (info?.usesModel??['agent','review'].includes(info?.kind)));
   }
   function recovery(){
@@ -396,6 +396,28 @@ const RunInspector=(()=>{
     });
     if(target!==runNode) return;
     const s=run.states[target],info=run.trace[target],retry=$('cmd-retry');
+    if(run.replayBlocked?.includes(target)){
+      const review=run.recoveryReview, box=document.createElement('section');
+      box.className='callRecovery';
+      box.id='callRecovery';
+      box.tabIndex=-1;
+      box.setAttribute('aria-label','Original result unknown');
+      const detail=review?.candidate
+        ? '<p>Across this run, Studio started '+esc(review.attempts)+' model attempts. This counts local starts, including refusals. It cannot tell you how many reached Codex.</p>'
+        : '';
+      box.innerHTML='<div id="callAdvice" role="status"><strong>Original result unknown · Replay blocked</strong>'+
+        '<p>Studio could not confirm the original result. Codex may have used allowance or credits. A later attempt stopped locally.</p>'+
+        '<p>Leave the hold in place. You can inspect the log or stop this run and keep its history.</p></div>'+
+        '<details><summary>What the log proves</summary>'+detail+
+        (review?.holdBinding==='unbound'?'<p>The older hold has no run ID. Its time alone cannot link it to this step.</p>':'')+
+        '<p>A balance comparison cannot verify a result.</p></details>'+
+        '<div class="row wrap">'+button('recoverySettings','Open Codex settings')+'</div>';
+      if(retry) retry.disabled=true;
+      $('panel').querySelector(':scope > pre.bad')?.remove();
+      $('panel').querySelector('.runMeter').before(box);
+      click('recoverySettings',providerSettings);
+      return;
+    }
     const uncertain=s.status==='uncertain',blocked=!!run.providerHold;
     const exhausted=Number.isInteger(run.retryLimit)&&s.retries>=run.retryLimit;
     const denied=s.error==='service_policy';
@@ -418,7 +440,7 @@ const RunInspector=(()=>{
       if(run.providerHold==='busy')
         advice.push('Studio is busy. Wait a moment, then select Refresh. This does not retry the call.');
       else if(run.providerHold==='prior_attempt')
-        advice.push('Open Settings and read “Review previous turn”. If the result is unclear or your credits changed, leave the hold in place. After review, select Refresh here.');
+        advice.push('Open Codex settings to review the hold. If the result is unclear or your credits changed, leave the hold in place. After review, select Refresh here.');
       else if(run.providerHold==='trial_storage')
         advice.push('Studio cannot verify the local turn record. Keep the record intact. Reopen Settings to check again.');
       else

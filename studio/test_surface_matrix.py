@@ -18,7 +18,7 @@ import workspace
 
 
 BRIDGE_ONLY = {'capabilities'}
-WINDOW_POST = {'operator-note', 'reference-preview', 'provider-ack', 'provider-hold', 'provider-compare', 'provider-reserve', 'save-appearance'}
+WINDOW_POST = {'fork-preview', 'fork-stage', 'operator-note', 'reference-preview', 'provider-ack', 'provider-hold', 'provider-compare', 'provider-reserve', 'save-appearance'}
 WINDOW_GET = {'activity', 'bootstrap'}
 CLI_ONLY = set("""
 status select-provider draft-list draft-load draft-save draft-delete defer baseline report

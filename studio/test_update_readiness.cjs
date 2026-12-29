@@ -50,6 +50,8 @@ const blocked=async(action='')=>assert.doesNotMatch(await check(action),/^(ready
   assert.match(await check(),/JSON/);
   duringRead=null;json.delete(parent.past);state.snapshot=null;
   state.messages=[['Question','Clarify','Original',null,{raw:'Attachment'}]];
+  await blocked();
+  state.messages=[['Error','Unsent','Reply',{question:state.messages[0]}]];
   await blocked();state.messages=[];
   state.locked=true;await blocked();state.locked=false;
   state.parents=[parent];assert.match(await check(),/child graph/);state.parents=[];

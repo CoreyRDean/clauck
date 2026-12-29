@@ -117,6 +117,87 @@ def check_failure_events(run, plan=None):
                  "Failure evidence outside a model step")
 
 
+def replay_locks(run):
+    """Find unresolved model attempts followed by a refused retry on that exact step.
+
+    Legacy retries clear the state error before dispatch. The journal preserves
+    both events, even across a pause or another refusal. Command status describes
+    the whole run, so only step results count. Use the full expanded node ID.
+    """
+    uncertain, locked = set(), set()
+    for event in run["events"]:
+        key, kind = event["node"], event["event"]
+        if kind in ("completed", "assessed", "waiting"):
+            # An accepted result closes this attempt chain. A later criterion
+            # or revision is separate. This says nothing about earlier costs.
+            uncertain.discard(key)
+            locked.discard(key)
+        elif kind in ("error", "interrupted") and event.get("status") == "uncertain":
+            uncertain.add(key)
+        elif (kind == "error" and key in uncertain and event.get("status") == "failed"
+              and event.get("error") in ("trial_stopped", "prior_attempt")):
+            locked.add(key)
+    return locked
+
+
+def _require_replay_safe(run, plan=None, keys=None):
+    for key in replay_locks(run):
+        relevant = key in keys if keys is not None else run["states"][key]["status"] == "ready"
+        if relevant and uses_model((plan or _Plan(run["graph"])).nodes[key]):
+            raise ValueError("An earlier model attempt has an unknown outcome. This step cannot run again.")
+
+
+def _allowance_audit(data):
+    """Return only the two measured, bounded observations. Never infer missing checks."""
+    pair = data.get("allowanceAudit")
+    reason = "Invalid included allowance audit"
+    reserve = data.get("reservePercent")
+    used = data.get("allowanceUsedPercent")
+    _require(type(pair) is dict and set(pair) == {"version", "pre", "post"}
+             and type(pair["version"]) is int and pair["version"] == 1
+             and type(reserve) is int and 0 <= reserve <= 99 and type(used) is int
+             and data.get("adapter") == "codex" and data.get("provider") == "openai"
+             and data.get("auth") == "chatgpt" and data.get("outcome") == "completed"
+             and data.get("attempted") is True and data.get("includedCheck") is True
+             and data.get("creditsAllowed", False) is False
+             and not any(k in data for k in ("simulated", "synthetic", "mock")), reason)
+    result = {"version": 1}
+    for phase in ("pre", "post"):
+        item = pair[phase]
+        _require(type(item) is dict and set(item) == {"ordinaryUsageAllowed", "usedPercent"}
+                 and item["ordinaryUsageAllowed"] is True and type(item["usedPercent"]) is int
+                 and 0 <= item["usedPercent"] <= 100, reason)
+        result[phase] = dict(item)
+    _require(result["pre"]["usedPercent"] <= min(99, 100 - reserve)
+             and result["post"]["usedPercent"] == used, reason)
+    return result
+
+
+def _allowance_digest(occurrence, event):
+    info = event["provenance"]
+    return spec.digest(["allowance-v1", occurrence, event.get("node"), event.get("attempt"),
+                        event.get("seq"), event.get("request"), event.get("response"),
+                        info.get("callDigest"), info["allowanceAudit"]])
+
+
+def check_allowance_events(run, *, required=False):
+    """Historical receipts remain readable. They cannot satisfy a request for audited evidence."""
+    found = False
+    for event in run["events"]:
+        info = event.get("provenance")
+        paired = type(info) is dict and "allowanceAudit" in info
+        if not paired and "allowanceAuditDigest" not in event:
+            _require(not required or event.get("event") != "inference", "Missing included allowance audit")
+            continue
+        _require(paired and event.get("event") == "inference" and _provenance(info) == info
+                 and (not required or (run.get("protocol") in (3, 4) and run.get("grants") == ["inference"]))
+                 and "callDigest" in info and "outputDigest" in info and info["outputDigest"] == event.get("response")
+                 and event.get("allowanceAuditDigest") == _allowance_digest(run["id"], event),
+                 "Invalid included allowance evidence")
+        found = True
+    _require(found or not required, "Missing included allowance audit")
+
+
 def _provenance(data):
     safe = {}
     for field in ("available", "attempted", "tools", "ephemeral", "structured", "guardedTrial", "creditsAllowed",
@@ -133,6 +214,9 @@ def _provenance(data):
     for field in ("callDigest", "outputDigest"):
         if type(data.get(field)) is str and re.fullmatch("[0-9a-f]{64}", data[field]):
             safe[field] = data[field]
+    if "allowanceAudit" in data:
+        safe["allowanceAudit"] = _allowance_audit(data)
+        _require("callDigest" in safe and "outputDigest" in safe, "Missing allowance identifiers")
     return safe
 
 
@@ -587,6 +671,7 @@ class Engine:
             plan = _Plan(run["graph"])
             caps.verify(run, {k for k, n in plan.nodes.items() if uses_model(n)})
         check_failure_events(run, plan)
+        check_allowance_events(run)
         return run, checksum
 
     def peek(self, run_id, *, activity=False, limit=None):
@@ -688,6 +773,8 @@ class Engine:
             status = run["status"]
             _require(status not in FINAL, "run has ended")
             states = run["states"]
+            if command in ("resume", "extend"):
+                _require_replay_safe(run)
             decision_time = None
             binding = {}
             if command in ("cancel", "reject", "retry", "revise", "respond", "approve"):
@@ -729,6 +816,7 @@ class Engine:
                     if state["status"] == "failed":
                         _require(not token and type(expected) is int and expected == run["events"][-1]["seq"],
                                  "The failed attempt changed. Refresh before retrying.")
+                    _require_replay_safe(run, plan, {node})
                     self._retry(state, token, note)
                 else:
                     _require(state.get("token") and state["token"] == token, "stale gate token")
@@ -832,6 +920,7 @@ class Engine:
         _require(target, "no revision target")
         states = run["states"]
         affected = plan.affected(target)
+        _require_replay_safe(run, plan, affected)
         contributors = plan.contributors(states, key)
         _require(target in contributors and states[target]["status"] == "completed",
                  "inactive revision target")
@@ -907,6 +996,7 @@ class Engine:
     def _schedule(run, plan, limit):
         states = run["states"]
         batch = []
+        _require_replay_safe(run, plan)
         budget = run.get("callBudget")
         blocked = None
         # Repeat after skips because graph order need not be topological.
@@ -1016,7 +1106,11 @@ class Engine:
                 _require(metadata.get("tools", False) is referenced, "Unexpected reference access.")
                 _require(not reader or metadata.get("attempted") is not False or not reader.evidence,
                          "Inconsistent reference access.")
-                provenance = _provenance(metadata)
+                checked = _provenance(metadata)
+                if "allowanceAudit" in checked:
+                    _require(checked["outputDigest"] == spec.digest(output),
+                             "Allowance evidence does not match this turn")
+                provenance = checked
                 _require(not provenance.get("creditsAllowed") or "usageCredits" in snapshot["grants"],
                          "credit permission missing")
                 model_output = output
@@ -1069,6 +1163,8 @@ class Engine:
                             plan = _Plan(run["graph"])
                             if plan.targets[key] in plan.contributors(run["states"],key):
                                 state.update(denied=True, token=secrets.token_hex(16))
+                if provenance is not None:
+                    provenance.pop("allowanceAudit", None)
                 _event(run, "error", key, error=error, status=state["status"], attempt=attempt["attempts"],
                        provenance=provenance, **evidence)
                 if invoked and not adapter_returned:
@@ -1086,6 +1182,9 @@ class Engine:
                 _event(run, "inference", key, provenance=provenance, attempt=attempt["attempts"],
                        request=spec.digest([prompt, schema]), response=spec.digest(model_output),
                        role=kind, configuration=spec.digest(node["config"]), **evidence)
+                if "allowanceAudit" in provenance:
+                    event = run["events"][-1]
+                    event["allowanceAuditDigest"] = _allowance_digest(run["id"], event)
             if state["status"] != "running":
                 _event(run, "discarded", key)
                 return

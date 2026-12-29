@@ -30,6 +30,20 @@ def ports(g):
     return dict(inputs=inputs, outputs=outputs, type=result_type(outputs))
 
 
+def _position(occupied, x, y):
+    """Keep the preferred column and use the nearest free lane, as in web/arrange.js."""
+    x = max(-100000, min(100000, x))
+    y = max(-100000, min(100000, y))
+    # A 208 x 118 card plus 24 units of clearance blocks at most two lanes.
+    # With <=256 cards even a one-sided search fits the coordinate range.
+    column = [n['y'] for n in occupied if abs(n['x'] - x) < 232]
+    for i in range(2 * len(column) + 1):
+        for row in (y + 176 * i, y - 176 * i):
+            if abs(row) <= 100000 and all(abs(row - other) >= 142 for other in column):
+                return dict(x=x, y=row)
+    raise ValueError('No free lane for this step.')
+
+
 def extract(original, selected, name):
     """Move steps into a new child. Keep run inputs, route predicates and consumer ports."""
     parent = deepcopy(validate(original))
@@ -76,8 +90,8 @@ def extract(original, selected, name):
                 aliases[key] = alias
                 label = source['label'] + (' · ' + outlet if outlet else '')
                 starts.append(dict(id=alias, label=label[:160], kind='input',
-                                   x=max(-100000, x - 270), y=min(100000, y + len(starts) * 160),
-                                   out=edge['type'], config={}))
+                                   out=edge['type'], config={},
+                                   **_position(body + starts + taps, x - 270, y + len(starts) * 160)))
                 outer.append(dict(edge, to=instance, port=alias, when='always'))
             wire = dict(edge, **{'from': aliases[key]})
             wire.pop('outlet', None)
@@ -91,8 +105,8 @@ def extract(original, selected, name):
                     exits[key] = alias
                     taps.append(dict(id=alias, label=('Return ' + (outlet or nodes[a]['label']))[:160],
                                      kind='script', out=edge['type'], config=dict(op='identity', arg=''),
-                                     x=min(100000, max(n['x'] for n in body) + 270),
-                                     y=min(100000, y + len(taps) * 160)))
+                                     **_position(body + starts + taps, max(n['x'] for n in body) + 270,
+                                                 y + len(taps) * 160)))
                     inner.append(dict(edge, to=alias, port='value', when='always'))
             wire = dict(edge, **{'from': instance})
             wire.pop('outlet', None)
@@ -124,8 +138,9 @@ def extract(original, selected, name):
             if key not in move:
                 continue
             end = nodes[key]
+            position = _position(parent['nodes'], max(x + 320, end['x']), end['y'])
             parent['nodes'].append(dict(end, kind='script', config=dict(op='identity', arg=''),
-                                        x=min(100000, max(x + 270, end['x']))))
+                                        **position))
             wire = {'from': instance, 'to': key, 'port': 'value', 'type': end['out'], 'when':'always'}
             if len(contract['outputs']) > 1:
                 wire['outlet'] = key

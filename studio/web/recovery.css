@@ -18,3 +18,20 @@
   header:has(#returnToDraft:not([hidden])){flex-wrap:wrap;justify-content:center}
   #draftStatus:has(#returnToDraft:not([hidden])){order:1;flex-basis:100%}
 }
+
+/* The closed builder occupies no canvas space, including Outline and first use. */
+#work > #compose.minimized {display:none!important}
+#builderToggle {font-size:12px;gap:6px;min-height:28px;color:var(--text)}
+#builderToggle::before {content:"";width:10px;height:2px;background:currentColor}
+#builderToggle[aria-expanded="false"]::before {
+  width:6px;height:6px;background:none;border:solid currentColor;border-width:2px 2px 0 0;
+  transform:translateY(2px) rotate(-45deg)
+}
+#compose .draftTools {flex-wrap:wrap}
+#compose #builderToggle {margin:0 0 5px auto;color:var(--muted)}
+#builderDock {
+  display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;
+  flex:none;margin-top:auto;padding:5px 10px;border-top:1px solid var(--line);background:var(--surface)
+}
+#builderDock button {white-space:normal;text-align:start;padding:4px 7px;font-size:12px}
+#builderDock #builderHold {color:var(--warning);background:var(--warning-bg)}

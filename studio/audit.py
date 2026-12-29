@@ -157,10 +157,11 @@ def receipt(event, response, node, request, seen, strict):
         seen.add(p['callDigest'])
 
 
-def trace(run, plan):
+def trace(run, plan, *, require_allowance=False):
     """Check the order and bindings of every completed or superseded attempt."""
     try:
         _trace(run, plan)
+        engine.check_allowance_events(run, required=require_allowance)
     except (IndexError, KeyError, TypeError, AttributeError, StopIteration) as exc:
         raise ValueError('Malformed journal evidence') from exc
 

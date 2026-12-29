@@ -332,3 +332,7 @@ dialog.graphPicker {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
+#graphPreview :is(#versionPick, .graphID small) { font-variant-numeric: tabular-nums }
+#graphPreview .graphID :is(strong, small) { display: block; margin-top: 4px }
+#graphPreview .graphID strong { margin-top: 10px; color: var(--lib-ink) }
+#graphPreview .graphID code { direction: ltr; unicode-bidi: isolate }
