@@ -14,6 +14,7 @@ FILES = [
     'studio/GATES.md', 'studio/ADAPTER.md', 'studio/ENGINE.md', 'studio/REGISTRY.md',
     'studio/build_mac.py', 'studio/package_mac.py', 'studio/mac/Icon.swift', 'studio/mac/Main.swift',
     'studio/decisions.py', 'studio/gates.py', 'studio/structured.py', 'studio/test_gate_contract.py', 'studio/test_decisions.py',
+    'studio/USABILITY.md', 'studio/test_nested_limits.py',
     'studio/test_launch.py', 'studio/call_limit.py', 'studio/test_call_limit.py',
     'studio/audit.py', 'studio/app.py', 'studio/examples.py', 'studio/builder.py',
     'studio/retention.py', 'studio/test_retention.py',
