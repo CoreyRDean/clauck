@@ -18,6 +18,8 @@
 <script defer src="cycles.js"></script>
 <link rel="stylesheet" href="runs.css">
 <script defer src="runs.js"></script>
+<link rel="stylesheet" href="library.css">
+<script defer src="library.js"></script>
 <script defer src="studio.js"></script>
 </head>
 <body>
@@ -28,6 +30,7 @@
   <span class="grow"></span>
   <button id="inbox" aria-label="Decision inbox" title="Decision inbox (⌘ I)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 13 6 4h12l3 9v7H3zM3 13h5l2 3h4l2-3h5"/></svg>Inbox <span id="inboxCount" aria-live="polite">0</span></button>
   <span id="status" role="status"></span>
+  <button id="saveAs" data-icon="copy" title="Make a Copy (⇧⌘S)">Make a Copy</button>
   <button id="save" class="raised" data-icon="save">Save</button>
   <button id="start" class="primary" data-icon="play">Run</button>
 </header>

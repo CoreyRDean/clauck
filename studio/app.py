@@ -1,5 +1,8 @@
 """Loopback Studio server. No job discovery, browser extensions or daemon."""
 import argparse
+import fcntl
+import retention
+import unicodedata
 import base64
 import secrets
 import packet
@@ -15,7 +18,6 @@ import sys
 import subprocess
 import threading
 import time
-import tempfile
 import webbrowser
 
 import builder
@@ -168,11 +170,54 @@ class Studio:
         items = examples.library() + graphs
         if self.initial:
             items = [self.initial] + [g for g in items if g != self.initial]
+        keys = [graph.digest(g) for g in items]
         pins = {graph.digest(g) for g in graphs}
-        return dict(graphs=items, provider=self.provider_info(), route=codex_adapter.description(), savedPins=[digest if digest in pins else None
-                                           for digest in map(graph.digest, items)],
+        example_pins = {graph.digest(g) for g in examples.library()}
+        sources = []
+        for key in keys:
+            origin = 'saved' if key in pins else 'example' if key in example_pins else 'file'
+            modified = None
+            if origin == 'saved':
+                try:
+                    modified = int((self.library / (key+'.json')).stat().st_mtime * 1000)
+                except OSError:
+                    warnings.append('One saved Cycle changed. Reopen Graphs to refresh.')
+            sources.append(dict(pin=key, origin=origin, modified=modified))
+        return dict(graphs=items, provider=self.provider_info(), route=codex_adapter.description(),
+                    savedPins=[key if key in pins else None for key in keys], graphSources=sources,
                     runs=runs, warnings=warnings, openInbox=self.open_inbox,
                     codex=self.provider_info()['label'])
+
+    def save_graph(self, g, *, original=None):
+        """Reserve a new name and commit the copy under the same library lock."""
+        privacy.screen(g)
+        payload = graph.encode(g)
+        graph.require(len(payload) <= graph.LIMIT, 'The graph exceeds 2 MB.')
+        key = graph.digest(g)
+        def normal(name):
+            return unicodedata.normalize('NFKC', name).casefold().strip()
+        directory = os.open(self.library, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            if original is not None:
+                name = g['name']
+                graph.require(name == name.strip() and name.isprintable() and normal(name),
+                              'Enter a short name without line breaks or spaces at the ends.')
+                warnings = []
+                known = [original, *examples.library(), *self.saved_graphs(warnings)]
+                if self.initial:
+                    known.append(self.initial)
+                graph.require(all(normal(old['name']) != normal(name) for old in known),
+                              'That name is already in use. Choose a new name for your copy.')
+            target = self.library / (key + '.json')
+            if os.path.lexists(target):
+                graph.require(not target.is_symlink() and target.is_file() and target.stat().st_size <= graph.LIMIT
+                              and target.read_bytes() == payload, 'This saved graph changed. Check its original file.')
+            else:
+                retention.atomic(target, payload)
+        finally:
+            os.close(directory)
+        return key
 
     def keep_proposal(self, record):
         inspection.safe_numbers(record['source'])
@@ -253,7 +298,7 @@ class Studio:
             finally:
                 with self.mutex:
                     self.builds -= 1
-        if op in ('recover', 'start', 'action', 'save', 'report', 'defer', 'baseline', 'extract-save', 'version-save'):
+        if op in ('recover', 'start', 'action', 'save', 'copy-graph', 'report', 'defer', 'baseline', 'extract-save', 'version-save'):
             # Keep checkpoint mutation and work admission on one side of stop().
             with self.mutex:
                 graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
@@ -368,28 +413,19 @@ class Studio:
                                      repair=data.get('repair'))
             result['provenance'] = engine._provenance(result['provenance'])
             return result
+        if op == 'copy-graph':
+            graph.shape(data, 'graph name version' + (' originalName' if 'originalName' in data else ''), 'Save a copy')
+            source = graph.validate(data['graph'])
+            prior = data.get('originalName', source['name'])
+            graph.require(graph.string(prior) and len(prior) <= 120, 'Check the original name')
+            g = graph.validate(dict(source, name=data['name'], version=data['version']))
+            cycles._version(g)
+            return dict(graph=g, digest=self.save_graph(g, original={'name':prior}))
         if op in ('save', 'pin', 'validate', 'start'):
             g = graph.validate(data['graph'])
             key = graph.digest(g)
             if op == 'save':
-                privacy.screen(g)
-                with self.mutex:
-                    target = self.library / (key + '.json')
-                    with tempfile.NamedTemporaryFile(dir=self.library, delete=False) as output:
-                        tmp = Path(output.name)
-                        try:
-                            output.write(graph.encode(g))
-                            output.flush()
-                            os.fsync(output.fileno())
-                            output.close()
-                            os.replace(tmp, target)
-                            folder = os.open(self.library, os.O_RDONLY)
-                            try:
-                                os.fsync(folder)
-                            finally:
-                                os.close(folder)
-                        finally:
-                            tmp.unlink(missing_ok=True)
+                self.save_graph(g)
             if op != 'start':
                 return dict(digest=key, effects=graph.effects(g), plan=inspection.summary(g))
             grants = graph.effects(g)

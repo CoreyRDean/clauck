@@ -103,6 +103,15 @@ class Material(unittest.TestCase):
         self.assertEqual(items['items'],[])
         self.assertNotIn(decoy(), str(items))
 
+    def test_repair_consumes_its_own_preview_only(self):
+        g = examples.library()[0]
+        data = dict(graph=g,intent='Add a ZIP.',mode='codex')
+        view = self.studio.request('build-preview',data)
+        with self.assertRaisesRegex(ValueError,'Review the current request'):
+            self.studio.request('build',dict(data,repair='files',confirmed=True,
+                                             material=view['material'],ticket=view['ticket']))
+        self.invoke.assert_not_called()
+
     def test_direct_builder_requires_opt_in_for_small_settings(self):
         g = examples.library()[2]
         original = g['nodes'][1]['config']['prompt']

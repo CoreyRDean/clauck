@@ -29,6 +29,8 @@ const ops = {
   check:'nonempty contains equals sources schema', loop:'upper lower trim append'
 };
 const paths = {
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6',
+  copy:'M4 15H3V3h12v2M8 8h13v13H8z',
   graph:'M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3V6h3m-3 6v6h3',
   folder:'M2 6a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z',
   list:'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
@@ -231,7 +233,7 @@ function click(id,fn){ $(id).onclick=guard(fn); }
 function modal(title,body){
   lastTap=null; // A click before a dialog cannot start a subsequent double-click.
   $('modal').removeAttribute('aria-busy');
-  $('modal').classList.remove('reader','designer','decisions','stacked');
+  $('modal').classList.remove('reader','designer','decisions','stacked','graphPicker');
   $('content').oninput=null;
   $('heading').textContent=title;
   $('content').innerHTML='<p class="bad" id="error" role="alert" hidden></p>'+body;
@@ -337,6 +339,7 @@ function renderChrome(){
   $('redo').disabled=locked||!future.length;
   $('add').disabled=locked;
   $('save').disabled=locked||saving||!!repair;
+  $('saveAs').disabled=locked||saving||!!parents.length||!!repair;
   $('start').disabled=locked||!!parents.length||!!repair;
   $('library').disabled=!!parents.length||!!snapshot;
   $('compose').hidden=locked;
@@ -618,17 +621,12 @@ function palette(){
   ).join('')+'</div>');
   for(const k of Object.keys(kinds)) click('new-'+k,()=>['cycle','repeat'].includes(k)?chooseChild(k):newNode(k));
 }
-function chooseChild(kind){
-  const graphs=[...Object.values(graph.packages),...library];
-  modal('Pin a child graph',(kind==='repeat'?'<p>Choose one input and one output with matching types.</p>':'<p>Each input and output is named after its node. Pins stay fixed until you update them.</p>')+button('importChild','Import JSON')+
-    graphs.map((g,i)=>button('child'+i,g.name+' · '+g.version,'item')).join(''));
-  click('importChild',()=>pickFile(g=>addChild(g,kind)));
-  graphs.forEach((g,i)=>click('child'+i,()=>addChild(g,kind)));
-}
+const chooseChild=kind=>GraphLibrary.show(kind);
 async function addChild(g,kind){
-  const scope=epoch;
+  const scope=epoch,rev=revision,control=$('openSelected');
+  if(g.name===graph.name) throw Error('Make a separate copy before adding this graph to itself.');
   const {digest}=await api('pin',{graph:g});
-  if(scope!==epoch||!$('modal').open) return;
+  if(scope!==epoch||rev!==revision||!$('modal').open||control!==$('openSelected')) return;
   if(kind==='repeat'&&(g.nodes.filter(n=>n.kind==='input').length!==1||g.nodes.filter(n=>!g.edges.some(e=>e.from===n.id)).length!==1))
     throw Error('Repeat requires one input and one final node.');
   if(kind==='repeat' && g.nodes.find(n=>n.kind==='input').out!==sink(g).out)
@@ -893,6 +891,7 @@ function jsonModal(){
 async function bootstrap(){
   const data=await api('bootstrap');
   Contracts.route(data.route);
+  GraphLibrary.receive(data.graphSources);
   providerChoice=data.provider||{};
   if(!providerDefault) providerDefault=providerChoice.configured?'codex':'local';
   library=data.graphs;savedPins=data.savedPins||[];RunInspector.receive(data);adapter=providerChoice.label||data.codex;
@@ -900,20 +899,7 @@ async function bootstrap(){
   if(data.warnings?.length) notify(data.warnings.join(' · '));
   return data;
 }
-async function libraryModal(){
-  await bootstrap();
-  if(parents.length||snapshot) return;
-  modal('Local graphs','<div class="row wrap">'+button('blank','New graph','primary')+button('priorProposals','Local proposals')+button('inspectGraphArchive','Open evidence ZIP')+'</div>'+'<hr>'+library.map((g,i)=>
-    button('graph'+i,g.name+' · '+g.version+(savedPins[i]?' · '+savedPins[i].slice(0,10):''),'item')).join(''));
-  function open(g){
-    if(dirty()&&!confirm('Discard unsaved changes?')) return;
-    closeModal();loadGraph(g||empty(),false,!!g);
-  }
-  click('blank',()=>open());
-  click('priorProposals',proposalLibrary);
-  click('inspectGraphArchive',ArchiveReader.open);
-  library.forEach((g,i)=>click('graph'+i,()=>open(g)));
-}
+const libraryModal=()=>GraphLibrary.show();
 async function save(){
   if(locked||$('save').disabled) return;
   const scope=epoch,value=JSON.stringify(graph);
@@ -1146,7 +1132,7 @@ function thread(){
     (issue&&!$('send').disabled&&issue.revision===revision?
       '<div class="row wrap">'+button('repairProposal','Ask Codex to fix this','raised')+'<small>Uses one more turn</small></div>':'')+
     ($('send').disabled?'<p id="sendStatus" role="status">'+($('mode').value==='codex'?'Waiting for the Codex proposal…':'Preparing preview…')+'</p>':'')+
-    (proposal?'<details><summary>Exact changes</summary>'+diff(graph,proposal)+'</details>'+effectChanges(graph,proposal)+'<div class="row">'+button('apply','Apply revision','primary')+button('discard','Discard')+'</div>':'');
+    (proposal?'<details><summary>Exact changes</summary>'+diff(graph,proposal)+'</details>'+effectChanges(graph,proposal)+'<div class="row">'+button('apply','Apply revision','primary')+(!parents.length?button('copyProposal','Save as copy…'):'')+button('discard','Discard')+'</div>':'');
   click('collapse',()=>$('thread').hidden=true);
   if($('pastProposals')) click('pastProposals',proposalLibrary);
   if($('repairProposal')) click('repairProposal',e=>{
@@ -1156,6 +1142,10 @@ function thread(){
   });
   if(!proposal) return;
   $('apply').disabled=$('discard').disabled=$('send').disabled;
+  if($('copyProposal')){
+    $('copyProposal').disabled=$('send').disabled;
+    click('copyProposal',()=>GraphLibrary.duplicate(proposal,false,true));
+  }
   click('discard',()=>{proposal=null;thread();});
   click('apply',()=>{
     const g=proposal;
@@ -1807,7 +1797,8 @@ function key(e){
   if($('modal').open||drag&&e.key!=='Escape') return;
   const cmd=e.metaKey||e.ctrlKey,k=e.key.toLowerCase();
   const input=e.target.matches('input,textarea,select');
-  if(cmd&&k==='s'){e.preventDefault();if(input) e.target.blur();return save();}
+  if(cmd&&k==='s'){e.preventDefault();if(input) e.target.blur();return e.shiftKey?GraphLibrary.duplicate():save();}
+  if(cmd&&k===','){e.preventDefault();return providerSettings();}
   if(cmd&&k==='i'){e.preventDefault();return Inbox.show();}
   if(input) return;
   if(cmd&&k==='z'){e.preventDefault();return e.shiftKey?travel(future,past):travel(past,future);}
@@ -1853,7 +1844,7 @@ function key(e){
   focusSelection();
 }
 function shortcuts(){
-  modal('Keyboard shortcuts','<pre>⌘ I          Decision inbox\n⌘ S          Save graph\n⌘ Z          Undo\n⇧ ⌘ Z        Redo\nN            Add node\nO            Canvas or outline\nF            Fit graph\n+ / −        Zoom\nArrows       Move node or browse outline\n⇧ Arrows     Move 10 pixels\nDelete       Remove selection\nEsc          Cancel or deselect</pre><p>Drag the background or scroll to pan. Pinch to zoom. Drag an output onto a node, or use Connect in the inspector. Drag the input end of a selected wire to move it.</p>');
+  modal('Keyboard shortcuts','<pre>⌘ I          Decision inbox\n⌘ S          Save graph\n⇧ ⌘ S        Save As…\n⌘ ,          Settings\n⌘ Z          Undo\n⇧ ⌘ Z        Redo\nN            Add node\nO            Canvas or outline\nF            Fit graph\n+ / −        Zoom\nArrows       Move node or browse outline\n⇧ Arrows     Move 10 pixels\nDelete       Remove selection\nEsc          Cancel or deselect</pre><p>Drag the background or scroll to pan. Pinch to zoom. Drag an output onto a node, or use Connect in the inspector. Drag the input end of a selected wire to move it.</p>');
 }
 window.studioUpdateReadiness=async()=>{
   document.activeElement?.blur();
@@ -1872,7 +1863,7 @@ function init(){
     if(el.title) el.setAttribute('aria-label',el.title);
   });
   const handlers={
-    save,validate,library:libraryModal,start:startDialog,json:jsonModal,keys:shortcuts,fit,
+    save,saveAs:()=>GraphLibrary.duplicate(),validate,library:libraryModal,start:startDialog,json:jsonModal,keys:shortcuts,fit,
     close:Inbox.dismiss,inbox:Inbox.show,
     undo:()=>travel(past,future),redo:()=>travel(future,past),add:palette,
     inspectTab:()=>{tab='inspect';renderPanel();},runsTab:showRuns,

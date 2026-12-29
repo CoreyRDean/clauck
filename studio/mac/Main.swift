@@ -311,6 +311,8 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         add(file,"Open Graph…","o",#selector(openGraph), to: self)
         add(file,"Open Evidence ZIP…","",#selector(openEvidence), to: self)
         add(file,"Save Graph","s",#selector(saveGraph), to: self)
+        add(file,"Save As…","s",#selector(saveAs), to: self)
+        file.items.last?.keyEquivalentModifierMask = [.command, .shift]
         file.addItem(.separator())
         add(file,"Start Guarded Session…","",#selector(useTrial), to: self)
         add(file,"Reopen with Saved Settings…","",#selector(standard), to: self)
@@ -330,6 +332,13 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         NSApp.mainMenu = main
     }
 
+    @objc private func saveAs() {
+        #if !SMOKE
+        if applyingBuild { return }
+        #endif
+        guard !closing, !checkingSave, !loading else { return }
+        web?.evaluateJavaScript("document.activeElement?.blur();if(!document.querySelector('dialog[open]'))document.getElementById('saveAs').click()")
+    }
     @objc private func settings() {
         #if !SMOKE
         if applyingBuild { return }

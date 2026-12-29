@@ -1,0 +1,53 @@
+#saveAs{color:#3b4e69}
+#saveAs:disabled{display:none}
+dialog.graphPicker{width:min(860px,95vw);padding:22px}
+.graphQuery{position:relative}
+.graphQuery svg{color:var(--muted);position:absolute;left:12px;top:12px}
+#graphSearch{margin:0;border-radius:10px;padding:10px 12px 10px 38px;font-size:14px;background:#f8fafd;appearance:none}
+#graphSearch:focus{border-color:var(--blue);outline:0;box-shadow:0 0 0 2px #274fd61a;background:white}
+.findGraphs button{height:39px}
+#graphFilters{margin:12px 0 14px;gap:4px}
+#graphFilters button{color:var(--muted);min-height:29px;font-size:12px;padding-inline:12px;border-radius:15px}
+#graphFilters [aria-pressed=true]{color:var(--blue);background:var(--wash);font-weight:600}
+.graphBrowser{display:grid;grid-template-columns:minmax(0,1.13fr) minmax(0,1fr);border:1px solid var(--line);border-radius:13px;height:clamp(278px,48vh,476px);overflow:hidden}
+#graphRows,#graphPreview{overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+#graphRows{padding:6px}
+#graphRows .libraryEntry{border-radius:9px;margin:0;gap:11px;padding:11px;align-items:flex-start;color:inherit;scroll-margin:6px}
+#graphRows .libraryEntry[aria-selected=true]{background:var(--wash);border:1px solid #cad9ff}
+#graphRows .libraryEntry[aria-selected=true] strong{color:#1f49c6}
+.libraryEntry>span.grow{min-width:0}
+.libraryEntry strong,.libraryEntry small,.copySource small{display:block}
+.libraryEntry strong,.copySource strong{font-size:13px;font-weight:620;line-height:1.35}
+.libraryEntry strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.libraryEntry small,.copySource small{font-weight:440;font-size:12px;margin-top:3px;color:#536177}
+.libraryEntry .entryOrigin{font-size:10.5px;color:#66758b}
+.rowBadge{flex:none;width:32px;height:32px;border-radius:9px;background:#e8ebf3;color:#495977;display:inline-grid;place-items:center}
+.rowBadge.saved,.rowBadge.file{color:#264fc9;background:#dfe9ff}.rowBadge.pinned{background:#d6f3eb;color:#087765}
+.versionTag{font-size:11px;white-space:nowrap;color:#4f5d73;background:#f5f7fb;border:1px solid var(--line);border-radius:6px;padding:2px 6px;font-variant-numeric:tabular-nums}
+.libraryEntry[aria-selected=true] .versionTag{background:white;border-color:#cfdbff;color:#2845a7}
+#graphPreview{background:#fafbfe;padding:18px 20px;border-left:1px solid var(--line)}
+#graphPreview h3{font-weight:650;font-size:17px;letter-spacing:-.3px;line-height:1.2}
+#graphPreview p{margin:6px 0 12px}
+.miniGraph{width:100%;height:101px;background:radial-gradient(#d9e0ec .8px,transparent .8px) 0 0/13px 13px white;border:1px solid #e3e8f2;border-radius:10px}
+.miniGraph path{fill:none;stroke:#96a7c5;stroke-width:1.5}
+.miniGraph rect{fill:#d8e3ff;stroke:#3d6bd3;stroke-width:1.2}
+.miniGraph .input,.miniGraph .cycle,.miniGraph .repeat{fill:#bceee1;stroke:#109580}
+.miniGraph .human{fill:#ffe5c3;stroke:#cd7e30}
+.miniGraph .agent,.miniGraph .review{fill:#e6dcff;stroke:#8962cd}
+.portList,.singleVer{display:flex;align-items:baseline;gap:10px;margin:10px 0;font-size:12px}
+.portList>b{flex:0 0 26px;font-size:11px;text-transform:uppercase;color:var(--muted)}
+.portList>div{display:flex;flex-wrap:wrap;gap:4px}
+.portList span{display:inline-block;padding:2px 6px;background:white;border:1px solid #dfe4ee;border-radius:5px;overflow-wrap:anywhere}
+.portList em{color:var(--muted);font-style:normal;font-size:11px}
+.graphID{font:11px ui-monospace,Menlo,monospace;color:var(--muted);margin:10px 0}
+.graphFooter{gap:6px;margin-top:16px;flex-wrap:wrap}
+.graphFooter .quiet{font-size:12px;padding-inline:5px;color:var(--blue)}
+.noMatches{padding:24px}
+.copySource{display:flex;align-items:center;gap:12px;border-radius:10px;background:#f4f7fd;padding:12px}
+@media(max-width:740px){
+  .graphBrowser{grid-template-columns:1fr 1fr}
+  #graphRows .rowBadge,.brand span,#saveAs svg{display:none}
+  #graphRows .libraryEntry{flex-wrap:wrap;gap:5px}
+  #graphPreview{padding:13px}
+}
+@media(max-width:960px){header{padding:0 10px;gap:4px}.brand{margin:0;padding-right:9px}#saveAs svg{display:none}}

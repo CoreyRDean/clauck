@@ -10,7 +10,11 @@ Studio requires an owner-only home. If a shared directory causes an error, selec
 
 ## Edit a Cycle
 
-Start with a graph in **Graphs** or choose **New graph**. Save creates a content-addressed snapshot. **JSON** opens the whole definition, including pinned children. Download it for reuse. Import displays the candidate before you apply it. Treat prompts, instructions and fixture data as untrusted.
+Open **Graphs**. Search by graph name, version, step or snapshot ID. Choose **My graphs** to hide examples. Check the diagram and the input and output names. If you see several snapshots, select the version you want. Press Return or choose **Open graph**. You can also choose **New graph**.
+
+Use **Make a Copy** or **File → Save As…** (⇧⌘S) before experimenting. Give the copy a new name. The copy has separate saves and retains each pinned Cycle. A pending prompt stays in the editor. To keep a proposed change separately, choose **Save as copy…** in the builder.
+
+Save creates a content-addressed snapshot. **JSON** opens the whole definition, including pinned children. Download it for reuse. Import displays the candidate before you apply it. Treat prompts, instructions and fixture data as untrusted.
 
 Drag a node to move it. Drag an output to the next node. Select a wire to give the destination port a unique name. Branch a Boolean wire by changing **Follow wire** to true or false. A join waits for every predecessor and reads the active ports. If all incoming paths skip, the join skips too. Arbitrary back edges fail validation. Use a loop for bounded repetition.
 

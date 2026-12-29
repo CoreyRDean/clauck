@@ -253,6 +253,45 @@ class Extract(unittest.TestCase):
         self.assertEqual(self.exercise(result['graph'],title=' Tea ')['states']['card']['output'],
                          self.exercise(parent,title=' Tea ')['states']['card']['output'])
 
+    def test_copy_is_separate_preserves_pins_and_never_advances_source(self):
+        g = dict(examples.library()[0],name='Garden',version='2.1.0')
+        host = app.Studio(self.home/'studio', initial=g)
+        self.addCleanup(host.stop)
+        pin = host.request('save',dict(graph=g))['digest']
+        before = (host.library/(pin+'.json')).read_bytes()
+        for name in ('Garden','garden','Ｇarden',' Garden ', 'Title workshop','',True):
+            with self.assertRaises(ValueError):
+                host.request('copy-graph',dict(graph=g,name=name,version='1.0.0'))
+        created = host.request('copy-graph',dict(graph=g,name='Café',version='1.0.0'))
+        self.assertEqual(created['graph'],dict(g,name='Café',version='1.0.0'))
+        self.assertEqual(graph.digest(created['graph']),created['digest'])
+        with self.assertRaisesRegex(ValueError,'already in use'):
+            host.request('copy-graph',dict(graph=g,name='CAFE\u0301',version='2.0.0'))
+        self.assertEqual((host.library/(pin+'.json')).read_bytes(),before)
+        self.assertEqual(host.versions.chain(pin),[])
+        new = app.Studio(host.home)
+        self.addCleanup(new.stop)
+        data = new.bootstrap()
+        self.assertEqual(len(data['graphSources']), len(data['graphs']))
+        self.assertEqual(new.versions.read(created['digest']),created['graph'])
+        self.assertEqual(new.versions.read(pin),g)
+
+    def test_separate_windows_cannot_both_reserve_the_same_copy_name(self):
+        import concurrent.futures
+        hosts = [app.Studio(self.home/'studio') for _ in range(2)]
+        for host in hosts:
+            self.addCleanup(host.stop)
+        def compete(i):
+            try:
+                hosts[i].request('copy-graph',dict(graph=examples.library()[i],name='New workshop',version='1.0.0'))
+                return True
+            except ValueError as exc:
+                self.assertIn('already in use',str(exc))
+                return False
+        with concurrent.futures.ThreadPoolExecutor(2) as jobs:
+            self.assertEqual(sum(jobs.map(compete, [0,1])), 1)
+        self.assertEqual(len(hosts[0].saved_graphs([])),1)
+
     def test_save_then_explicit_successor_compare_conflict_and_reopen(self):
         host = app.Studio(self.home/'studio')
         self.addCleanup(host.stop)

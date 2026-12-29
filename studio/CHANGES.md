@@ -2,6 +2,11 @@
 
 ## Unreleased Mac preview
 
+### Graphs and copies
+
+- Search by name, step, version or ID. Review a diagram, ports and saved snapshots before opening or pinning a graph.
+- Use **Make a Copy**, **File → Save As…** or **Save as copy…** in a proposal. The original and its version links stay intact.
+
 ### Run inspector
 
 - Find active runs, follow work inside pinned Cycles and inspect recorded inputs, outputs and events for each step.
