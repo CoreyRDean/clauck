@@ -50,10 +50,10 @@ nav{gap:4px}
 .input,.cycle{--ink:#087d74;--bg:#dcf6f0}
 .agent,.review{--ink:#7642bd;--bg:#f1eaff}
 .human,.check{--ink:#ab6007;--bg:#fff1d8}
-.script,.loop{--ink:#315ec4;--bg:#e6eeff}
+.script,.loop,.repeat{--ink:#315ec4;--bg:#e6eeff}
 .kicker,summary,.caps{font-weight:630;font-size:11px;letter-spacing:.065em;text-transform:uppercase;color:var(--muted)}
 .kicker{color:var(--ink)}
-.node strong{display:block;font-size:15px;letter-spacing:-.25px}
+.node strong{display:block;font-size:14px;letter-spacing:-.25px}
 .desc{margin:6px 0 9px;font-size:12px;color:var(--muted)}
 .foot{border-top:1px solid #edf0f4;padding-top:6px;font:11px ui-monospace,Menlo,monospace;color:#657186;justify-content:space-between}
 .port{position:absolute;width:14px;height:14px;border:2px solid #8694ac;background:white;top:51px;border-radius:100%;cursor:crosshair;box-shadow:0 0 0 3px #ffffffbd}

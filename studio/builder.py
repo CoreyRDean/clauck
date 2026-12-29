@@ -27,7 +27,10 @@ equals and contains text to boolean. fixture uses static JSON text mapping text 
 check {op,arg} nonempty, equals or contains asserts one text then passes it through.
 loop {op,arg,limit,until} single text in and out. op append/trim/lower/upper. limit integer 0..25.
 until optional stop substring, use empty string for exact count. No arbitrary code or APIs.
-cycle {pin} one input, references an existing package by exact pin. Omit package definitions,
+cycle {pin} one input, references an existing package by exact pin.
+repeat {pin,limit} chain a child with matching input/output types exactly 0..25 times.
+For existing nodes with a retainedConfig reference, copy that reference unchanged
+as their entire config. Do not regenerate missing text. Omit package definitions,
 the host restores used pins. Do not invent a pin. Use empty string for unused arg.
 """
 
@@ -49,15 +52,33 @@ def propose(g, intent, invoke):
         sources = [n['out'] for n in child['nodes'] if n['kind'] == 'input']
         sinks = [n['out'] for n in child['nodes'] if n['id'] not in {e['from'] for e in child['edges']}]
         catalog[pin] = dict(name=child['name'], inputs=sources, outputs=sinks, effects=effects(child))
-    prompt = RULES + encode(dict(current=dict(g, packages={}), catalog=catalog, request=intent)).decode()
+    retained = {}
+    nodes = []
+    for n in g['nodes']:
+        if len(encode(n['config'])) > 1024:
+            retained[n['id']] = n
+            nodes.append(dict(n, config={'retainedConfig': digest(n['config'])}))
+        else:
+            nodes.append(n)
+    current = dict(g, packages={}, nodes=nodes)
+    prompt = RULES + encode(dict(current=current, catalog=catalog, request=intent)).decode()
     reply, provenance = invoke(prompt, SCHEMA)
     draft = loads(reply['graph'])
     require(type(draft) is dict and draft.get('packages') == {} and type(draft.get('nodes')) is list,
             'The proposal changed package definitions')
     for n in draft['nodes']:
-        if type(n) is dict and n.get('kind') == 'cycle':
-            pin = n['config']['pin']
-            require(pin in catalog, 'Unknown package')
+        require(type(n) is dict and type(n.get('config')) is dict and type(n.get('id')) is str,
+                'Invalid node in proposal')
+        if 'retainedConfig' in n['config']:
+            source = retained.get(n['id'])
+            require(source and n.get('kind') == source['kind'] and
+                    n['config'] == {'retainedConfig': digest(source['config'])}, 'Unknown retained config')
+            n['config'] = source['config']
+        elif n['id'] in retained:
+            raise ValueError('Use the inspector to edit a retained configuration')
+        if n.get('kind') in ('cycle', 'repeat'):
+            pin = n['config'].get('pin')
+            require(type(pin) is str and pin in catalog, 'Unknown package')
             draft['packages'][pin] = g['packages'][pin]
     validate(draft)
     return dict(graph=draft, summary=reply['summary'], question=reply['question'],

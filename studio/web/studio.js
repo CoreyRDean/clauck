@@ -21,7 +21,8 @@ const kinds = {
   check: ['Assert a condition', {op:'nonempty',arg:''}],
   loop: ['Repeat a transform', {op:'trim',arg:'',limit:3,until:''}],
   human: ['Wait for approval', {prompt:''}],
-  cycle: ['Pinned graph', {pin:''}]
+  cycle: ['Pinned graph', {pin:''}],
+  repeat: ['Repeat a pinned graph', {pin:'',limit:2}]
 };
 const ops = {
   script:'identity join upper lower trim collect bundle program field contains equals count fixture template',
@@ -49,6 +50,7 @@ const paths = {
   loop:'M4 10V9a4 4 0 0 1 4-4h12l-3-3m3 3-3 3M20 14v1a4 4 0 0 1-4 4H4l3 3m-3-3 3-3',
   cycle:'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10'
 };
+paths.repeat = paths.loop;
 paths.script = paths.code;
 paths.agent = paths.spark;
 function icon(name,size=16){
@@ -85,7 +87,7 @@ function propagate(g){
     let changed=false;
     for(const n of g.nodes){
       const incoming=g.edges.find(e=>e.to===n.id);
-      const type=output(n,['input','cycle'].includes(n.kind)?null:incoming?.type);
+      const type=output(n,['input','cycle','repeat'].includes(n.kind)?null:incoming?.type);
       if(n.out!==type){ n.out=type; changed=true; }
       for(const e of g.edges.filter(e=>e.from===n.id)){
         if(e.type!==type){ e.type=type; changed=true; }
@@ -141,7 +143,26 @@ let saving=false, messages=[], proposal=null, epoch=0, revision=0, noticeTimer;
 const current = () => typeof selection==='string'?node(selection):null;
 const edge = () => typeof selection==='number'?graph.edges[selection]:null;
 const dirty = () => saved!==JSON.stringify(graph);
-const qualified = id => [...parents.map(p=>p.selection),id].join('/');
+const pinned = n => ['cycle','repeat'].includes(n?.kind);
+const qualified = id => [...parents.map(p=>p.selection+(p.iteration?':'+p.iteration:'')),id].join('/');
+function heldInside(key){
+  if(!snapshot) return '';
+  const children=Object.keys(run.states).filter(child=>child.startsWith(key+'/')||child.startsWith(key+':'));
+  for(const status of ['waiting','uncertain','failed','running']){
+    const match=children.find(child=>run.states[child].status===status);
+    if(match) return match;
+  }
+  return '';
+}
+function visibleStatus(key){
+  const state=run.states[key],child=state?.status==='ready'&&heldInside(key);
+  return child?run.states[child].status:state?.status;
+}
+function displayState(n){
+  if(!snapshot) return;
+  const held=pinned(n)&&heldInside(qualified(n.id));
+  return held?run.states[held]:evidence(n.id);
+}
 const evidence = id => snapshot?run?.states[qualified(id)]:null;
 function notify(message){
   clearTimeout(noticeTimer);
@@ -172,7 +193,10 @@ function modal(title,body){
   if(!$('modal').open) $('modal').showModal();
   $('modal').scrollTop=0;
 }
-function closeModal(){ $('modal').close(); }
+function closeModal(){
+  $('modal').close();
+  $('content').replaceChildren();
+}
 function mark(){return {graph:copy(graph),selection};}
 function record(before){
   if(same(before.graph,graph)) return;
@@ -228,6 +252,12 @@ function loadGraph(g,readOnly=false,isSaved=true){
   $('intent').value='';
   switchScope();
   fit();
+  if(!outline && view.z<.64 && current()){
+    view.z=.92;
+    view.x=42-current().x*view.z;
+    view.y=bounds().h/2-(current().y+59)*view.z;
+    transform();
+  }
 }
 function select(value){
   selection=value;
@@ -254,7 +284,8 @@ function renderChrome(){
   $('hint').textContent=pending?'Select an input · Esc to cancel':counts;
   const back=parents.length;
   $('crumbs').innerHTML=(back?button('back','‹ '+parents[back-1].graph.name,''):'')+
-    (back?'<span class="cut">'+esc(graph.name)+' · '+(locked?'Pinned':'Fork')+'</span>':'')+
+    (back?'<span class="cut">'+esc(graph.name)+' · '+(locked?'Pinned':'Fork')+
+      (parents[back-1].iteration?' · Round '+parents[back-1].iteration:'')+'</span>':'')+
     (back&&!snapshot?(locked&&!parents[back-1].locked?button('fork','Fork to edit'):!locked?button('repin','Pin to parent','primary'):''):'')+
     (snapshot?button('return','Return to editor'):'');
   if(back) click('back',leaveChild);
@@ -271,7 +302,8 @@ function render(panel=true){
 function transform(){
   const {x,y,z}=view;
   $('world').style.transform='translate('+x+'px,'+y+'px) scale('+z+')';
-  $('stage').style.backgroundSize=22*z+'px '+22*z+'px';
+  const grid=z<.35?88:z<.72?44:22;
+  $('stage').style.backgroundSize=grid*z+'px '+grid*z+'px';
   $('stage').style.backgroundPosition=x+'px '+y+'px';
   $('scale').textContent=Math.round(100*z)+'%';
 }
@@ -303,11 +335,27 @@ function curve(a,x,y){
   const start=a.x+208,top=a.y+59,d=Math.max(32,Math.abs(x-start)*.46);
   return 'M'+start+' '+top+' C'+(start+d)+' '+top+' '+(x-d)+' '+y+' '+x+' '+y;
 }
+function connectionPath(a,b){
+  const x=a.x+208,y=a.y+59,to=b.y+59;
+  if(x>b.x && Math.abs(y-to)>155){
+    const sign=Math.sign(to-y),mid=(y+to)/2;
+    return 'M'+x+' '+y+' h12 q12 0 12 '+(12*sign)+' V'+(mid-12*sign)+
+      ' q0 '+(12*sign)+' -12 '+(12*sign)+' H'+(b.x-12)+' q-12 0 -12 '+(12*sign)+
+      ' V'+(to-12*sign)+' q0 '+(12*sign)+' 12 '+(12*sign)+' H'+b.x;
+  }
+  if(x+40<b.x&&graph.nodes.some(n=>n!==a&&n!==b&&n.x>x&&n.x<b.x&&
+      Math.abs(n.y+59-(y+to)/2)<84)){
+    const mid=Math.min(a.y,b.y)-32;
+    return 'M'+x+' '+y+' C'+(x+36)+' '+y+' '+(x+12)+' '+mid+' '+(x+50)+' '+mid+
+      ' H'+(b.x-50)+' C'+(b.x-12)+' '+mid+' '+(b.x-36)+' '+to+' '+b.x+' '+to;
+  }
+  return curve(a,b.x,to);
+}
 function wires(){
   $('wires').innerHTML=graph.edges.map((e,i)=>{
     const a=node(e.from),b=node(e.to);
     if(!a||!b) return '';
-    const d=curve(a,b.x,b.y+59);
+    const d=connectionPath(a,b);
     const label=e.when==='always'?'':e.when;
     const related=selection===e.from||selection===e.to;
     const source=evidence(e.from);
@@ -321,9 +369,9 @@ function draw(){
   transform();
   wires();
   $('nodes').innerHTML=graph.nodes.map(n=>{
-    const state=evidence(n.id);
-    const child=n.kind==='cycle'?graph.packages[n.config.pin]:null;
-    const desc=child?'v'+child.version+' · '+child.nodes.length+' nodes · '+n.config.pin.slice(0,7):n.config.prompt||n.config.op||n.config.criteria?.join(' · ')||kinds[n.kind][0];
+    const state=displayState(n);
+    const child=pinned(n)?graph.packages[n.config.pin]:null;
+    const desc=child?(n.kind==='repeat'?n.config.limit+'× ':'')+'v'+child.version+' · '+child.nodes.length+' nodes · '+n.config.pin.slice(0,7):n.config.prompt||n.config.op||n.config.criteria?.join(' · ')||kinds[n.kind][0];
     return `<div role="button" tabindex="0" aria-label="${esc(n.label+' '+n.kind)}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(state?.status||'')} ${selection===n.id?'selected':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
       <div class="nodeHead">${tile(n.kind)}<div class="cut"><div class="kicker">${esc(n.kind)}</div><strong class="cut">${esc(n.label)}</strong></div></div>
       <div class="desc cut">${esc(desc)}</div>
@@ -335,7 +383,7 @@ function draw(){
   if(outline){
     $('outline').innerHTML='<h2>Nodes</h2>'+
       (graph.nodes.length?'':'<p>Add a node or describe a graph below.</p>')+graph.nodes.map(n=>
-      `<button class="item ${selection===n.id?'active':''}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(n.label)}</span><small>${esc(n.kind)} · ${esc(n.out)}</small>${evidence(n.id)?badge(evidence(n.id).status):''}</button>`
+      `<button class="item ${selection===n.id?'active':''}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(n.label)}</span><small>${esc(n.kind)} · ${esc(n.out)}</small>${displayState(n)?badge(displayState(n).status):''}</button>`
     ).join('')+'<hr><h2>Wires</h2>'+graph.edges.map((e,i)=>
       `<button class="item ${selection===i?'active':''}" data-edge="${i}">${esc(e.from+' → '+e.to+'.'+e.port)}<span class="grow"></span>${esc(e.when)}</button>`
     ).join('');
@@ -474,28 +522,37 @@ function palette(){
   modal('Add node','<div class="grid">'+Object.keys(kinds).map(k=>
     `<button class="item ${k}" id="new-${k}">${tile(k)}<span>${k}<br><small>${kinds[k][0]}</small></span></button>`
   ).join('')+'</div>');
-  for(const k of Object.keys(kinds)) click('new-'+k,()=>k==='cycle'?chooseChild():newNode(k));
+  for(const k of Object.keys(kinds)) click('new-'+k,()=>['cycle','repeat'].includes(k)?chooseChild(k):newNode(k));
 }
-function chooseChild(){
+function chooseChild(kind){
   const graphs=[...Object.values(graph.packages),...library];
   modal('Pin a child graph','<p>Choose a graph with one input and one final node.</p>'+button('importChild','Import JSON')+
     graphs.map((g,i)=>button('child'+i,g.name+' · '+g.version,'item')).join(''));
-  click('importChild',()=>pickFile(addChild));
-  graphs.forEach((g,i)=>click('child'+i,()=>addChild(g)));
+  click('importChild',()=>pickFile(g=>addChild(g,kind)));
+  graphs.forEach((g,i)=>click('child'+i,()=>addChild(g,kind)));
 }
-async function addChild(g){
+async function addChild(g,kind){
   const scope=epoch;
   const {digest}=await api('pin',{graph:g});
   if(scope!==epoch||!$('modal').open) return;
   if(g.nodes.filter(n=>n.kind==='input').length!==1||g.nodes.filter(n=>!g.edges.some(e=>e.from===n.id)).length!==1)
     throw Error('Child graphs require one input and one final node.');
-  newNode('cycle',digest,g);
+  if(kind==='repeat' && g.nodes.find(n=>n.kind==='input').out!==sink(g).out)
+    throw Error('Choose a graph that preserves its input type.');
+  newNode(kind,digest,g);
 }
-function enterChild(){
-  const g=graph.packages[current().config.pin];
+function enterChild(iteration){
+  const n=current();
+  const g=graph.packages[n.config.pin];
   if(!g) throw Error('Missing pinned package.');
-  parents.push(context());
+  const parent=context();
+  if(snapshot && n.kind==='repeat'){
+    if(!n.config.limit) throw Error('This run has no iterations. Inspect the definition in the editor.');
+    parent.iteration=Number.isInteger(iteration)?iteration:1;
+  }
+  parents.push(parent);
   loadGraph(g,true);
+  focusSelection();
 }
 function leaveChild(){
   if(!locked&&dirty()&&!confirm('Discard edits to this fork?')) return;
@@ -911,14 +968,16 @@ function seekRun(path){
   parents=[];
   loadGraph(run.graph,true);
   for(const part of parts.slice(0,-1)){
-    selection=part;
-    if(current()?.kind!=='cycle') break;
-    enterChild();
+    const [id,round]=part.split(':');
+    selection=id;
+    if(!pinned(current())) break;
+    enterChild(round?Number(round):undefined);
   }
   runNode=path;
   selection=node(parts[parts.length-1])?.id??null;
   tab='runs';
   render();
+  focusSelection();
 }
 async function openRun(id){
   const seq=++readSequence;
@@ -1049,6 +1108,56 @@ function incomingEvidence(){
   return '<p>'+esc(n.config.prompt)+'</p>'+values.join('')+
     (n.config.target?'<p>Revision target · '+esc(qualified(n.config.target))+'</p>':'');
 }
+function nestedButtons(){
+  const held=heldInside(runNode),n=current();
+  let html=held?button('openHold','Inspect '+held+' · '+run.states[held].status,'item active'):'';
+  if(n.kind==='repeat'){
+    if(!n.config.limit) return html+'<p>Zero iterations. The input passes through unchanged.</p>';
+    return html+field('whichRound','Inspect round','',['',...Array.from({length:n.config.limit},(_,i)=>String(i+1))]);
+  }
+  return html+button('nested','Open pinned graph');
+}
+function canReport(state){
+  const n=current();
+  return state?.status==='ready'&&run.status==='paused'&&n?.kind==='review'&&
+    !state.report&&!state.target_version&&run.states[qualified(n.config.target)]?.status==='completed';
+}
+function reportDialog(){
+  const id=run.id,node=runNode,version=run.states[qualified(current().config.target)].version;
+  modal('Attach a report','<p>Paste observations, scope and provenance for this revision. Every assessment will receive the text as untrusted evidence. A report cannot be replaced after attachment. Verify it before proceeding.</p>'+
+    '<p class="mono">'+esc(version)+'</p>'+field('reportText','Report · 12 KB maximum','',10)+button('attachReport','Attach to this revision','primary'));
+  click('attachReport',async()=>{
+    if(id!==run?.id||node!==runNode) throw Error('The selected run changed.');
+    await api('report',{id,node,version,text:$('reportText').value});
+    closeModal();await refreshRun();
+  });
+}
+function exportControls(){
+  if(run.status!=='completed') return '';
+  return '<hr><h3>Private evidence</h3><p>Includes the full journal. Keep it out of shared folders.</p>'+
+      '<div class="row wrap">'+button('deliver','Save verified copy','primary')+button('proof','Download ZIP')+'</div>'+
+      (run.deliveryWarning?'<p class="bad">'+esc(run.deliveryWarning)+'</p>':'')+
+      (run.deliveryIds||[]).map((id,i)=>button('checkReceipt'+i,'Recheck copy · '+id.slice(0,12),'item')).join('');
+}
+async function deliveryDialog(existing){
+  const id=run.id,occurrence=existing||crypto.randomUUID().replaceAll('-','');
+  if(!existing&&!confirm('Create a new private evidence ZIP under this Studio workspace? It includes all inputs, results, notes and earlier revisions.')) return;
+  const button=$('deliver');
+  button.disabled=true;
+  try{
+    const result=await api(existing?'reconcile':'deliver',{id,occurrence,confirmPrivate:!existing});
+    const receipt=result.receipt;
+    modal('Private copy · '+receipt.copies.local,
+      '<p>'+(receipt.copies.local==='verified'?'Studio reopened this file and checked its bytes and manifest.':
+      'The existing file could not be verified. Keep the receipt and inspect the destination before taking another action.')+
+      '</p><pre>'+esc(result.path)+'</pre><h3>SHA-256</h3><pre>'+esc(receipt.sha256)+'</pre>'+
+      '<details><summary>Delivery receipt</summary>'+showData(receipt)+'</details>');
+    if(run?.id===id) await refreshRun();
+  }catch(error){
+    notify('Check the exports folder before retrying · '+occurrence+' · '+error.message);
+  }finally{button.disabled=false;}
+}
+
 function runPanel(){
   if(!run){
     $('panel').innerHTML='<div class="row"><h2>Local runs</h2><span class="grow"></span>'+button('reload','Refresh')+'</div><hr>'+
@@ -1061,23 +1170,27 @@ function runPanel(){
   const controls=commands(run.status);
   const actions=['completed','cancelled','rejected'].includes(run.status)?[]:decisions(state);
   const ids=Object.keys(run.states);
+  const setup=canReport(state)?button('report','Attach independent report'):'';
   $('panel').innerHTML=`<div class="row"><h2 class="cut">${esc(run.graph.name)}</h2>${badge(run.status)}</div>
     <p class="mono">${esc(run.id)}</p>
     ${run.workerWarning?'<p role="alert" class="bad">'+esc(run.workerWarning)+'</p>':''}
     <div class="row wrap">${controls.map(commandButton).join('')}${button('refresh','Refresh')}</div>
-    ${state?`<hr><div class="row"><h3 class="grow">${esc(runNode)}</h3>${badge(state.status)}</div>
-      ${current()?.kind==='cycle'?button('nested','Open pinned graph'):''}
+    ${state?`<hr><div class="row"><h3 class="grow">${esc(runNode)}</h3>${badge(visibleStatus(runNode))}</div>
+      ${pinned(current())?nestedButtons():''}
       ${incomingEvidence()}
       ${state.error?'<pre class="bad">'+esc(typeof state.error==='string'?explain(state.error):json(state.error))+'</pre>':''}
       ${Object.prototype.hasOwnProperty.call(state,'output')?showData(state.output):''}
       <div class="row wrap">${actions.map(commandButton).join('')}</div>
-      <details id="stateData"><summary>Node evidence</summary>${showData(state)}</details>`:''}
+      ${setup}<details id="stateData"><summary>Node evidence</summary>${showData(state)}</details>`:''}
     <hr><div class="caps">Execution</div>
-    ${ids.map((id,i)=>`<button class="item ${runNode===id?'active':''}" id="state${i}"><span class="grow cut">${esc(id)}</span>${badge(run.states[id].status)}</button>`).join('')}
+    ${ids.map((id,i)=>`<button class="item ${runNode===id?'active':''}" id="state${i}"><span class="grow cut">${esc(id)}</span>${badge(visibleStatus(id))}</button>`).join('')}
     <hr><details id="events"><summary>Events · ${run.events.length}</summary>${showData(run.events)}</details>
     <details id="inputs"><summary>Inputs and grants</summary>${showData({inputs:run.inputs,grants:run.grants})}</details>
-    ${run.status==='completed'?button('proof','Download private evidence','raised'):''}
+    ${exportControls()}
     ${button('allRuns','All runs')}`;
+  if($('report')) click('report',reportDialog);
+  if($('deliver')) click('deliver',()=>deliveryDialog());
+  (run.deliveryIds||[]).forEach((id,i)=>click('checkReceipt'+i,()=>deliveryDialog(id)));
   if($('readCandidate')) click('readCandidate',()=>decisionReader(run.id,runNode,state.token));
   if($('proof')) click('proof',async()=>{
     const id=run.id;
@@ -1090,6 +1203,8 @@ function runPanel(){
   for(const cmd of controls) click('cmd-'+cmd,()=>actionDialog(cmd,false));
   for(const cmd of actions) click('cmd-'+cmd,()=>actionDialog(cmd,true));
   if($('nested')) click('nested',enterChild);
+  if($('openHold')) click('openHold',()=>seekRun(heldInside(runNode)));
+  if($('whichRound')) $('whichRound').onchange=()=>enterChild(Number($('whichRound').value));
   click('refresh',refreshRun);
   click('allRuns',()=>{exitRun();return showRuns();});
 }

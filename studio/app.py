@@ -9,10 +9,12 @@ import os
 from pathlib import Path
 import re
 import sys
+import subprocess
 import threading
 import webbrowser
 
 import builder
+import delivery
 import codex_adapter
 import engine
 import examples
@@ -34,12 +36,15 @@ class Studio:
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             if folder.is_symlink() or folder.stat().st_uid != os.getuid() or folder.stat().st_mode & 0o077:
                 raise ValueError('Select a private directory owned by you with permissions 0700')
+        self.delivery = delivery.Delivery(home / "exports")
         self.initial = initial
         self.invoke = invoke or codex_adapter.invoke
         self.engine = engine.Engine(self.runs, self.invoke)
         self.pool = ThreadPoolExecutor(4)
         self.errors = {}
         self.mutex = threading.Lock()
+        self.active = {}
+        self.stopping = False
 
     @staticmethod
     def snapshots(folder, warnings):
@@ -75,12 +80,38 @@ class Studio:
                     codex=('Guarded trial · 75% reserve · shared allowance risk' if
                            isinstance(self.invoke, codex_adapter.GuardedTrial) else 'ChatGPT · no spendable credits'))
 
+    def schedule(self, key, step):
+        with self.mutex:
+            if self.stopping:
+                raise ValueError('Studio is closing. Reopen this run in the next session.')
+            self.active[key] = self.active.get(key, 0) + 1
+            self.pool.submit(self.advance, key, step)
+
+    def stop(self):
+        """Checkpoint only work scheduled by this window before closing."""
+        with self.mutex:
+            self.stopping = True
+            active = list(self.active)
+        for key in active:
+            try:
+                if self.engine.read(key)['status'] in ('ready', 'running'):
+                    self.engine.action(key, 'pause', note='Window closed')
+            except (ValueError, OSError):
+                # Another worker may have finished between the read and action.
+                pass
+        self.pool.shutdown(wait=True)
+
     def advance(self, key, step):
         try:
             self.engine.advance(key, step=step)
             self.errors.pop(key, None)
         except Exception as error:
             self.errors[key] = 'Worker stopped. Inspect the journal. ' + type(error).__name__
+        finally:
+            with self.mutex:
+                self.active[key] -= 1
+                if not self.active[key]:
+                    self.active.pop(key)
 
     def request(self, op, data):
         graph.require(type(data) is dict, 'Expected a JSON object')
@@ -113,7 +144,7 @@ class Studio:
             occurrence = data.get('occurrence', secrets.token_hex(16))
             key, created = self.engine.create_once(g, inputs, data['grants'], occurrence, data.get('step', False))
             if created:
-                self.pool.submit(self.advance, key, data.get('step', False))
+                self.schedule(key, data.get('step', False))
             return dict(id=key, created=created)
         key = data['id']
         if op in ('decision', 'bundle'):
@@ -121,6 +152,18 @@ class Studio:
                 graph.require(data.get('confirmPrivate') is True, 'Confirm private download')
             return inspection.decision(self.engine.read(key), data['node'], data['token'],
                                        data['bundle'] if op == 'bundle' else None)
+        if op in ('deliver', 'reconcile'):
+            occurrence = data['occurrence']
+            if op == 'deliver':
+                graph.require(data.get('confirmPrivate') is True, 'Confirm private delivery')
+                raw = packet.evidence(self.engine.read(key))
+                self.delivery.intent(occurrence, key, raw, ['local'])
+                receipt = self.delivery.deliver(occurrence, 'local', key, raw, True)
+            else:
+                graph.require(self.delivery.inspect(occurrence)['run'] == key, 'Wrong run')
+                receipt = self.delivery.reconcile(occurrence, 'local')
+            path = self.delivery.paths(occurrence)[0] / 'local.zip'
+            return dict(receipt=receipt, path=str(path))
         if op == 'evidence':
             graph.require(data.get('confirmPrivate') is True, 'Confirm private download')
             data = packet.evidence(self.engine.read(key))
@@ -128,21 +171,33 @@ class Studio:
             return dict(data=base64.b64encode(data).decode(), sha256=packet.sha(data))
         if op == 'read':
             result = self.engine.read(key)
+            result['deliveryIds'] = []
+            if result['status'] == 'completed':
+                for folder in self.delivery.root.iterdir():
+                    if re.fullmatch('[a-f0-9]{32}', folder.name):
+                        try:
+                            if self.delivery.inspect(folder.name)['run'] == key:
+                                result['deliveryIds'].append(folder.name)
+                        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+                            result['deliveryWarning'] = 'An export receipt cannot be read. Check the exports folder.'
             if key in self.errors:
                 result['workerWarning'] = self.errors[key]
             return result
+        if op == 'report':
+            self.engine.attach(key, data['node'], data['version'], data['text'])
+            return dict(id=key)
         if op == 'action':
             command = data['command']
             if command == 'continue':
                 graph.require(self.engine.read(key)['status'] == 'ready', 'Run is no longer ready')
-                self.pool.submit(self.advance, key, False)
+                self.schedule(key, False)
                 return dict(id=key)
             if command == 'step':
                 command = 'resume'
             result = self.engine.action(key, command, **{
                 field: data.get(field, '') for field in ('node', 'token', 'note')})
             if command in ('resume', 'approve', 'revise', 'retry') and result['status'] != 'paused':
-                self.pool.submit(self.advance, key, data['command'] == 'step')
+                self.schedule(key, data['command'] == 'step')
             return dict(id=key)
         raise ValueError('Unknown operation')
 
@@ -213,18 +268,48 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(result)
 
 
+def confirm_native_trial():
+    # The native launcher supplies no assent. macOS asks the operator directly.
+    script = """
+    set answer to display dialog "Use only your personal Pro account with automatic reload off. Studio requires at least 75% included allowance remaining. Other clients could still exhaust shared capacity and spend existing credits during a turn. Studio cannot lock credits. Type TRIAL to accept this risk for this window." default answer "" buttons {"Cancel", "Start guarded session"} default button "Cancel" cancel button "Cancel" with title "Clauck Studio"
+    return text returned of answer
+    """
+    try:
+        answer = subprocess.run(['/usr/bin/osascript', '-e', script], stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=120)
+        return answer.returncode == 0 and answer.stdout == b'TRIAL\n'
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def watch_input(server):
+    try:
+        # EOF signals that the owning Mac window closed, including on process exit.
+        sys.stdin.buffer.read(1)
+    finally:
+        server.shutdown()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--home', type=Path, default=HOME)
     parser.add_argument('--open', type=Path, help='Open a graph as a draft without running it')
     parser.add_argument('--port', type=int, default=0)
     parser.add_argument('--no-open', action='store_true')
+    parser.add_argument('--watch-stdin', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--native-trial', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--guarded-trial', action='store_true',
                         help='Ask to use a shared Pro weekly allowance with a 75%% reserve')
     args = parser.parse_args()
     os.umask(0o077)
     route = None
-    if args.guarded_trial:
+    if args.native_trial:
+        if not args.watch_stdin or not args.no_open or args.guarded_trial:
+            parser.error('Use --guarded-trial from Terminal')
+        if not confirm_native_trial():
+            return
+        route = codex_adapter.GuardedTrial()
+    elif args.guarded_trial:
         if not sys.stdin.isatty():
             parser.error('Guarded trials require an interactive private terminal')
         print('Use only a personal Pro account with auto-reload off. '
@@ -246,6 +331,8 @@ def main():
         server.studio = studio
         server.session = secrets.token_urlsafe(32)
         url = 'http://127.0.0.1:%d/#%s' % (server.server_port, server.session)
+        if args.watch_stdin:
+            threading.Thread(target=watch_input, args=(server,), daemon=True).start()
         if args.no_open:
             print(url, flush=True)
         else:
@@ -257,7 +344,7 @@ def main():
         except KeyboardInterrupt:
             print('Waiting for active worker checkpoints.', file=sys.stderr)
         finally:
-            studio.pool.shutdown()
+            studio.stop()
 
 
 if __name__ == '__main__':

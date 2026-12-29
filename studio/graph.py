@@ -8,7 +8,7 @@ from collections import defaultdict
 TYPES = ('text', 'object', 'boolean', 'number', 'array')
 SLUG = re.compile(r'[A-Za-z][A-Za-z0-9_-]{0,47}')
 CONFIG = {'input': '', 'human': 'prompt', 'agent': 'prompt fields',
-          'review': 'criteria target', 'cycle': 'pin', 'script': 'op arg',
+          'review': 'criteria target', 'cycle': 'pin', 'repeat': 'pin limit', 'script': 'op arg',
           'loop': 'op arg until limit', 'check': 'op arg'}
 LIMIT = 2_000_000
 
@@ -63,7 +63,8 @@ def shape(obj, keys, where):
 
 def effects(g):
     if any(n['kind'] in ('agent', 'review') or
-           (n['kind'] == 'cycle' and effects(g['packages'][n['config']['pin']]))
+           (n['kind'] in ('cycle', 'repeat') and n['config'].get('limit', 1) > 0 and
+            effects(g['packages'][n['config']['pin']]))
            for n in g['nodes']):
         return ['inference']
     return []
@@ -108,11 +109,24 @@ def validate(g):
                 require(type(c['expiresAfter']) is int and 1 <= c['expiresAfter'] <= 604800,
                         i + ': approval window must be 1 to 604800 seconds')
             shape(c, fields, i + ' config')
-            if kind == 'cycle':
+            if kind in ('cycle', 'repeat'):
                 pin = c['pin']
+                if kind == 'repeat':
+                    require(type(c['limit']) is int and 0 <= c['limit'] <= 25,
+                            i + ': choose a repeat count from 0 to 25')
                 require(string(pin) and pin in packages and digest(packages[pin]) == pin,
                         i + ': missing or changed package')
+                count = c.get('limit', 1)
+                # Check the definition even when the body is unreachable. Charge
+                # every expanded instance against the same budgets.
+                before = fuel[0], iterations[0]
                 children[pin] = visit(packages[pin], ancestry + (name,))
+                fuel[0] = before[0] - count * (before[0] - fuel[0])
+                iterations[0] = before[1] - count * (before[1] - iterations[0])
+                if kind == 'repeat':
+                    iterations[0] -= count
+                require(fuel[0] >= 0, 'More than 256 expanded nodes')
+                require(iterations[0] >= 0, 'More than 256 iterations across expanded graph')
         require(set(children) == set(packages), 'Remove unreferenced packages')
         incoming, outgoing = defaultdict(dict), defaultdict(set)
         for e in edges:
@@ -168,9 +182,11 @@ def _contract(n, incoming, ancestors, nodes, children):
               'target must be an upstream agent')
     if k == 'human':
         check(types == [out])
-    elif k == 'cycle':
+    elif k in ('cycle', 'repeat'):
         source, sink = children[c['pin']]
         check(types == [source] and out == sink)
+        if k == 'repeat':
+            check(source == sink, 'a repeated graph must preserve its type')
     elif k in ('agent', 'review'):
         values = c['fields' if k == 'agent' else 'criteria']
         check(out == 'object' and type(values) is list and 1 <= len(values) <= 50

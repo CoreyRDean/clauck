@@ -141,3 +141,55 @@ class InspectionTests(unittest.TestCase):
         g['nodes'][1]['config']['expiresAfter'] = True
         with self.assertRaises(ValueError):
             graph.validate(g)
+
+    def test_native_prompt_requires_explicit_answer(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        for code, reply, ok in [(0,b'TRIAL\n',True),(1,b'TRIAL\n',False),(0,b'trial\n',False),(0,b'',False)]:
+            with patch.object(app.subprocess,'run',return_value=SimpleNamespace(returncode=code,stdout=reply)):
+                self.assertIs(app.confirm_native_trial(),ok)
+
+    def test_close_checkpoints_only_owned_work(self):
+        import threading
+        stop = threading.Event()
+        entered = threading.Event()
+        def wait(prompt, schema, cancel):
+            entered.set()
+            if not stop.wait(timeout=5):
+                raise RuntimeError('worker timeout')
+            return {'title':'Result'}, {'synthetic':True}
+        self.studio.engine.invoke = wait
+        idle = self.studio.engine.create(self.g, {'inbox': {}}, ['inference'])
+        busy = self.studio.request('start',dict(graph=self.g, inputs={'inbox':{}},grants=['inference']))['id']
+        self.assertTrue(entered.wait(3))
+        timer = threading.Timer(.2,stop.set)
+        timer.start()
+        self.studio.stop()
+        timer.join()
+        snapshot=self.studio.engine.read(busy)
+        self.assertEqual(snapshot['status'],'paused')
+        self.assertEqual(snapshot['states']['title']['status'],'completed')
+        self.assertEqual(snapshot['states']['audit']['attempts'],0)
+        self.assertEqual(self.studio.engine.read(idle)['status'],'ready')
+
+    def test_bound_report(self):
+        e = self.studio.engine
+        rid = e.create(self.g, {'inbox':{}}, ['inference'])
+        e.advance(rid,step=True)
+        e.action(rid,'resume')
+        paused=e.advance(rid,step=True)
+        version = paused['states']['title']['version']
+        with self.assertRaisesRegex(ValueError,'stale'):
+            e.attach(rid,'audit','0'*64,'Irrelevant')
+        e.attach(rid,'audit',version,'Explicit external observation')
+        with self.assertRaisesRegex(ValueError,'precede'):
+            e.attach(rid,'audit',version,'Substitution')
+        e.action(rid,'resume')
+        waiting=e.advance(rid)
+        self.assertIn('Explicit external observation',self.calls[-1])
+        e.action(rid,'approve','gate',waiting['states']['gate']['token'])
+        done=e.advance(rid)
+        packet.evidence(done)
+        done['states']['audit']['report']['text']='Substitution'
+        with self.assertRaises(ValueError):
+            packet.evidence(done)

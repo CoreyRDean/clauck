@@ -79,6 +79,14 @@ def evidence(run):
         if kind == 'review':
             criteria, records = node['config']['criteria'], state['reviews']
             graph.require([r['criterion'] for r in records] == criteria, 'Missing criterion')
+            if 'report' in state:
+                report = state['report']
+                graph.require(report['version'] == next(iter(versions.values()))
+                              and report['digest'] == graph.digest(report['text'])
+                              and all(x.get('reportDigest') == report['digest'] for x in records)
+                              and any(e['event']=='report' and e['node']==key and
+                                      e['version']==report['version'] and e['digest']==report['digest']
+                                      for e in run['events']), 'External report mismatch')
             for record in records:
                 graph.require(record['pass'] is True and record['version'] == next(iter(versions.values()))
                               and record['feedback'].strip() and record['evidence'].strip()

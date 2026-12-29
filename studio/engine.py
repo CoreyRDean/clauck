@@ -105,6 +105,16 @@ class _Plan:
                 _require(spec.digest(child) == pin, "package digest mismatch")
                 sink = self._add(child, key + "/", edges[name], gate)
                 self.edges[key] = [(sink, "result", "always")]
+            elif node["kind"] == "repeat":
+                pin = config["pin"]
+                child = graph["packages"][pin]
+                _require(spec.digest(child) == pin, "package digest mismatch")
+                current = edges[name]
+                for index in range(config["limit"]):
+                    path = key + ":" + str(index + 1) + "/"
+                    sink = self._add(child, path, current, gate)
+                    current = [(sink, "result", "always")]
+                self.edges[key] = current
             else:
                 self.edges[key] = edges[name]
         if prefix:
@@ -112,7 +122,7 @@ class _Plan:
             return prefix + sink
 
     def affected(self, target):
-        todo = [target] + [k for k in self.nodes if k.startswith(target + "/")]
+        todo = [target] + [k for k in self.nodes if k.startswith((target + "/", target + ":"))]
         seen = set()
         while todo:
             key = todo.pop()
@@ -402,6 +412,26 @@ class Engine:
                    actor="local operator")
             return run
 
+    def attach(self, run_id, node, version, text):
+        """Bind supplied evidence before the first assessment of this version."""
+        _require(type(node) is str and type(version) is str and type(text) is str
+                 and text.strip() and len(text.encode("utf-8")) <= 12000, "invalid report")
+        with self._edit(self._path(run_id), recover=True) as run:
+            _require(run["status"] == "paused", "pause before attaching a report")
+            plan = _Plan(run["graph"])
+            _require(node in plan.nodes and plan.nodes[node]["kind"] == "review", "choose a review")
+            state = run["states"][node]
+            source = run["states"][plan.targets[node]]
+            _require(source["status"] == "completed" and version == source["version"],
+                     "report refers to a stale artifact")
+            _require(state["status"] == "ready" and not state.get("reviews")
+                     and "target_version" not in state and "report" not in state,
+                     "reports must precede assessment and cannot be replaced")
+            report = dict(version=version, text=text, digest=spec.digest(text))
+            state["report"] = report
+            _event(run, "report", node, version=version, digest=report["digest"], actor="local operator")
+            return run
+
     @staticmethod
     def _retry(state, token, note):
         if state["status"] == "uncertain":
@@ -536,6 +566,11 @@ class Engine:
                     sources = {"inputs": plan.inputs(snapshot["states"], target)[0],
                                "revisionNotes": [f["note"] for f in snapshot["states"][target].get("feedback", [])],
                                "upstreamDecisions": decisions}
+                if kind == "review" and "report" in attempt:
+                    report = attempt["report"]
+                    _require(report["version"] == attempt["target_version"] and
+                             spec.digest(report["text"]) == report["digest"], "stale external report")
+                    sources["externalReport"] = report
                 prompt, schema = _request(node, attempt, values, sources, decisions)
                 if cancelled():
                     return
@@ -551,7 +586,7 @@ class Engine:
                     _require(output["feedback"].strip(), "missing review feedback")
             elif kind == "input" and "/" not in key:
                 output = snapshot["inputs"][key]
-            elif kind in {"input", "cycle", "human"}:
+            elif kind in {"input", "cycle", "repeat", "human"}:
                 output = _one(values)
             elif kind in {"script", "check", "loop"}:
                 output = spec.compute(node, values)
@@ -602,6 +637,8 @@ class Engine:
                 reviews = state.setdefault("reviews", [])
                 record = dict(output, criterion=criteria[len(reviews)],
                               version=state["target_version"], attempt=state["attempts"])
+                if "report" in state:
+                    record["reportDigest"] = state["report"]["digest"]
                 reviews.append(record)
                 _event(run, "assessed", key, assessment=record)
                 if len(reviews) < len(criteria):
