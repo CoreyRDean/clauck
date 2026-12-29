@@ -937,34 +937,88 @@ function thread(){
     fit();$('thread').hidden=true;
   });
 }
+function reviewBuilderRequest(request,send){
+  modal('Review one Codex turn',`<p>Personal Codex will receive your request, the graph layout, labels, wires and package summaries. Studio leaves out run history and child definitions.</p>
+    <h3>Your request</h3><pre id="reviewedIntent">${esc(request.intent)}</pre>
+    <label><input type="checkbox" id="shareConfig">Include editable node settings</label>
+    <small>Enable to revise prompts, rules and forms. Large settings stay local.</small>
+    <label><input type="checkbox" id="keepReply">Keep a private proposal receipt</label>
+    <small>Saves the request, full source graph and original reply as plaintext on this Mac.</small>
+    <p role="status" id="outboundInfo"></p>
+    <details><summary>Exact prompt and output schema</summary>
+      <pre tabindex="0" id="outbound"></pre><pre tabindex="0" id="outSchema"></pre>
+    </details>
+    <p class="runtime">${esc(adapter)}. Sending uses your allowance. A preview never runs the graph.</p>
+    <div class="row wrap"><button id="dontSend">Cancel</button><span class="grow"></span>
+      <button id="confirmSend" class="primary" disabled>Send one turn</button></div>`);
+  const confirm=$('confirmSend'),share=$('shareConfig'),keep=$('keepReply'),info=$('outboundInfo');
+  let seq=0,checked=null;
+  async function preview(){
+    const current=++seq;
+    checked=null;
+    confirm.disabled=true;
+    info.textContent='Preparing a local preview…';
+    $('outbound').textContent=$('outSchema').textContent='';
+    const options={...request,share:share.checked,keep:keep.checked};
+    try{
+      const data=await api('build-preview',options);
+      if(current!==seq||confirm!==$('confirmSend')||!$('modal').open) return;
+      info.textContent=data.bytes.toLocaleString()+' prompt bytes · '+data.packages+
+        (data.packages===1?' package':' packages')+' · '+data.retained.length+
+        (data.retained.length===1?' setting kept local':' settings kept local');
+      $('outbound').textContent=data.prompt;
+      $('outSchema').textContent=json(data.schema);
+      checked={...options,ticket:data.ticket,material:data.material,confirmed:true};
+      confirm.disabled=false;
+    }catch(error){
+      if(current===seq) info.textContent=error.message;
+    }
+  }
+  share.onchange=keep.onchange=preview;
+  click('dontSend',closeModal);
+  click('confirmSend',async()=>{
+    if(!checked||confirm.disabled||checked.share!==share.checked||checked.keep!==keep.checked) return;
+    confirm.disabled=true;
+    closeModal();
+    await send(checked);
+  });
+  preview();
+}
 async function build(e){
   e.preventDefault();
   const intent=$('intent').value.trim();
   if(!intent||locked||$('send').disabled) return;
   const scope=epoch,rev=revision;
   const mode=$('mode').value,generation=builderEpoch;
-  if(mode==='codex'&&!confirm('Send the editable graph, prompts, package names and request to personal Codex for one turn? Studio keeps the request, original graph and verified proposal in this private workspace.')) return;
   const last=messages[messages.length-1];
   const request=mode==='codex'&&last?.[0]==='Question'?last[2]+'\n'+last[1]+'\n'+intent:intent;
-  messages.push(['You',intent]);
-  $('intent').value='';$('intent').style.height='';
-  $('send').disabled=true;
-  $('thread').hidden=false;
-  thread();
-  try{
-    const data=await api('build',{graph:proposal||graph,intent:request,mode,keep:mode==='codex'});
-    if(scope!==epoch||generation!==builderEpoch) return;
-    if(rev!==revision){messages.push(['Studio','Graph changed. Request a fresh preview.']);return;}
-    proposal=data.graph&&!same(graph,data.graph)?data.graph:null;
-    if(data.summary) messages.push(['Studio',data.summary]);
-    if(data.receipt) messages.push(['Local proposal',data.receipt.slice(0,12)]);
-    if(data.question) messages.push(['Question',data.question,request]);
-  }catch(error){
-    if(scope===epoch&&generation===builderEpoch){messages.push(['Error',error.message]);if(!$('intent').value) $('intent').value=intent;}
-  }finally{
-    $('send').disabled=false;
-    thread();$('thread').scrollTop=$('thread').scrollHeight;
+  const payload={graph:copy(proposal||graph),intent:request,mode};
+  async function send(approved){
+    if(locked||rev!==revision||scope!==epoch||generation!==builderEpoch||
+       intent!==$('intent').value.trim()||!same(payload.graph,proposal||graph)||$('send').disabled)
+      throw Error('The draft changed. Review it again.');
+    messages.push(['You',intent]);
+    $('intent').value='';$('intent').style.height='';
+    $('send').disabled=true;
+    $('thread').hidden=false;
+    thread();
+    try{
+      const data=await api('build',approved);
+      if(scope!==epoch||generation!==builderEpoch) return;
+      if(rev!==revision){messages.push(['Studio','Graph changed. Request a fresh preview.']);return;}
+      proposal=data.graph&&!same(graph,data.graph)?data.graph:null;
+      if(data.summary) messages.push(['Studio',data.summary]);
+      if(data.receipt) messages.push(['Local proposal',data.receipt.slice(0,12)]);
+      if(data.question) messages.push(['Question',data.question,request]);
+    }catch(error){
+      if(scope===epoch&&generation===builderEpoch){messages.push(['Error',error.message]);if(!$('intent').value) $('intent').value=intent;}
+    }finally{
+      $('send').disabled=false;
+      thread();$('thread').scrollTop=$('thread').scrollHeight;
+    }
   }
+  if(mode==='codex') reviewBuilderRequest(payload,send);
+  else await send(payload);
 }
 // Preserve the exact submitted text until the server has checked duplicate keys.
 function attachInputs(inputs){

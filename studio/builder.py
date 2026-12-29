@@ -58,7 +58,8 @@ the host restores used pins. Do not invent a pin. Use empty string for unused ar
 """
 
 
-def _preview_input(g, intent):
+def _preview_input(g, intent, share=True):
+    require(type(share) is bool, 'Choose how much of this definition to send')
     require(type(intent) is str and intent.strip() and len(intent) <= 6000, 'Enter a request up to 6000 characters')
     require(type(g) is dict and type(g.get('packages')) is dict, 'Expected an editable graph')
     if g.get('nodes'):
@@ -78,7 +79,7 @@ def _preview_input(g, intent):
     retained = {}
     nodes = []
     for n in g['nodes']:
-        if len(encode(n['config'])) > 1024:
+        if (not share and n['kind'] not in ('input','cycle','repeat')) or len(encode(n['config'])) > 1024:
             retained[n['id']] = n
             nodes.append(dict(n, config={'retainedConfig': digest(n['config'])}))
         else:
@@ -116,8 +117,20 @@ def proposal(g, reply, provenance, retained, catalog):
                 effects=effects(draft), base=digest(g), provenance=provenance)
 
 
-def propose(g, intent, invoke, keep=None):
-    prompt, retained, catalog = _preview_input(g, intent)
+def preview(g, intent, share, keep):
+    require(type(keep) is bool, 'Choose whether to save a private receipt')
+    privacy.screen([g, intent])
+    prompt, retained, catalog = _preview_input(g, intent, share)
+    privacy.screen([prompt, SCHEMA])
+    size = len(prompt.encode())
+    require(size <= 65536, 'Request exceeds 64 KiB. Shorten it or hide node settings.')
+    pin = digest(['studio-builder-v1', digest(g), prompt, SCHEMA, share, keep])
+    return dict(material=pin, prompt=prompt, schema=SCHEMA, bytes=size,
+                retained=list(retained), packages=len(catalog))
+
+
+def propose(g, intent, invoke, keep=None, *, share=True):
+    prompt, retained, catalog = _preview_input(g, intent, share)
     privacy.screen([g, intent, prompt, SCHEMA])
     reply, provenance = invoke(prompt, SCHEMA)
     privacy.screen(reply)
@@ -125,7 +138,7 @@ def propose(g, intent, invoke, keep=None):
     if keep is not None:
         # Preserve the exact graph STRING returned by the adapter, including
         # whitespace and field order, before JSON import or pin restoration.
-        result['receipt'] = keep(dict(format=1, source=g, intent=intent, reply=reply,
+        result['receipt'] = keep(dict(format=1, source=g, intent=intent, reply=reply, share=share,
                                       request=digest([prompt, SCHEMA]), response=digest(reply),
                                       base=digest(g), result=digest(result['graph']), provenance=provenance))
     return result
@@ -135,7 +148,7 @@ def reopen(record):
     require(type(record.get('format')) is int and record['format']==1 and
             record['base']==digest(record['source']) and record['response']==digest(record['reply']),
             'Proposal or source changed')
-    prompt, retained, catalog = _preview_input(record['source'],record['intent'])
+    prompt, retained, catalog = _preview_input(record['source'],record['intent'],record.get('share',True))
     result = proposal(record['source'],record['reply'],record['provenance'],retained,catalog)
     require(record['result']==digest(result['graph']), 'Reconstructed proposal changed')
     result.update(source=record['source'],intent=record['intent'],request=record['request'],

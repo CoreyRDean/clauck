@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import app
 import builder
@@ -102,6 +102,47 @@ class Material(unittest.TestCase):
         items=self.studio.request('proposals',{})
         self.assertEqual(items['items'],[])
         self.assertNotIn(decoy(), str(items))
+
+    def test_bound_preview_omits_settings_and_expires_after_one_use(self):
+        g=examples.library()[2]
+        original=g['nodes'][1]['config']['prompt']
+        data=dict(graph=g,intent='Rename the graph',mode='codex',keep=True)
+        preview=lambda: self.studio.request('build-preview',data)
+        view=preview()
+        self.assertNotIn(original,view['prompt'])
+        expanded=self.studio.request('build-preview',dict(data,share=True))
+        self.assertIn(original,expanded['prompt'])
+        self.assertNotEqual(expanded['material'],view['material'])
+        def approved(v):
+            return dict(data,confirmed=True,ticket=v['ticket'],material=v['material'])
+        for mismatch in (dict(confirmed=1),dict(confirmed=False),dict(intent='Do more'),
+                         dict(share=True),dict(keep=False),dict(material='other'),
+                         dict(graph=dict(g,name='Other'))):
+            with self.assertRaises(ValueError):
+                self.studio.request('build',dict(approved(preview()),**mismatch))
+        with patch('app.time.monotonic',return_value=5):
+            expired=preview()
+        with patch('app.time.monotonic',return_value=310),self.assertRaises(ValueError):
+            self.studio.request('build',approved(expired))
+        with self.assertRaises(ValueError):
+            self.studio.request('build',data)
+        self.invoke.assert_not_called()
+        self.assertFalse(list(self.studio.proposals.iterdir()))
+        self.assertFalse(list(self.studio.runs.iterdir()))
+        view=preview()
+        draft=graph.loads(view['prompt'][len(builder.RULES):])['current']
+        draft['name']='Bird diary'
+        self.invoke.return_value=(dict(graph=json.dumps(draft),summary='New name',question=''),{})
+        result=self.studio.request('build',approved(view))
+        self.invoke.assert_called_once()
+        self.assertEqual(self.invoke.call_args.args,(view['prompt'],view['schema']))
+        self.assertEqual(result['graph'],dict(g,name='Bird diary'))
+        recovered=self.studio.proposal(result['receipt'])
+        self.assertTrue(recovered['sameInstructions'])
+        self.assertEqual(result['graph'],recovered['graph'])
+        with self.assertRaises(ValueError):
+            self.studio.request('build',approved(view))
+        self.invoke.assert_called_once()
 
     def test_detected_model_output_is_not_saved_or_retried(self):
         self.invoke.return_value=({'season':decoy()},{})

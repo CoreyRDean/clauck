@@ -81,10 +81,14 @@ class Integration(unittest.TestCase):
             return reply, dict(simulated=True, privateUnknown='untrusted')
         studio=app.Studio(self.home,model)
         self.addCleanup(studio.stop)
-        data=dict(intent='Revise',graph=graph_before,mode='codex')
-        self.assertNotIn('receipt',studio.request('build',data))
+        data=dict(intent='Revise',graph=graph_before,mode='codex',share=True)
+        def submit(request):
+            view=studio.request('build-preview',request)
+            return studio.request('build',dict(request, ticket=view['ticket'], material=view['material'],
+                                               confirmed=True))
+        self.assertNotIn('receipt',submit(data))
         self.assertEqual(studio.request('proposals',{})['items'],[])
-        proposed=studio.request('build',dict(data,keep=True))
+        proposed=submit(dict(data,keep=True))
         key=proposed['receipt']
         record=graph.loads((studio.proposals/(key+'.json')).read_bytes())
         self.assertIn('\n   ',record['reply']['graph'])

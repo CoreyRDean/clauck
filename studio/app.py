@@ -12,6 +12,7 @@ import re
 import sys
 import subprocess
 import threading
+import time
 import tempfile
 import webbrowser
 
@@ -54,6 +55,7 @@ class Studio:
         self.mutex = threading.RLock()
         self.active = {}
         self.stopping = False
+        self.previews = {}
 
     def infer(self, prompt, schema, cancel=None):
         privacy.screen([prompt, schema])
@@ -102,7 +104,7 @@ class Studio:
                                            for digest in map(graph.digest, items)],
                     runs=runs, warnings=warnings, openInbox=self.open_inbox,
                     codex=('Guarded trial · 75% reserve · shared allowance risk' if
-                           isinstance(self.invoke, codex_adapter.GuardedTrial) else 'ChatGPT · no spendable credits'))
+                           isinstance(self.invoke, codex_adapter.GuardedTrial) else 'Requires ChatGPT with no spendable credits'))
 
     def keep_proposal(self, record):
         inspection.safe_numbers(record['source'])
@@ -210,18 +212,35 @@ class Studio:
             if isinstance(self.invoke, codex_adapter.GuardedTrial):
                 return self.invoke.status()
             return codex_adapter.status()
-        if op == 'build':
-            if data.get("mode") != "codex":
-                return builder.local(data["graph"], data["intent"])
+        if op in ('build-preview', 'build'):
+            if op == 'build' and data.get('mode','local') == 'local':
+                return builder.local(data['graph'], data['intent'])
+            graph.require(data.get('mode') == 'codex', 'Choose a builder mode')
             inspection.safe_numbers(data['graph'])
+            share, keep = data.get('share', False), data.get('keep', False)
+            view = builder.preview(data['graph'], data['intent'], share, keep)
+            with self.mutex:
+                now = time.monotonic()
+                self.previews = {k:v for k,v in self.previews.items() if v[0] > now}
+                if op == 'build-preview':
+                    if len(self.previews) >= 32:
+                        del self.previews[next(iter(self.previews))]
+                    token = secrets.token_hex(16)
+                    self.previews[token] = (now + 300, view['material'])
+                    return dict(view, ticket=token)
+                ticket = self.previews.pop(data.get('ticket'), None)
+                graph.require(data.get('confirmed') is True and ticket and
+                              ticket[1] == data.get('material') == view['material'],
+                              'Review the current request before sending it to Codex.')
 
             def propose(prompt, schema):
+                graph.require(prompt == view['prompt'] and schema == view['schema'],
+                              'The model request changed. Review it again.')
                 graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
                 return self.infer(prompt, schema, cancel=lambda: self.stopping)
 
-            graph.require(type(data.get('keep', False)) is bool, 'Choose whether to save the proposal.')
             result = builder.propose(data['graph'], data['intent'], propose,
-                                     self.keep_proposal if data.get('keep') else None)
+                                     self.keep_proposal if keep else None, share=share)
             result['provenance'] = engine._provenance(result['provenance'])
             return result
         if op in ('save', 'pin', 'validate', 'start'):
@@ -493,6 +512,7 @@ def main():
             parser.error('Select a graph file up to 2 MB')
         try:
             initial = graph.validate(inspection.safe_numbers(graph.loads(args.open.read_bytes())))
+            privacy.screen(initial)
             if args.snapshot and graph.digest(initial) != args.snapshot:
                 parser.error('Saved snapshot changed')
         except (ValueError, RecursionError, TypeError):
