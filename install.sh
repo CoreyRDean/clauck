@@ -908,7 +908,7 @@ star_prompt() {
 confirm_plan() {
     local repo="$1"
     local version=""
-    [ -f "$repo/VERSION" ] && version=" ($(cat "$repo/VERSION" | tr -d '[:space:]'))"
+    [ -n "$repo" ] && [ -f "$repo/VERSION" ] && version=" ($(cat "$repo/VERSION" | tr -d '[:space:]'))"
 
     local legacy_note=""
     if [ -d "$HOME/.claude/scheduled-jobs" ] && [ ! -f "$HOME/.clauck/.version" ]; then
@@ -959,6 +959,18 @@ EOF
 main() {
     printf "%sclauck installer%s\n" "$C_BOLD" "$C_RESET"
     [ "$DRY_RUN" -eq 1 ] && printf "  %s[DRY RUN — no files will be written]%s\n" "$C_WARN" "$C_RESET"
+
+    # Preview before preflight, cloning, migrations, launchctl or the heartbeat.
+    # A piped script has no local checkout to inspect.
+    if [ "$DRY_RUN" -eq 1 ]; then
+        local source_dir=""
+        if [ -n "${BASH_SOURCE[0]:-}" ] && [ "${BASH_SOURCE[0]}" != bash ]; then
+            source_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        fi
+        confirm_plan "$source_dir"
+        say "Preview only. No preflight, downloads, registration or jobs ran."
+        return 0
+    fi
 
     preflight
 
