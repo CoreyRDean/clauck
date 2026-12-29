@@ -175,3 +175,49 @@ def decision(run, node, token, download=None):
                 canRevise=(node in plan.targets and plan.targets[node] in contributors
                            and states[plan.targets[node]]['revisions'] < engine.MAX_REVISIONS),
                 target=plan.targets.get(node), candidate=candidate, versions=versions)
+
+
+def bundles(run, selected=None):
+    """Offer a private final copy only if a human approved the entire archive."""
+    graph.require(run['status']=='completed', 'Finish the run before saving the final archive')
+    plan = engine._Plan(run['graph'])
+    states = run['states']
+    available, found = [], set()
+
+    def contains(value, info):
+        if type(value) is dict:
+            if value.get('sha256')==info['sha256'] and graph.digest(value)==graph.digest(info):
+                return True
+            return any(contains(v,info) for v in value.values())
+        return type(value) is list and any(contains(v,info) for v in value)
+
+    for event in run['events']:
+        if event['event']!='approve':
+            continue
+        gate = event['node']
+        state = states[gate]
+        if (state['status']!='completed' or state['version']!=event['version']
+                or plan.nodes[gate]['kind']!='human' or engine.answer_gate(plan.nodes[gate])):
+            continue
+        for key in sorted(plan.contributors(states,gate)-found):
+            node = plan.nodes[key]
+            op = node['config'].get('op')
+            if node['kind']!='script' or op not in ('bundle','documents'):
+                continue
+            info = states[key]['output']
+            if not contains(state['output'],info):
+                continue
+            entry = dict(node=key,gate=gate,sha256=info['sha256'],bytes=info['bytes'])
+            found.add(key)
+            if selected is None:
+                available.append(entry)
+            elif entry==selected:
+                # Verify the event sequence and all versions before recomputing.
+                packet.evidence(run)
+                incoming = plan.inputs(states,key)[0]
+                actual, raw = (packet.documents(incoming,node['config']['arg'])
+                               if op=='documents' else packet.bundle(incoming))
+                graph.require(graph.digest(info)==graph.digest(actual), 'Changed bundle')
+                return dict(entry,data=base64.b64encode(raw).decode())
+    graph.require(selected is None,'No matching approved archive')
+    return available

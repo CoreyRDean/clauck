@@ -183,5 +183,21 @@ class Work(unittest.TestCase):
         import base64
         review=inspection.decision(waiting,'gate',token,'zip')
         self.assertEqual(base64.b64decode(review['data']),data)
+        with self.assertRaises(ValueError):
+            inspection.bundles(waiting)
         self.service.action(rid,'approve','gate',token)
-        packet.evidence(self.service.advance(rid))
+        done=self.service.advance(rid)
+        archives=inspection.bundles(done)
+        self.assertEqual(len(archives),1)
+        self.assertEqual(base64.b64decode(inspection.bundles(done,archives[0])['data']),data)
+        with self.assertRaises(ValueError):
+            inspection.bundles(done,dict(archives[0],sha256='a'*64))
+        broken=copy.deepcopy(done)
+        broken['events']=[e for e in broken['events'] if e['event']!='approve']
+        self.assertFalse(inspection.bundles(broken))
+        partial=copy.deepcopy(done)
+        partial['states']['gate']['output'].pop('documents')
+        self.assertFalse(inspection.bundles(partial))
+        with self.assertRaises(ValueError):
+            inspection.bundles(partial,archives[0])
+        packet.evidence(done)

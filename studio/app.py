@@ -269,6 +269,10 @@ class Studio:
                 receipt = self.delivery.reconcile(occurrence, 'local')
             path = self.delivery.paths(occurrence)[0] / 'local.zip'
             return dict(receipt=receipt, path=str(path))
+        if op == 'approved-bundle':
+            graph.require(data.get('confirmPrivate') is True and type(data.get('archive')) is dict,
+                          'Confirm the selected private download')
+            return inspection.bundles(self.engine.read(key), data['archive'])
         if op == 'evidence':
             graph.require(data.get('confirmPrivate') is True, 'Confirm private download')
             data = packet.evidence(self.engine.read(key))
@@ -278,6 +282,7 @@ class Studio:
             result = self.engine.read(key)
             result['deliveryIds'] = []
             if result['status'] == 'completed':
+                result['approvedBundles'] = inspection.bundles(result)
                 for folder in self.delivery.root.iterdir():
                     if re.fullmatch('[a-f0-9]{32}', folder.name):
                         try:

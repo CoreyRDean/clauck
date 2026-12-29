@@ -1271,7 +1271,10 @@ function reportDialog(){
 }
 function exportControls(){
   if(run.status!=='completed') return '';
-  return '<hr><h3>Private evidence</h3><p>Includes the full journal. Keep it out of shared folders.</p>'+
+  const downloads=(run.approvedBundles||[]).map((item,i)=>'<hr><h3>Reviewed archive</h3>'+
+      '<p>'+esc(item.node)+' · '+esc(item.bytes)+' bytes · Approved at '+esc(item.gate)+'</p>'+
+      '<p class="mono">'+esc(item.sha256)+'</p>'+button('approvedBundle'+i,'Download reviewed ZIP','primary')).join('');
+  return downloads+'<hr><h3>Private evidence</h3><p>Includes the full journal. Keep it out of shared folders.</p>'+
       '<div class="row wrap">'+button('deliver','Save verified copy','primary')+button('proof','Download ZIP')+'</div>'+
       (run.deliveryWarning?'<p class="bad">'+esc(run.deliveryWarning)+'</p>':'')+
       (run.deliveryIds||[]).map((id,i)=>button('checkReceipt'+i,'Recheck copy · '+id.slice(0,12),'item')).join('');
@@ -1327,6 +1330,14 @@ function runPanel(){
     ${button('allRuns','All runs')}`;
   if($('report')) click('report',reportDialog);
   if($('deliver')) click('deliver',()=>deliveryDialog());
+  (run.approvedBundles||[]).forEach((archive,i)=>click('approvedBundle'+i,async()=>{
+    const id=run.id;
+    if(!confirm('Save this exact reviewed ZIP privately? Its contents can include original sources.')) return;
+    const file=await api('approved-bundle',{id,archive,confirmPrivate:true});
+    if(file.sha256!==archive.sha256) throw Error('The selected archive changed.');
+    await saveZip(file,'reviewed-'+file.sha256.slice(0,12));
+    if(id===run?.id) notify('Archive bytes match the reviewed digest.');
+  }));
   (run.deliveryIds||[]).forEach((id,i)=>click('checkReceipt'+i,()=>deliveryDialog(id)));
   if($('readCandidate')) click('readCandidate',()=>decisionReader(run.id,runNode,state.token));
   if($('proof')) click('proof',async()=>{
