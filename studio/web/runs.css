@@ -25,10 +25,12 @@ progress::-webkit-progress-value{background:#09877a;border-radius:5px}
 .traceBody .traceValue{font-size:12px;line-height:1.5;max-height:min(230px,33vh);user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;background:#f6f8fc;padding:9px;border:1px solid #e5eaf2;border-radius:8px;margin:4px 0 9px;overflow:auto}
 .tracePort{padding:7px 0 4px}
 .tracePort + .tracePort{border-top:1px solid var(--line)}
+.tracePort > .row,.traceLogHead{flex-wrap:wrap;row-gap:2px}
+.tracePort > .row strong,.traceLogHead small{flex:1 1 9em}
 .tracePort small{font-size:11px}
-.sourceStep{justify-content:flex-start;white-space:normal;word-break:break-all;text-align:left}
+.sourceStep{justify-content:flex-start;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
 .traceLog{list-style:none;margin:5px 0 0 4px;padding:0 0 0 12px;border-left:1px solid var(--line)}
-.traceLog li{position:relative;margin:0 0 12px;font-size:12px}
+.traceLog li{position:relative;margin:0 0 12px;font-size:12px;line-height:1.5}
 .traceLog li:before{position:absolute;left:-16px;top:5px;border-radius:50%;background:#93a6c2;width:7px;height:7px;content:''}
 .traceLog li:first-child:before{background:var(--blue)}
 .traceLog time,.traceLog .mono{display:block;color:#55667e;font-weight:450;font-variant-numeric:tabular-nums;font-size:11px}
@@ -41,3 +43,54 @@ progress::-webkit-progress-value{background:#09877a;border-radius:5px}
 #panel .runID{font-size:11px;margin:4px 0;user-select:all}
 #panel .executionList .item{padding:8px 4px}
 @media(max-width:900px){.runSegments button{font-size:11px}.runMeter small{font-size:10px}}
+
+/* Keep the original run actions reachable while reading long traces. */
+#panel:has(.runBar){padding-top:0;scroll-padding-top:84px}
+#panel:has(.runBar)>:first-child{padding-top:16px}
+#panel .runBar{position:sticky;top:0;z-index:2;background:white;padding:5px 0;border-block:1px solid var(--line)}
+#panel .runBar + hr{display:none}
+#panel .runBar + hr + .row{margin-top:12px}
+#panel .runBar button{padding:3px 6px}
+#panel .runBar #refresh{margin-left:auto}
+.runRoute{flex:1 0 100%;min-width:0;gap:3px}
+#panel .runRoute button{min-height:26px;font-size:12px;padding:2px 4px;color:var(--blue)}
+#panel .runRoute #jumpDetail{min-width:0;color:#455570;font-size:11px}
+#panel .executionList .item{border-left:3px solid transparent;padding-left:8px}
+#panel .executionList .item.active{border-left-color:var(--blue)}
+#panel .executionList .cut{white-space:normal}
+.traceLog .eventStep{display:block;min-height:24px;max-width:100%;text-align:left;padding:1px 3px;margin-left:-4px;white-space:normal;text-decoration:underline;text-underline-offset:2px}
+@media(max-height:480px),(max-width:660px){
+  #panel .runBar{position:static}
+  #panel:has(.runBar){scroll-padding-top:6px}
+}
+#panel .runHold{font-size:12px;color:#8e4603}
+
+/* Keep the cause and the action that can repeat a call together. */
+#panel .callRecovery{margin:10px 0;padding:10px 12px;border-left:3px solid var(--warning,#894506);border-radius:5px;background:var(--warning-bg,#fff2d8);overflow-wrap:anywhere}
+#panel .callRecovery strong,#panel .runBar #jumpProblem{color:var(--warning,#894506)}
+#panel .callRecovery .mono{font-size:11px;margin-top:2px}
+#panel .callRecovery p{font-size:12px;line-height:1.45;margin:6px 0}
+#panel .callRecovery .row{margin-top:9px}
+#panel .callRecovery button{font-size:12px;max-width:100%;white-space:normal}
+#panel .runBar #jumpProblem{font-weight:600;background:var(--warning-bg,#fff2d8)}
+
+/* Mark the destination when a run control moves focus. */
+#panel :is(.stepPath,.callRecovery,.traceLog li):focus{outline:2px solid var(--blue);outline-offset:3px}
+#panel .sourceCount,.traceLog .sourceReceipt{font-size:12px;line-height:1.5;margin:5px 0}
+.traceLog .sourceReceipt summary{cursor:pointer;color:var(--blue)}
+.traceLog .sourceReceipt div{user-select:text;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.traceLog .sourceReceipt small{display:block;margin-top:4px}
+
+.traceLog details.operatorNote {margin:5px 0;overflow-wrap:anywhere}
+.traceLog .operatorNote > summary {
+  color:var(--blue);font-size:inherit;letter-spacing:normal;text-transform:none;
+}
+.traceLog .operatorNote > summary:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+.traceLog .operatorNote > :not(summary) {
+  white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;tab-size:4;
+  max-height:none;overflow:visible;color:var(--text);
+  margin:3px 0;padding-inline-start:9px;border-inline-start:2px solid var(--edge);
+}
+@media (forced-colors:active) {
+  .traceLog .operatorNote > summary:focus-visible {outline-color:Highlight}
+}

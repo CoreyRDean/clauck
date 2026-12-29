@@ -2,6 +2,7 @@
 import argparse
 import base64
 import json
+import os
 from pathlib import Path
 import re
 
@@ -13,7 +14,7 @@ def inspect_job(data):
     raw = data.decode('utf-8-sig')
     lines = raw.splitlines()
     if not lines or lines[0] != '---' or '---' not in lines[1:]:
-        raise ValueError('Expected a Markdown job with frontmatter')
+        raise ValueError('Start the job with --- and add a second --- line after the settings.')
     result = dict(format='legacy-inspection/1', disabled=True,
                   original=base64.b64encode(data).decode(), sha256=sha(data),
                   producers=[], consumers=[], triggers=[], diagnostics=[])
@@ -41,10 +42,39 @@ def inspect_job(data):
 
 
 def restore(record):
+    if type(record) is not dict or type(record.get('original')) is not str:
+        raise ValueError('Use an inspection record that includes the original Markdown.')
     data = base64.b64decode(record['original'], validate=True)
     if inspect_job(data) != record or record['disabled'] is not True:
         raise ValueError('Changed inspection record')
     return data
+
+
+def inspect_file(path):
+    # Keep v1 archive reconstruction independent of new file-selection limits.
+    with path.open('rb') as handle:
+        data = handle.read(512_001)
+    if len(data) > 512_000:
+        raise ValueError('Choose a Markdown job of at most 512,000 bytes.')
+    if b'\0' in data:
+        raise ValueError('Remove binary data from the Markdown file.')
+    try:
+        return inspect_job(data)
+    except UnicodeDecodeError:
+        raise ValueError('Save a copy as UTF-8 Markdown and inspect that copy.') from None
+
+
+def archive(record, path):
+    text = restore(record).decode('utf-8-sig')
+    privacy.screen(text)
+    # A credential label and its default can be separate fields.
+    header = text.splitlines()
+    block = '\n'.join(header[1:header.index('---', 1)])
+    if re.search(r"""\binputs["']?\s*:""", block) and re.search(r"""\bdefault["']?\s*:""", block):
+        for name in re.findall(r"""\bname["']?\s*:\s*["']?([A-Za-z0-9_-]+)""", block):
+            privacy.screen({name: None})
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as handle:
+        json.dump(record, handle)
 
 
 if __name__ == '__main__':
@@ -52,11 +82,15 @@ if __name__ == '__main__':
     parser.add_argument('job', type=Path)
     parser.add_argument('--archive', type=Path)
     args = parser.parse_args()
-    report = inspect_job(args.job.read_bytes())
-    if args.archive:
-        privacy.screen(restore(report).decode('utf-8-sig'))
-        import os
-        with os.fdopen(os.open(args.archive, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w') as handle:
-            json.dump(report, handle)
+    try:
+        report = inspect_file(args.job)
+        if args.archive:
+            archive(report, args.archive)
+    except ValueError as error:
+        parser.error(str(error))
+    except FileExistsError:
+        parser.error('Choose a new archive name. The existing file was left in place.')
+    except OSError:
+        parser.error('Check the Markdown file, destination folder and available space.')
     print(json.dumps(dict(disabled=True, sha256=report['sha256'],
                           counts={k: len(report[k]) for k in ('producers','consumers','triggers','diagnostics')})))

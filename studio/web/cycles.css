@@ -23,3 +23,80 @@
 .fitNotice{border-color:#a8d5c6;background:#ecfaf3;color:#135844}
 #repairError{max-width:72%;font-size:12px}
 @media(max-width:720px){.comparePorts{grid-template-columns:1fr}}
+.comparePorts .io{padding-block:4px}
+.portDelta{flex-basis:100%;font-size:11px;font-weight:600;color:#90531a}
+.comparePorts .io:has(.portDelta){border-left:2px solid #d59547;padding-left:7px}
+.updateHeading label{display:flex;align-items:center;gap:8px;margin:0;white-space:nowrap}
+.updateHeading select{margin:0;width:auto}
+.updateChecks{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.updateChecks>*{flex:1 1 280px;margin:0}
+.updateChecks label{margin:7px 0 0}
+/* Cycle update preview */
+.updateHeading > *, .updateChecks > *, .comparePorts > *, .comparePorts .interfaces > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.updateHeading .grow { flex: 1 1 14rem }
+.updateHeading label { flex-wrap: wrap; white-space: normal; color: inherit }
+.updateHeading select { max-width: 100%; min-width: 0 }
+.updateChecks .broken {
+  color: var(--error, #912c21);
+  background: var(--error-bg, #fff0e8);
+  border-color: currentColor;
+}
+.updateChecks .broken:has(#acceptPorts) {
+  color: var(--warning, #763d0d);
+  background: var(--warning-bg, #fff2d8);
+}
+.updateChecks .fitNotice {
+  color: var(--ok, #285a32);
+  background: var(--ok-bg, #edf5e2);
+  border-color: currentColor;
+}
+.updateChecks .broken ul { padding-inline-start: 1.3em; margin: 8px 0 0 }
+.updateChecks .broken li + li { margin-top: 6px }
+.updateChecks .broken label {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+.updateChecks #acceptPorts { flex: none; margin: 2px 0 0 }
+.comparePorts > div { font-weight: 650 }
+.comparePorts .interfaces {
+  margin: 6px 0 0;
+  background: var(--subtle, #faf5eb);
+  color: var(--text, #372e24);
+  border-color: var(--line);
+  font-weight: 400;
+}
+.comparePorts .io code { color: inherit; min-width: 0 }
+.comparePorts .io small { color: var(--muted); font-size: 12px }
+.comparePorts .io:has(.portDelta) { border-left-color: var(--warning, #763d0d) }
+.comparePorts .portDelta { color: var(--warning, #763d0d); font-size: 12px }
+.updateScope { border-block-start: 1px solid var(--line); padding-top: 12px }
+.updateActions { flex-wrap: wrap }
+.updateActions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere }
+#modal:has(.updateHeading) :focus-visible {
+  outline: 2px solid var(--text, #372e24);
+  outline-offset: 3px;
+  scroll-margin: 8px;
+}
+@media (forced-colors: active) {
+  #modal:has(.updateHeading) :focus-visible { outline-color: Highlight }
+}
+@media (max-width: 720px) {
+  .comparePorts { grid-template-columns: minmax(0, 1fr) }
+}
+@media (max-width: 480px) {
+  .comparePorts .interfaces { grid-template-columns: minmax(0, 1fr) }
+  .updateActions .grow { display: none }
+  .updateActions button { flex: 1 1 100% }
+  .updateHeading label, .updateHeading select { width: 100% }
+}
+
+.repairSummary button { width: 100%; white-space: normal; margin-top: 6px }
+.repairSummary p { overflow-wrap: anywhere }

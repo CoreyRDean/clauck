@@ -24,9 +24,24 @@ _PATTERN = re.compile(
     r'|\b(?:authorization|proxy-authorization)\s*[:=]\s*["\']?(?:basic|bearer)\s+\S+'
     r'|\bbearer\s+[a-z0-9._~+/-]{12,}'
     r'|\b(?:https?|postgres(?:ql)?|mysql|redis)://[^\s/:@"\']+:[^\s/@"\']+@'
-    r'|(?:^|[^a-z0-9])' + _LABEL + r'["\']?\s*[:=]\s*["\']?[^\s"\'}\],]{2,}',
+    r'|(?:^|[^a-z0-9])' + _LABEL + r'["\']?\s*[:=]\s*'
+    r'(?:"[^"]|\'[^\']|["\']?[^\s"\'}\],]{2,})',
     re.I | re.ASCII)
 _ESCAPES = re.compile(r'\\u([a-fA-F0-9]{4})|\\(["\\/])')
+
+
+# Every _PATTERN alternative requires at least one of these ASCII fragments.
+# Use fast substring search to skip the full expression on long plain text.
+_MARKERS = ('private', 'gh', 'github', 'sk-', 'xox', 'akia', 'asia', 'authorization',
+            'bearer', '://', 'key', 'token', 'secret', 'password', 'passwd')
+
+
+def _matches(value):
+    if len(value) >= 8192 and value.isascii():
+        lower = value.lower()
+        if not any(fragment in lower for fragment in _MARKERS):
+            return False
+    return _PATTERN.search(value)
 
 
 def _decode(match):
@@ -37,7 +52,7 @@ def _text(value):
     # Also inspect common escaped JSON values inside document maps, fixture
     # definitions and serialized replies. Limit work on nested encodings.
     for _ in range(5):
-        if _PATTERN.search(value):
+        if _matches(value):
             raise Sensitive()
         if '\\' not in value:
             return
@@ -45,7 +60,9 @@ def _text(value):
         if decoded == value:
             return
         value = decoded
-    raise Sensitive()
+    # Inspect the fifth result. Reject any remaining encoded layer.
+    if _matches(value) or _ESCAPES.search(value):
+        raise Sensitive()
 
 
 def screen(value):

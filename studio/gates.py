@@ -143,6 +143,21 @@ def answers(candidate, values):
     return graph.loads(raw)
 
 
+def validate_draft(candidate, values):
+    """Allow incomplete text and JSON. Selections must fit their controls."""
+    items = {f['id']: f for f in fields(candidate)}
+    _check(values.keys() <= items.keys(), 'Check the input names.')
+    for key, value in values.items():
+        field = items[key]
+        kind = field['kind']
+        if value is None or (kind == 'multiple' and value == []):
+            continue
+        if kind in ('toggle', 'choice', 'multiple'):
+            _answer(field, value)
+        else:
+            _check(type(value) is str, 'Expected draft text for ' + field['label'] + '.')
+
+
 def parse(candidate, raw):
     items = fields(candidate)
     _check(type(raw) is dict and raw.keys() == {f['id'] for f in items}, 'Check the input names.')

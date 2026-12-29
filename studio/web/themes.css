@@ -1,0 +1,378 @@
+/* Shared colors. The accent marks actions and selection. Node and outcome colors stay stable. */
+:root {
+  color-scheme: light;
+  --surface: #fff;
+  --canvas: #f7f9fc;
+  --subtle: #eff2f7;
+  --text: #202735;
+  --muted: #56647a;
+  --line: #dfe3eb;
+  --edge: #78859a;
+  --dot: #ccd4e2;
+  --wire: #7485a2;
+  --orange: #9b3c0a;
+  --cobalt: #274fd6;
+  --lagoon: #006d71;
+  --iris: #7340bd;
+  --rose: #ae315c;
+  --on-accent: #fff;
+  --ok: #056552;
+  --ok-bg: #e1f7ed;
+  --warning: #894506;
+  --warning-bg: #fff2d8;
+  --error: #a02e26;
+  --error-bg: #ffebea;
+  --blue: var(--orange);
+  --wash: color-mix(in srgb, var(--blue) 8%, var(--surface));
+  --halo: color-mix(in srgb, var(--blue) 15%, transparent);
+  color: var(--text);
+  background-color: var(--surface);
+  accent-color: var(--blue);
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --surface: #282624;
+  --canvas: #1e1d1b;
+  --subtle: #34312d;
+  --text: #f4ebd7;
+  --muted: #c6bba5;
+  --line: #4a463f;
+  --edge: #8e877b;
+  --dot: #46423c;
+  --wire: #b4a791;
+  --orange: #ff994f;
+  --cobalt: #9abaff;
+  --lagoon: #64d9cf;
+  --iris: #caacff;
+  --rose: #ff9fbe;
+  --on-accent: #24190e;
+  --ok: #b6ce94;
+  --ok-bg: #303d2a;
+  --warning: #f4d37d;
+  --warning-bg: #44371d;
+  --error: #ffa392;
+  --error-bg: #4a2825;
+  --wash: color-mix(in srgb, var(--blue) 14%, var(--surface));
+  --shadow: 0 2px 6px #0002, 0 12px 28px #0003;
+}
+:root[data-accent=cobalt] { --blue: var(--cobalt) }
+:root[data-accent=lagoon] { --blue: var(--lagoon) }
+:root[data-accent=iris] { --blue: var(--iris) }
+:root[data-accent=rose] { --blue: var(--rose) }
+:root[data-more-contrast] {
+  --text: #070b14;
+  --muted: #263248;
+  --line: #707c91;
+  --edge: #4d5b72;
+  --wire: #37445c;
+  --surface: #fff;
+}
+:root[data-more-contrast][data-theme=dark] {
+  --text: white;
+  --muted: #fff1d9;
+  --line: #b9ae9b;
+  --edge: #dacca9;
+  --wire: #f7edd8;
+  --surface: #12110f;
+  --canvas: #000;
+}
+:root[data-reduce-motion] *,
+:root[data-reduce-motion] *::before,
+:root[data-reduce-motion] *::after {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* Appearance sheet */
+#appearance { color: var(--muted); flex: none }
+#appearance svg { display: block }
+#appearance:hover, body:has(#appearancePanel[open]) #appearance { color: var(--blue); background: var(--wash) }
+#appearancePanel {
+  width: min(346px, 94vw);
+  max-height: calc(100vh - 76px);
+  margin: 58px 14px auto auto;
+  padding: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  box-shadow: 0 2px 6px #07172914, 0 16px 48px #07172933;
+  overscroll-behavior: contain;
+}
+#appearancePanel::backdrop { background: transparent; backdrop-filter: none }
+#appearancePanel output { font-size: 12px; color: var(--muted) }
+#appearancePanel fieldset { border: none; padding: 0; margin: 16px 0; min-width: 0 }
+#appearancePanel legend { padding: 0 0 7px; font-weight: 600; font-size: 12px }
+#appearancePanel label {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  align-items: center;
+  color: var(--text);
+  cursor: pointer;
+}
+.themeChoices { display: flex; flex-wrap: wrap; gap: 6px }
+.themeChoices label {
+  flex: 1 0 54px;
+  min-width: 0;
+  position: relative;
+  flex-direction: column;
+  border-radius: 9px;
+  padding: 6px 4px;
+  border: 1px solid var(--line);
+}
+.themeChoices label:hover { background: var(--subtle) }
+#appearancePanel label:has(input[type=radio]:checked) {
+  border-color: var(--blue);
+  color: var(--blue);
+  box-shadow: 0 0 0 1px var(--blue);
+  background: var(--wash);
+}
+.themeChoices input { position: absolute; inset: 0; opacity: 0; margin: 0; width: 100%; height: 100%; cursor: pointer }
+.themeChoices label:has(:focus-visible) { outline: 2px solid var(--blue); outline-offset: 3px }
+.themeSample { pointer-events: none; position: relative }
+input[name=mode] + .themeSample {
+  width: 100%;
+  height: 40px;
+  --sample-light: #eef2fa;
+  --sample-dark: #1e1d1b;
+  background: linear-gradient(#7485a2 0 0) center/46% 1px no-repeat,
+    linear-gradient(to right, var(--sample-light) 50%, var(--sample-dark) 50%);
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px #8b98ac4a;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10%;
+}
+input + [data-sample=light].themeSample { --sample-dark: #eef2fa }
+input + [data-sample=dark].themeSample { --sample-light: #1e1d1b }
+input[name=mode] + .themeSample::before, input[name=mode] + .themeSample::after {
+  content: "";
+  width: 32%;
+  height: 13px;
+  border: 1px solid #7485a2;
+  border-radius: 4px;
+  background: white;
+  box-shadow: 0 1px 3px #10204022;
+}
+input[name=mode] + [data-sample=dark]::before,
+input[name=mode] + :not([data-sample=light])::after { background: #34312d; border-color: #b4a791 }
+input[name=accent] + .themeSample { width: 22px; height: 22px; border-radius: 50%; background: var(--sample) }
+[data-sample=orange] { --sample: var(--orange) }
+[data-sample=cobalt] { --sample: var(--cobalt) }
+[data-sample=lagoon] { --sample: var(--lagoon) }
+[data-sample=iris] { --sample: var(--iris) }
+[data-sample=rose] { --sample: var(--rose) }
+input[name=accent]:checked + .themeSample::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  top: 4px;
+  width: 5px;
+  height: 10px;
+  border: solid var(--on-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.themeAccess { border-block: 1px solid var(--line); padding-block: 8px; margin-bottom: 14px }
+.themeAccess label { min-height: 32px }
+.themeAccess small { margin-left: auto }
+.themeAccess input { width: 16px; height: 16px; margin: 0 3px 0 0; cursor: pointer }
+.themeAccess label:has(:disabled), .themeAccess input:disabled { cursor: default }
+@media (forced-colors: active) {
+  .themeChoices label:has(:checked) { text-decoration: underline 2px; text-underline-offset: 2px }
+  .themeChoices label:has(:focus-visible) { outline: 2px dashed CanvasText; outline-offset: 2px }
+  .themeSample { forced-color-adjust: none }
+}
+
+/* Shared editor surfaces */
+:focus-visible { outline-color: var(--blue) }
+#intent:focus-visible, #graphSearch:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+textarea:disabled {
+  background: var(--subtle);
+  color: var(--muted);
+  -webkit-text-fill-color: currentColor;
+  opacity: 1;
+  cursor: not-allowed;
+}
+.brand rect { fill: var(--blue) }
+.brand path { stroke: var(--on-accent) }
+button:hover { background: var(--subtle) }
+button:active { background: var(--wash) }
+.primary { background: var(--blue); color: var(--on-accent) }
+.primary:focus-visible { outline-offset: 3px }
+.primary:enabled:hover { background: color-mix(in srgb, var(--blue) 80%, var(--text)) }
+.primary:enabled:active { background: color-mix(in srgb, var(--blue) 88%, var(--on-accent)) }
+.primary:disabled {
+  background: var(--subtle);
+  color: var(--muted);
+  border-color: var(--line);
+  opacity: 1;
+  box-shadow: none;
+}
+.raised, dialog, .seg .active { background: var(--surface); color: var(--text) }
+.seg, #inboxCount, #mode, pre, .badge { background: var(--subtle) }
+#add, #inbox, #saveAs, label { color: var(--text) }
+#stage, #outline, #hint { background-color: var(--canvas) }
+#stage { background-image: radial-gradient(circle, var(--dot) .85px, transparent 1px) }
+#outline .item, #compose, input, textarea, select, .usageCard {
+  border-color: var(--edge);
+  color: var(--text);
+  background-color: var(--surface);
+}
+#outline .active, #compose:focus-within { border-color: var(--blue) }
+#outline .item:is(.active,:hover) { background: var(--wash); color: var(--blue) }
+#compose { box-shadow: var(--shadow) }
+::placeholder { color: var(--muted); opacity: 1 }
+#providerLine, #reviewSend, .foot { color: var(--muted) }
+#draftLine, .good, .savedDraft, .draftTools { color: var(--ok) }
+#locateIssue { color: var(--blue) }
+#thread .messageBody.error, .bad, .danger { color: var(--error) }
+.draftTools:has(#saveDraft:not([hidden])) { color: var(--warning) }
+#requestStack { background: var(--subtle) }
+#requestStack label { color: var(--muted) }
+#draftLine.issue, #inbox.pending { color: var(--warning); background: var(--warning-bg) }
+.pending #inboxCount { color: var(--warning-bg); background: var(--warning) }
+#providerStatus:not(:empty) { color: var(--text); background: var(--subtle) }
+.usageCard strong { color: var(--text) }
+.usageCard:has(:checked), #followRun[aria-pressed=true] { border-color: var(--blue); background: var(--wash) }
+#usageAdjust, .foot { border-color: var(--line) }
+.node { border-color: var(--edge) }
+#nodes .node { color: var(--text); background: var(--surface) }
+.node.selected, .node.running:not(.selected) {
+  box-shadow: 0 0 0 1px var(--blue), 0 0 0 5px var(--halo), var(--shadow);
+}
+:root[data-theme=dark] :is(.input,.cycle) { --ink: #b6ce94; --bg: #303d2a }
+:root[data-theme=dark] :is(.agent,.review) { --ink: #e1b6cf; --bg: #482e3f }
+:root[data-theme=dark] :is(.human,.check) { --ink: var(--warning); --bg: var(--warning-bg) }
+:root[data-theme=dark] :is(.script,.loop,.repeat) { --ink: #e5cfad; --bg: #483e31 }
+.port:not(.out) { background: var(--surface); border-color: var(--wire) }
+.port { box-shadow: 0 0 0 3px var(--surface) }
+.port:hover, .port.armed { border-color: var(--blue); box-shadow: 0 0 0 6px var(--halo) }
+.link { stroke: var(--wire) }
+.related .link { stroke: var(--blue) }
+g text { fill: var(--muted); stroke: var(--canvas) }
+.badge:is(.completed,.approved,.insert), #activeRuns { background: var(--ok-bg); color: var(--ok) }
+.badge:is(.waiting,.paused,.uncertain,.limited,.interrupted,.unverified) { background: var(--warning-bg); color: var(--warning) }
+.badge:is(.failed,.rejected,.remove) { background: var(--error-bg); color: var(--error) }
+.badge.running { background: var(--wash); color: var(--blue) }
+:root[data-theme=dark] #toast { background: var(--text); color: var(--surface) }
+
+/* Inspector, saved graphs, and run history */
+.plan, .archive, .replayHead, blockquote, .copySource, #graphSearch,
+#graphPreview, .traceBody .traceValue, .sampleLine, .configAction, .inputSummary,
+.programSteps fieldset, .docLine :is(select,input):disabled, .interfaces, .rowBadge,
+.versionTag, .taskSpace, .formSummary, .previewPane, .modeLine, .requestTitle,
+.oldNew .pair > div:first-child {
+  background-color: var(--subtle);
+  border-color: var(--line);
+  color: var(--text);
+}
+#archiveView p, .replayHead .mono, .traceLog time, .traceLog .mono, .runSegments button,
+.libraryEntry small, .libraryEntry .entryOrigin, .copySource small, .docLine > small,
+.address span, .io small, .branchList small, .roadmap .planBar, .taskSpace button small,
+.taskSpace button .taskOutput, .taskDetails > .row > span, .depends, .taskDetails dt,
+.runtime, .queueBar, .requestTitle .caps, .question legend small, .question .detail,
+.question .fieldMeta .mono, .outputKey, .quiet, #stepFooter .quiet { color: var(--muted) }
+.reading summary, .assessments summary, .io code, .formSummary .mono,
+:is(.originals,#notes,.prefill) > summary, .questionText, .optionBody strong,
+.sourceText, .downstream span:not(.caps) { color: var(--text) }
+.address button:disabled { color: var(--text) !important }
+.scope, #archiveView button[aria-pressed=true], .rowBadge.saved, .rowBadge.file,
+.libraryEntry[aria-selected=true] .versionTag, .programSteps fieldset > legend,
+.valueRow .openValue, .updatePill, .updateAction, .depends button,
+.taskSpace button[aria-pressed=true], .answerCard:has(:checked) {
+  background: var(--wash);
+  color: var(--blue);
+  border-color: var(--blue);
+}
+.replayHead .caps, #graphRows .libraryEntry[aria-selected=true] strong { color: var(--blue) }
+.proofStats div, #graphRows .libraryEntry[aria-selected=true], blockquote,
+.reading blockquote, .stepPalette .item:hover, .answerCard:hover { border-color: var(--blue) }
+#graphSearch:focus { background: var(--surface); box-shadow: 0 0 0 2px var(--halo) }
+.miniGraph {
+  background: radial-gradient(var(--dot) .8px, transparent .8px) 0 0/13px 13px var(--surface);
+  border-color: var(--line);
+}
+.miniGraph path, .taskMap path { stroke: var(--wire) }
+.miniGraph rect[class] { fill: var(--bg, var(--wash)); stroke: var(--ink, var(--blue)) }
+#runRows .runRow:hover { border-color: var(--blue); background: var(--wash) }
+.runMeter .inFlight { color: var(--ok) }
+#runWarning, #panel .runHold, .portDelta, .roadmap .noteBar small, .taskSpace button.blockedTask small,
+#place, .revisionNotice { color: var(--warning) }
+#panel .runRoute #jumpDetail { color: var(--muted) }
+#panel .runBar, #scheduleWorkspace .sc-decision, #stepWorkspace .fileHead, .valueEditor .address, .valueRow, .portList span,
+.taskSpace button, .answerCard, .previewPane .decisionForm,
+:is(.decisions,.designer) > div.row:first-child, :is(.decisions,.designer) .footer {
+  background-color: var(--surface);
+  border-color: var(--line);
+}
+.roadmap .planBar button[aria-pressed=true], .modeLine .active {
+  background: var(--surface);
+  color: var(--blue);
+}
+.taskMap { background-image: radial-gradient(var(--dot) .7px, transparent .7px) }
+.roadmap .planBar .holdMode[aria-pressed=true], .roadmap .holdResult, .taskSpace .blockedTask {
+  background: var(--warning-bg);
+  border-color: var(--warning);
+  color: var(--warning);
+}
+#nodes .node.member, #outline .member, .branchList label:has(input:checked),
+.rowBadge.pinned, .fitNotice, .original, .tableFrame caption, .tableFrame th {
+  background: var(--ok-bg);
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.sourceTitle { color: var(--ok) }
+#wires .brokenWire .link { stroke: var(--error) }
+#wires .brokenWire text, #outline .brokenWire { fill: var(--error); color: var(--error) }
+.broken, #fileError:not(:empty), #stepWorkspace p.bad:not(:empty),
+:is(.decisions,.designer) #error, #stale {
+  background: var(--error-bg);
+  border-color: var(--error);
+  color: var(--error);
+}
+.ticket { border-color: var(--line) }
+.guidance, .guidance.intro {
+  background: color-mix(in srgb, var(--iris) 10%, var(--surface));
+  border-color: var(--iris);
+  color: var(--text);
+}
+.guidance small { color: var(--iris) }
+dialog.stacked {
+  box-shadow: 0 -12px 0 -5px var(--surface), 0 -13px 0 -5px var(--edge),
+    0 -24px 0 -10px var(--subtle), 0 18px 90px #080c193d;
+}
+
+/* Command, welcome, and form previews */
+#commandResults [aria-selected=true],
+#commandResults [aria-selected=true] small { color: var(--on-accent) }
+.welcomeFlow {
+  background: radial-gradient(circle, var(--dot) .85px, transparent 1px) center/14px 14px var(--canvas);
+}
+.welcomeFlow > span + span::before { background: var(--wire) }
+.welcomeCaption button:hover, #welcomeResume:first-child:hover {
+  background: var(--blue);
+  color: var(--on-accent);
+}
+.welcomeCaption button:hover svg, #welcomeResume:first-child:hover :is(svg, small) { color: inherit }
+.designer #sampleOutput { background: var(--surface); color: var(--ok) }
+.designer .question:has(.sampleError:not([hidden])) { border-color: var(--error) }
+.draftEntry small.bad { color: var(--error) }
+
+/* Exact changes also appear outside dialogs in the revision inspector. */
+.mono.insert { color: var(--ok); background: var(--ok-bg) }
+.mono.remove { color: var(--error); background: var(--error-bg) }
+#stepWorkspace input[data-incomplete] { border-color: var(--error) }
+.branchList input { accent-color: var(--ok) }
+.comparePorts .io:has(.portDelta) { border-left-color: var(--warning) }
+#runRows progress, .runMeter progress { background: var(--subtle); accent-color: var(--ok) }
+progress::-webkit-progress-bar { background: var(--subtle) }
+progress::-webkit-progress-value { background: var(--ok) }
+.runMeter .inFlight::before { background: var(--ok) }
+.traceLog li::before { background: var(--wire) }
+:root[data-theme=dark] #modal::backdrop { background: rgb(0 0 0 / 55%) }
+.traversed:not(.selected) .link { stroke: var(--ok) }

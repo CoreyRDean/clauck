@@ -1,0 +1,74 @@
+/* Preserve card bounds, wire hit areas and keyboard focus throughout. */
+.studioCue, .studioCue * { pointer-events: none; user-select: none }
+.studioCue { opacity: 0 }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  :root:not([data-reduce-motion]) button:is(.primary, #save, #inbox, #saveAs):enabled {
+    transition: background-color 130ms ease, color 130ms ease, scale 155ms cubic-bezier(.2,.8,.3,1);
+  }
+  :root:not([data-reduce-motion]) button:is(.primary, #save, #inbox, #saveAs):enabled:active:not([aria-disabled=true]) {
+    scale: .976;
+    transition-duration: 65ms;
+  }
+  :root:not([data-reduce-motion]) #nodes > .node {
+    transition: background-color 140ms ease, border-color 130ms ease;
+  }
+
+  /* pathLength normalizes each routed shaft. A short bright stroke travels once. */
+  #wires .motionTrace {
+    fill: none;
+    stroke: var(--orange, #aa480f);
+    stroke-width: 3.8;
+    stroke-linecap: round;
+    stroke-dasharray: 10 110;
+    animation: studioTrace 600ms cubic-bezier(.3,.04,.2,1) both;
+  }
+  @keyframes studioTrace {
+    0% { stroke-dashoffset: 10; opacity: 0 }
+    13%, 76% { opacity: 1 }
+    100% { stroke-dashoffset: -100; opacity: 0 }
+  }
+
+  .motionRim {
+    position: absolute;
+    inset: 1px;
+    border-radius: inherit;
+    border: 2px solid var(--orange, #aa480f);
+    animation: studioSettle 390ms cubic-bezier(.18,.72,.22,1) both;
+  }
+  .motionRim.motionStart { animation-delay: 255ms }
+  .motionRim.motionDone { border-color: var(--ok) }
+  .motionRim.motionDecision { border-color: var(--warning); animation-duration: 520ms }
+  @keyframes studioSettle {
+    0% { opacity: 0; transform: scale(1.045) }
+    28% { opacity: .88 }
+    100% { opacity: 0; transform: scale(1) }
+  }
+
+  .motionFan {
+    position: absolute;
+    top: 0;
+    right: 24px;
+    width: 0;
+    height: 0;
+    opacity: 1;
+  }
+  .motionFan i {
+    position: absolute;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--orange, #aa480f);
+    animation: studioFleck 535ms ease-out both;
+  }
+  .motionFan i:nth-child(1) { --dx: -23px; --dy: -16px }
+  .motionFan i:nth-child(2) { --dx: -12px; --dy: -26px; animation-delay: 33ms }
+  .motionFan i:nth-child(3) { --dx: 1px; --dy: -32px; background: var(--warning); animation-delay: 8ms }
+  .motionFan i:nth-child(4) { --dx: 12px; --dy: -22px; animation-delay: 46ms }
+  .motionFan i:nth-child(5) { --dx: 21px; --dy: -14px; animation-delay: 16ms }
+  @keyframes studioFleck {
+    0% { transform: translate(0, 0) scale(.45); opacity: 0 }
+    14% { opacity: 1 }
+    49% { transform: translate(calc(var(--dx) * .68), var(--dy)) scale(1); opacity: .94; animation-timing-function: ease-in }
+    100% { transform: translate(var(--dx), calc(var(--dy) + 10px)) scale(.45); opacity: 0 }
+  }
+}

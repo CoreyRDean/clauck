@@ -1,0 +1,46 @@
+section.planSummary {
+  min-inline-size: 0;
+  margin-block: .75rem;
+  padding: .5rem clamp(.5rem, 3vw, 1rem);
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--surface, white);
+  color: var(--text, inherit);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+section.planSummary p {
+  margin-block: .35rem;
+  font-size: 1rem;
+  color: inherit;
+}
+section.planSummary details {
+  margin-block: .4rem 0;
+  border-block-start: 1px solid var(--line);
+}
+section.planSummary details > summary {
+  padding-block: .55rem;
+  color: inherit;
+  font-size: 1rem;
+  line-height: 1.5;
+  letter-spacing: normal;
+  text-transform: none;
+}
+section.planSummary details > summary::marker,
+section.planSummary ul > li::marker { color: var(--blue) }
+section.planSummary details > summary:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+section.planSummary ul {
+  padding-inline-start: 1.35em;
+  margin-block: 0 .4rem;
+}
+section.planSummary ul > li + li { margin-block-start: .45rem }
+section.planSummary ul > li > strong { font-weight: 650 }
+section.planSummary ul > li > small {
+  display: block;
+  font-size: .95rem;
+  color: var(--muted);
+  white-space: pre-wrap;
+}

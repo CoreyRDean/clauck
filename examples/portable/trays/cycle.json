@@ -1,0 +1,102 @@
+{
+  "format": 1,
+  "version": "1.0.0",
+  "name": "Count seedlings in a tray",
+  "nodes": [
+    {
+      "id": "tray",
+      "label": "Tray record",
+      "kind": "input",
+      "x": 60,
+      "y": 160,
+      "out": "object",
+      "config": {}
+    },
+    {
+      "id": "label",
+      "label": "Read the tray label",
+      "kind": "script",
+      "x": 330,
+      "y": 60,
+      "out": "text",
+      "config": {
+        "op": "field",
+        "arg": "label"
+      }
+    },
+    {
+      "id": "seedlings",
+      "label": "Read the list of seedlings",
+      "kind": "script",
+      "x": 330,
+      "y": 300,
+      "out": "array",
+      "config": {
+        "op": "field",
+        "arg": "seedlings"
+      }
+    },
+    {
+      "id": "count",
+      "label": "Count seedlings",
+      "kind": "script",
+      "x": 600,
+      "y": 300,
+      "out": "number",
+      "config": {
+        "op": "count",
+        "arg": ""
+      }
+    },
+    {
+      "id": "summary",
+      "label": "Tray summary",
+      "kind": "script",
+      "x": 870,
+      "y": 160,
+      "out": "object",
+      "config": {
+        "op": "collect",
+        "arg": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "tray",
+      "to": "label",
+      "port": "tray",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "tray",
+      "to": "seedlings",
+      "port": "tray",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "seedlings",
+      "to": "count",
+      "port": "seedlings",
+      "type": "array",
+      "when": "always"
+    },
+    {
+      "from": "label",
+      "to": "summary",
+      "port": "label",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "count",
+      "to": "summary",
+      "port": "count",
+      "type": "number",
+      "when": "always"
+    }
+  ],
+  "packages": {}
+}

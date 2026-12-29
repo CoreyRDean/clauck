@@ -8,6 +8,47 @@ const CycleEditor=(()=>{
     const child=pinned(n)?g.packages[n.config.pin]:null;
     return child?{ins:child.nodes.filter(k=>k.kind==='input'),outs:sinks(child)}:{ins:[],outs:[]};
   }
+  // Recognize what the wire does. Saved graphs have no extraction history.
+  function returnValue(n,g=graph){
+    if(n?.kind!=='script'||n.config?.op!=='identity'||n.config.arg!==''||n.config.target) return null;
+    const links=g.edges.filter(e=>e.to===n.id||e.from===n.id);
+    const [wire]=links;
+    if(links.length!==1||wire.to!==n.id||wire.port!=='value'||wire.when!=='always'||wire.type!==n.out) return null;
+    const source=g.nodes.find(step=>step.id===wire.from);
+    if(source?.kind!=='cycle') return null;
+    const child=g.packages?.[source.config?.pin];
+    if(!child?.nodes||!child.edges) return null;
+    const internal=new Set(child.edges.map(edge=>edge.from));
+    const outputs=child.nodes.filter(step=>!internal.has(step.id));
+    const output=outputs.find(step=>step.id===n.id);
+    if(!output||output.out!==n.out||source.out!==(outputs.length>1?'object':output.out)) return null;
+    if(wire.outlet!==(outputs.length>1?output.id:undefined)) return null;
+    return {source,output};
+  }
+  function alias(e){
+    const {ins}=ports(node(e.to));
+    return ins.length===1&&ins[0].id!==e.port?ins[0].id:'';
+  }
+  function inputLabel(e){
+    const expected=alias(e);
+    return expected?expected+' (alias '+e.port+')':e.port;
+  }
+  function aliasSummary(aliases,digest){
+    const items=aliases??graph.edges.filter(alias).map(e=>({node:e.to,port:e.port,expected:alias(e)}));
+    if(!items.length) return '';
+    return '<h3>Cycle input aliases</h3>'+items.map(item=>{
+      const scope=item.graphDigest&&item.graphDigest!==digest?'Nested graph '+item.graphDigest.slice(0,12)+' · ':'';
+      return '<p>'+esc(scope+item.node+'.'+item.expected+' receives the wire saved as '+item.port)+'.</p>';
+    }).join('')+'<p>To replace an alias, select the wire and choose the pinned input in the inspector. For a nested graph, edit a new version of that graph.</p>';
+  }
+  function inputField(e){
+    if(!pinned(node(e.to))) return field('port','Input name',e.port);
+    const {ins}=ports(node(e.to)),expected=alias(e);
+    const old=ins.some(p=>p.id===e.port)?'':`<option selected disabled value="">${esc(expected?'Alias '+e.port+' → '+expected:e.port+' · missing')}</option>`;
+    return `<label>Cycle input<select id="port">${old}${ins.map(p=>
+      `<option ${e.port===p.id?'selected':''} value="${esc(p.id)}">${esc(p.id+' · '+p.out)}</option>`).join('')}</select></label>`+
+      (expected?'<p>Choose '+esc(expected)+' to replace the saved alias.</p>':'');
+  }
   function wireType(e,g=graph){
     const source=node(e.from,g);
     return e.outlet?ports(source,g).outs.find(o=>o.id===e.outlet)?.out:source?.out;
@@ -31,16 +72,45 @@ const CycleEditor=(()=>{
       }
     }).catch(error=>{if(scope===epoch) notify(error.message);});
   }
-  function describe(p){
-    const list=values=>Object.entries(values).map(([k,v])=>`<div class="io"><code>${esc(k)}</code><small>${esc(v)}</small></div>`).join('');
-    return `<div class="interfaces"><div><h3>Inputs</h3>${list(p.inputs)}</div><div><h3>Outputs</h3>${list(p.outputs)}</div></div>`;
+  function describe(p,other,marker){
+    const list=(values,peer)=>Object.entries(values).map(([k,v])=>{
+      const state=!peer?'':!Object.hasOwn(peer,k)?marker:peer[k]!==v?'Type changed':'';
+      return `<div class="io"><code>${esc(k)}</code><small>${esc(v)}</small>
+        ${state?`<span class="portDelta">${state}</span>`:''}</div>`;
+    }).join('')||'<small>None</small>';
+    return `<div class="interfaces"><div><h3>Inputs</h3>${list(p.inputs,other?.inputs)}</div><div><h3>Outputs</h3>${list(p.outputs,other?.outputs)}</div></div>`;
+  }
+  function canRestore(n){
+    const before=past.at(-1);
+    return !!n&&!!before&&!before.repair&&!locked&&!snapshot&&!saving&&repair?.id===n.id&&
+      repair.pin===n.config.pin&&node(n.id,before.graph)?.config.pin===repair.previous;
   }
   function summary(n){
+    if(repair?.id===n.id&&pinned(n)&&!locked){
+      return `<div class="broken repairSummary"><strong>Unsaved repair</strong>
+        <p id="repairDetail">${esc(repair.error)}</p>
+        <p>Save and Run stay off until the parent passes validation.</p>
+        ${canRestore(n)?button('restorePin','Restore previous pin','raised'):'<p>Undo reverses one edit at a time.</p>'}
+        ${button('retryRepair','Check wiring again')}</div>`;
+    }
+    const value=returnValue(n);
+    if(value) return `<p><strong>Cycle output · <bdi>${esc(n.id)}</bdi></strong></p>
+      <p>The parent keeps this output from <bdi>${esc(value.source.label)}</bdi> under its original name.
+      This step does not repeat the work inside the Cycle.</p>`;
     const updates=next(n), pc=ports(n);
-    const interfaceInfo=pinned(n)?`<div class="portSummary">${pc.ins.length} in · ${pc.outs.length} out</div>`:'';
+    const version=pinned(n)&&graph.packages[n.config.pin]?.version;
+    const interfaceInfo=pinned(n)?`<div class="portSummary">${version?`v${esc(version)} · `:''}${pc.ins.length} in · ${pc.outs.length} out</div>`:'';
     return `${updates&&!locked?button('reviewUpdate','Review update · v'+updates.version,'updateAction'):''}${interfaceInfo}`;
   }
   function mount(n){
+    if($('retryRepair')) click('retryRepair',()=>{if(finishInspectorEdit()&&node(n.id)===n) return track();});
+    if($('restorePin')) click('restorePin',()=>{
+      if(node(n.id)!==n||!finishInspectorEdit()||!canRestore(n)) return;
+      if(!allowGraphEdit()) return;
+      travel(past,future);
+      focusSelection();
+      notify('Previous pin restored. Saved versions are unchanged.');
+    });
     if($('reviewUpdate')) click('reviewUpdate',()=>review(n,next(n).pin));
     if($('extractCycle')) click('extractCycle',()=>begin(n.id));
   }
@@ -68,7 +138,7 @@ const CycleEditor=(()=>{
       ${field('cycleName','Cycle name',branch.name)}
       <div class="row"><h3 class="grow" id="stepCount"></h3>${button('chooseAll','All','')}${button('chooseNone','Clear','')}</div>
       <div class="branchList" role="group" aria-label="Steps to package">${graph.nodes.filter(n=>n.kind!=='input').map(n=>
-        `<label><input type="checkbox" data-member="${esc(n.id)}" ${branch.keys.has(n.id)?'checked':''}><span>${esc(n.label)}<small>${esc(n.id)} · ${esc(n.kind)}</small></span></label>`).join('')}</div>
+        `<label><input type="checkbox" data-member="${esc(n.id)}" ${branch.keys.has(n.id)?'checked':''}><span>${esc(n.label)}<small>${esc(n.id)} · ${esc(Steps.label(n))}</small></span></label>`).join('')}</div>
       <div class="row wrap">${button('cancelBranch','Cancel','')}<span class="grow"></span>${button('previewCycle','Preview Cycle','primary')}</div>`;
     const count=()=>{
       $('stepCount').textContent=branch.keys.size+' selected';
@@ -109,8 +179,14 @@ const CycleEditor=(()=>{
     }
     if(!sameScope()) return;
     const child=report.graph.packages[report.pin];
+    const retained=report.graph.nodes.filter(n=>args.selected.includes(n.id)&&returnValue(n,report.graph));
+    const returns=retained.length?`<p>The parent keeps ${retained.length===1?'this named output':'these named outputs'} ·
+      ${retained.map(n=>`<code>${esc(n.id)}</code>`).join(', ')}.
+      Each passes a value through without repeating the work inside the Cycle.</p>`:'';
     modal('Save a reusable Cycle',`<div class="kicker">Private on this Mac · v1.0.0</div>
-      <h2>${esc(child.name)}</h2><p>${report.steps} steps will become one pinned node in <b>${esc(graph.name)}</b>.</p>
+      <h2>${esc(child.name)}</h2><p>${report.steps} ${report.steps===1?'step moves':'steps move'} into this Cycle.
+      <b>${esc(graph.name)}</b> will use a pinned version.</p>
+      ${returns}
       ${describe(report.ports)}
       <p>${report.effects.length?'Requests inference when run.':'Runs without inference.'} Saving grants no permissions.</p>
       <details><summary>Steps and exact definition</summary>${showData(child)}</details>
@@ -173,34 +249,80 @@ const CycleEditor=(()=>{
     return `<label>Source output<select id="outlet">${options.map(([id,label])=>
       `<option ${current===id?'selected':''} value="${esc(id)}">${esc(label)}</option>`).join('')}</select></label>`;
   }
+  function allowGraphEdit(){
+    if(preparingBuilder||$('send')?.disabled) throw Error('Wait for the builder to finish.');
+    return !(proposal||builderUpdate)||confirm('Discard the pending builder proposal or repair request and change this draft?');
+  }
+  function conflictSummary(result,problems){
+    if(!result.error) return '<p class="fitNotice">The parent passes validation with this version.</p>';
+    const inputs=Object.entries(result.after.inputs);
+    const incoming=graph.edges.filter(e=>e.to===result.id);
+    const missing=inputs.filter(([key])=>!incoming.some(e=>inputs.length===1||e.port===key));
+    const routes=problems.map(i=>{
+      const route=i.from+(i.outlet?'.'+i.outlet:'')+' → '+i.to+'.'+i.port;
+      return `<li><code>${esc(route)}</code>${i.message===result.error?'':' · '+esc(i.message)}</li>`;
+    });
+    return `<div class="broken"><strong>Wiring needs repair</strong><p>${esc(result.error)}</p>
+      ${missing.map(([key,type])=>`<p>Connect a value of type <code>${esc(type)}</code> to <code>${esc(key)}</code>.</p>`).join('')}
+      ${routes.length?'<p>Related connections</p><ul>'+routes.join('')+'</ul>':''}
+      <p>Keep the current pin or edit a draft. You can save or run the draft after it passes validation.</p></div>`;
+  }
   async function review(n,pin){
-    const scope=epoch,rev=revision;
-    const result=await api('update-preview',{graph,id:n.id,pin});
-    if(scope!==epoch||rev!==revision||locked) return;
+    if(locked||snapshot) return;
+    if(saving) throw Error('Wait for the save to finish, then review the update.');
+    if(repair) throw Error('Finish or undo the current repair first.');
+    const scope=epoch,rev=revision,id=n.id,previous=n.config.pin,base=copy(graph);
+    const switching=!!$('chooseVersion');
+    const unchanged=()=>scope===epoch&&rev===revision&&!locked&&!snapshot&&!saving&&!repair&&node(id)?.config.pin===previous&&same(graph,base);
+    // Replacing the old controls also discards consent for the old port mapping.
+    modal('Review Cycle update',`<p role="status">Checking connections for ${esc(id)}…</p>${button('cancelUpdate','Keep current')}`);
+    const pending=$('cancelUpdate');
+    const reviewing=()=>pending.isConnected&&$('modal').open;
+    click('cancelUpdate',closeModal);
+    let result;
+    try{result=await api('update-preview',{graph:base,id,pin});}
+    catch(error){
+      if(!reviewing()) return;
+      closeModal();
+      throw error;
+    }
+    if(!reviewing()) return;
+    const proposed=result.graph?.nodes?.find(step=>step.id===id);
+    if(!unchanged()||result.id!==id||result.previous!==previous||result.pin!==pin||
+       proposed?.config?.pin!==pin||proposed.kind!==n.kind||!result.graph.packages?.[pin]||
+       result.graph.packages[pin].version!==result.toVersion||graph.packages[previous]?.version!==result.fromVersion){
+      closeModal();
+      throw Error('The update changed. Review it again.');
+    }
     const old=graph.packages[result.previous],candidate=result.graph.packages[pin];
     const chain=versions.get(result.previous)||[];
-    const problems=result.conflicts.map(item=>{const e=graph.edges[item.index];return {...item,port:e.port,from:e.from,to:e.to};});
-    const verdict=result.error?`<div class="broken"><b>Repair needed</b><p>${esc(result.error)}</p>
-      ${problems.map(i=>`<p>${esc(i.from+' → '+i.to+'.'+i.port+' · '+i.message)}</p>`).join('')}</div>`:
-      '<p class="fitNotice">The parent passes validation with this version.</p>';
-    modal('Review Cycle update',`<div class="kicker">${esc(n.id)} · only this instance</div>
-      <h2>${esc(old.name)}</h2><div class="row wrap"><b>v${esc(result.fromVersion)} → v${esc(result.toVersion)}</b>
+    const problems=result.conflicts.map(item=>{const e=graph.edges[item.index];return {...item,port:e.port,from:e.from,outlet:e.outlet,to:e.to};});
+    const verdict=conflictSummary(result,problems);
+    modal('Review Cycle update',`<div class="row wrap updateHeading">
+      <div class="grow"><div class="kicker">${esc(id)} · only this instance</div><h2>${esc(old.name)}</h2></div>
+      <b>v${esc(result.fromVersion)} → v${esc(result.toVersion)}</b>
       ${chain.length>1?field('chooseVersion','Update to',pin,chain.map(v=>v.pin)):''}</div>
-      ${verdict}${result.changes.length?'<div class="broken">'+result.changes.map(x=>'<p>'+esc(x)+'</p>').join('')+
-        '<label><input type="checkbox" id="acceptPorts"> I checked how these values will be used</label></div>':''}<div class="comparePorts"><div>Current${describe(result.before)}</div><div>Proposed${describe(result.after)}</div></div>
+      <div class="updateChecks">${verdict}${result.changes.length?'<div class="broken">'+result.changes.map(x=>'<p>'+esc(x)+'</p>').join('')+
+        '<label><input type="checkbox" id="acceptPorts"> I checked how these values will be used</label></div>':''}</div>
+      <div class="comparePorts"><div>Current${describe(result.before,result.after,'Removed')}</div><div>Proposed${describe(result.after,result.before,'Added')}</div></div>
       <p>Requested effects · ${esc(result.priorEffects.join(', ')||'none')} → ${esc(result.effects.join(', ')||'none')}</p>
       <details><summary>Inspect changes and exact pins</summary><pre>${esc(result.previous+'\n'+pin)}</pre>${diff(old,candidate)}
         <h3>Proposed definition</h3>${showData(candidate)}</details>
-      <p>Existing runs and other instances keep their pins. You can undo this change.</p>
-      <div class="row wrap">${button('cancelUpdate','Keep current','')}<span class="grow"></span>
-      ${result.error?button('askRepair','Ask builder…')+button('draftRepair','Edit wiring in draft','primary'):button('applyUpdate','Update this pin','primary')}</div>`);
+      <p class="updateScope">Only <bdi>${esc(id)}</bdi> changes in this draft. Other instances, saved versions and previous runs keep their pins. Use Undo to return to the previous pin before making other edits.</p>
+      <div class="row wrap updateActions">${button('cancelUpdate','Keep current','')}<span class="grow"></span>
+      ${result.error?button('askRepair','Draft Codex repair…')+button('draftRepair','Edit wiring in draft','primary'):button('applyUpdate','Update pin in draft','primary')}</div>`);
     $('modal').classList.add('reader');
     if($('chooseVersion')){
       [...$('chooseVersion').options].forEach((o,i)=>o.textContent='v'+chain[i].version);
       $('chooseVersion').onchange=guard(e=>review(n,e.target.value));
+      if(switching) $('chooseVersion').focus();
     }
-    const check=()=>{if(scope!==epoch||rev!==revision||locked||node(n.id)?.config.pin!==result.previous)
-      throw Error('The parent changed. Check the update again.');};
+    const cancel=$('cancelUpdate');
+    const check=()=>{
+      const picker=$('chooseVersion');
+      if(!unchanged()||!cancel.isConnected||!$('modal').open||(picker&&picker.value!==pin))
+        throw Error('The parent or selection changed. Review the update again.');
+    };
     click('cancelUpdate',closeModal);
     if($('acceptPorts')){
       const confirm=$(result.error?'draftRepair':'applyUpdate');
@@ -208,9 +330,13 @@ const CycleEditor=(()=>{
       $('acceptPorts').onchange=e=>{confirm.disabled=!e.target.checked;};
     }
     if(result.error) click('askRepair',()=>{
-      check();closeModal();
-      if($('intent').value.trim()&&!confirm('Replace the current unsent builder request?')) return;
-      $('mode').value='codex';$('mode').onchange();
+      check();
+      if(preparingBuilder||$('send').disabled) throw Error('Wait for the builder to finish.');
+      if((proposal||builderUpdate||messages.length||$('intent').value)&&
+        !confirm('Replace the current conversation, proposal and request with a Codex repair draft? Nothing will be sent.')) return;
+      closeModal();
+      builderEpoch++;messages=[];proposal=null;
+      $('mode').value='codex';updateComposer(false);thread();$('thread').hidden=true;
       builderUpdate={id:n.id,pin};
       $('intent').value='Update '+n.id+' to v'+candidate.version+' ('+pin+'). Repair its connections. Keep all other behavior and approvals. '+result.error;
       $('intent').dispatchEvent(new Event('input'));
@@ -218,30 +344,48 @@ const CycleEditor=(()=>{
       notify('Review the request before sending. The current pin is unchanged.');
     });
     click(result.error?'draftRepair':'applyUpdate',()=>{
-      check();closeModal();
+      check();
+      if(result.changes.length&&!$('acceptPorts')?.checked) throw Error('Check the port changes before continuing.');
+      if(!allowGraphEdit()) return;
+      closeModal();
       edit(()=>{
-        graph=result.graph;selection=n.id;
-        repair=result.error?{id:n.id,error:result.error,conflicts:problems}:null;
+        // Limit the edit to the reviewed instance. Siblings can still use the old pin.
+        const target=node(id);
+        target.config.pin=pin;
+        target.out=proposed.out;
+        graph.packages[pin]=candidate;
+        if(!graph.nodes.some(step=>pinned(step)&&step.config.pin===previous)) delete graph.packages[previous];
+        selection=id;
+        repair=result.error?{id,previous,pin,error:result.error,conflicts:problems}:null;
       });
       focusSelection();refresh();
-      notify(result.error?'Unsaved repair. Select a red connection to edit it.':'Updated to v'+candidate.version+'. Undo to restore the previous pin.');
+      notify(result.error?'Repair draft. Inspect the connections or restore the previous pin.':'Draft now uses v'+candidate.version+'. Save the parent to keep this change.');
     });
   }
+  let validation=0;
   function track(){
     if(!repair) return;
-    const rev=revision,scope=epoch;
-    api('validate',{graph}).then(()=>{
-      if(rev!==revision||scope!==epoch||!repair) return;
+    // Undo and Redo restore the repair before incrementing the revision.
+    if($('restorePin')&&!canRestore(node(repair.id))){
+      $('restorePin').disabled=true;
+      $('restorePin').textContent='Undo later edits first';
+    }
+    const request=++validation,scope=epoch,current=repair,draft=copy(graph);
+    const active=()=>request===validation&&scope===epoch&&current===repair&&same(draft,graph);
+    return api('validate',{graph:draft}).then(()=>{
+      if(!active()) return;
       repair=null;renderChrome();draw();
-      if(!$('panel').contains(document.activeElement)) renderPanel();
+      if($('retryRepair')===document.activeElement||!$('panel').contains(document.activeElement)) renderPanel();
+      else $('repairDetail')?.closest('.repairSummary')?.remove();
       notify('Wiring repaired. The parent passes validation.');
-    }).catch(error=>{
-      if(rev!==revision||scope!==epoch||!repair) return;
+    },error=>{
+      if(!active()) return;
       repair.error=error.message;
       const culprit=repair.error.split(':')[0];
       repair.conflicts=[];
       if(!graph.edges.some(e=>issuesFor(e))) repair.conflicts=graph.edges.filter(e=>e.to===culprit).map(e=>({...e,message:repair.error}));
       if($('repairError')) $('repairError').textContent=repair.error;
+      if($('repairDetail')) $('repairDetail').textContent=repair.error;
       draw();
     });
   }
@@ -256,7 +400,7 @@ const CycleEditor=(()=>{
     }
     window.addEventListener('focus',refresh);
   }
-  return {init,refresh,outputOf,ports,wireType,summary,mount,begin,panel,toggle,next,editNext,
-    changedVersion,issuesFor,selectOutlet,track,remember,review,
+  return {init,refresh,outputOf,ports,returnValue,wireType,summary,mount,begin,panel,toggle,next,editNext,
+    inputLabel,inputField,aliasSummary,changedVersion,issuesFor,selectOutlet,track,remember,review,
     reset:()=>{branch=null;},active:()=>!!branch,chosen:id=>!!branch?.keys.has(id)};
 })();

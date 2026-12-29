@@ -45,25 +45,30 @@ const Contracts = (() => {
     }
     function paint(focus){
       modal(title,`<p>${isAgent?'Every field is required. The agent must return exactly this object.':
-        'Only matching objects continue. Choose a field type or use JSON for nested fields, lists and limits.'}</p>
+        'Only matching objects continue. Choose a field type. Open Nested fields and JSON for lists and limits.'}</p>
         <div class="row wrap">${button('editRows','Fields',raw?'raised':'active')}
-        ${button('advancedSchema','JSON',raw?'active':'raised')}<span class="grow"></span><span class="caps">Version 1</span>
+        ${button('advancedSchema','Nested fields and JSON',raw?'active':'raised')}<span class="grow"></span><span class="caps">Version 1</span>
         ${!isAgent&&suggested?button('useUpstream','Copy upstream contract','raised'):''}</div>
         ${raw?field('schemaJSON','Contract JSON',text,16):`<div id="schemaRows">${rows.map(({key,spec},i)=>
         `<div class="schemaRow">
         ${field('key'+i,'Field '+(i+1),key)}${field('type'+i,'Type',spec.type,fieldTypes)}
         <button id="deleteKey${i}" class="danger" aria-label="Remove field ${i+1}">${icon('close')}</button>
         ${Object.keys(spec).length>1?`<details><summary>Constraints for field ${i+1}</summary>${showData(spec)}</details>`:''}</div>`).join('')}</div>
-        ${button('newKey','Add field','raised')}<p>Use JSON to set allowed values, limits, or the fields of an object. New arrays hold strings.</p>`}
+        ${button('newKey','Add field','raised')}<p>Open Nested fields and JSON to set allowed values, limits, or the fields of an object. New arrays hold strings.</p>`}
         <div class="footer row wrap">${isAgent&&c.contract?button('toStrings','Use text only','danger'):''}
         <span class="grow"></span>${button('applyContract','Apply contract','primary')}</div>`);
       $('modal').classList.add('designer');
-      if(focus) $(focus)?.focus();
+      const sourceField=raw?$('schemaJSON'):null;
+      const editor=raw?globalThis.ValueEditor?.mount(sourceField,{type:'object',label:'Contract'}):null;
+      if(focus) $(sourceField?.hidden?'advancedSchema':focus)?.focus();
       const host=$('applyContract');
       function active(){return host.isConnected&&$('modal').open&&revision===at&&current()===n&&!locked;}
       async function verify(apply){
         if(pending||!active()) return;
-        const source=raw?$('schemaJSON').value:json(collect());
+        // An incomplete guided edit leaves the previous valid JSON in the hidden field.
+        // Visible JSON can exceed the editor limits. Let the runtime validate it.
+        if(sourceField?.hidden&&editor?.problem()) throw Error(editor.problem());
+        const source=raw?sourceField.value:json(collect());
         pending=true;
         const container=$('content');
         const enabled=[...container.querySelectorAll('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled)')];

@@ -16,6 +16,121 @@ def check(condition, message):
         raise ValueError('Journal mismatch. ' + message)
 
 
+def reference_evidence(records):
+    """Check one reader's receipts without opening the original sources."""
+    def digest(value):
+        return type(value) is str and re.fullmatch('[0-9a-f]{64}', value)
+
+    check(type(records) is list and len(records) <= 12, 'Invalid source call count')
+    remaining = 32768
+    sizes, spans = {}, {}
+    for index, record in enumerate(records):
+        check(type(record) is dict, 'Invalid source record')
+        tool, count = record.get('tool'), record.get('bytes')
+        check(tool in ('list_sources', 'read_source', 'search_sources', 'unknown')
+              and type(count) is int and 0 <= count <= remaining and remaining,
+              'Invalid source tool or byte count')
+        if count == 0:
+            check(record.keys() == {'tool', 'bytes', 'error'} and record['error'] == 'Budget exhausted.'
+                  and index == len(records) - 1 and remaining < len(b'{"error": "Source request rejected."}'),
+                  'Invalid source budget stop')
+            continue
+        remaining -= count
+        fields = {'tool', 'bytes', 'sha256'}
+        check(digest(record.get('sha256')), 'Invalid source response digest')
+        if 'error' in record:
+            error = record['error']
+            check(record.keys() == fields | {'error'} and
+                  (error == 'Source request rejected.' or
+                   error == 'Use a smaller limit.' and tool != 'unknown'), 'Invalid source error')
+            reply = ('{"error": "' + error + '"}').encode()
+            check(count == len(reply) and record['sha256'] == graph._digest_bytes(reply),
+                  'Changed source error')
+            continue
+        rows = record.get('results')
+        if tool == 'search_sources':
+            fields.add('query_sha256')
+            check(digest(record.get('query_sha256')), 'Invalid source query digest')
+        check(tool != 'unknown' and record.keys() == fields | {'results'} and
+              type(rows) is list and len(rows) <= 16 and (tool != 'read_source' or len(rows) == 1),
+              'Invalid source results')
+        seen = set()
+        minimum = 0
+        for row in rows:
+            key = row.get('id') if type(row) is dict else None
+            check(type(key) is str and re.fullmatch(r'S[1-8]/[^\\:\x00-\x1f\x7f]+', key)
+                  and all(part not in ('', '.', '..') for part in key.split('/')) and key not in seen,
+                  'Invalid or duplicate source ID')
+            seen.add(key)
+            minimum += len(key.encode())
+            if tool == 'list_sources':
+                size = row.get('bytes')
+                check(row.keys() == {'id', 'bytes'} and type(size) is int and
+                      0 <= size <= 16 * 1024**2 and sizes.setdefault(key, size) == size,
+                      'Invalid source size')
+                continue
+            start, end = row.get('start'), row.get('end')
+            limit = 512 if tool == 'search_sources' else 8192
+            check(row.keys() == {'id', 'start', 'end', 'sha256'} and digest(row['sha256'])
+                  and type(start) is int and type(end) is int and 0 <= start <= end <= 16 * 1024**2
+                  and end - start <= limit and spans.setdefault((key, start, end), row['sha256']) == row['sha256'],
+                  'Invalid source span')
+            minimum += end - start
+        check(minimum <= count, 'Source results exceed response size')
+    for key, start, end in spans:
+        check(key not in sizes or end <= sizes[key] and (start < end or end == sizes[key]),
+              'Source span exceeds listed size')
+
+
+def reference_trace(run, plan):
+    """Check prepared source replies, including those in unfinished journals."""
+    active = {}
+    stopped = False
+    for e in run['events']:
+        name, key = e['event'], e['node']
+        eligible = 'reference' in run and key in plan.nodes and engine.uses_model(plan.nodes[key])
+        if name in ('cancel', 'reject'):
+            stopped = True
+        if 'referenceMode' in e:
+            check(eligible and name == 'started' and e['referenceMode'] == engine.REFERENCE_MODE,
+                  'Unexpected source checkpoint mode')
+        if eligible and name == 'started':
+            check(key not in active and not stopped, 'Duplicate or cancelled source attempt')
+            active[key] = (e['attempt'], e.get('referenceMode'), [])
+        if name == 'reference':
+            check(not stopped and key in active and e.keys() == {
+                'seq', 'time', 'node', 'event', 'attempt', 'ordinal', 'record', 'evidenceDigest'},
+                'Unbound source checkpoint')
+            attempt, mode, prefix = active[key]
+            check(mode and type(e['attempt']) is int and e['attempt'] == attempt
+                  and type(e['ordinal']) is int and e['ordinal'] == len(prefix) + 1,
+                  'Source checkpoint out of order')
+            prefix.append(e['record'])
+            reference_evidence(prefix)
+            check(engine.reference_record(run, key, attempt, prefix, mode)['evidenceDigest'] ==
+                  e['evidenceDigest'], 'Changed source checkpoint')
+            continue
+        referenced = eligible and name in ('inference', 'error', 'interrupted')
+        if referenced:
+            check(key in active, 'Unbound source result')
+            attempt, mode, prefix = active.pop(key)
+            # A legacy interrupted attempt did not record its reader state.
+            referenced = name != 'interrupted' or mode is not None
+        if referenced:
+            records = e['evidence']
+            reference_evidence(records)
+            check(type(e['attempt']) is int and e['attempt'] == attempt
+                  and (mode is None or records == prefix)
+                  and engine.reference_record(run, key, attempt, records, mode)['evidenceDigest']
+                  == e['evidenceDigest'], 'Changed source evidence')
+        else:
+            check('evidence' not in e and 'evidenceDigest' not in e, 'Unexpected source evidence')
+        if name in ('inference', 'error') and e.get('provenance') is not None:
+            check(e['provenance'].get('tools', False) is referenced, 'Incorrect reference access')
+            if referenced and records:
+                check(e['provenance'].get('attempted') is not False, 'Source calls without an attempt')
+
+
 def permission(metadata, grants):
     check(type(metadata) is dict and engine._provenance(metadata) == metadata, 'Invalid inference metadata')
     check(not metadata.get('creditsAllowed') or 'usageCredits' in grants, 'Unapproved credit use')
@@ -32,7 +147,7 @@ def receipt(event, response, node, request, seen, strict):
     allow_credits = p.get('creditsAllowed', False)
     if p.get('adapter') == 'codex':
         check(p.get('outcome') == 'completed' and p.get('includedCheck') is (not allow_credits) and
-              p.get('tools') is False and p.get('ephemeral') is True and
+              p.get('tools') is ('evidence' in event) and p.get('ephemeral') is True and
               p.get('structured') is True and p.get('auth') == 'chatgpt',
               'Incomplete Codex receipt')
         if strict:
@@ -52,6 +167,11 @@ def trace(run, plan):
 
 def _trace(run, plan):
     events = run['events']
+    check(len(graph.encode(run['inputs'])) <= graph.LIMIT, 'Inputs exceed 2 MB')
+    roots = graph.input_nodes(run['graph'])
+    check(type(run['inputs']) is dict and run['inputs'].keys() == roots.keys(), 'Incorrect input names')
+    for key, node in roots.items():
+        graph.require_input(node, run['inputs'][key])
     expected = graph.effects(run['graph'])
     if 'inference' in expected and 'usageCredits' in run['grants']:
         expected.append('usageCredits')
@@ -67,7 +187,11 @@ def _trace(run, plan):
         check(created['occurrence'] == run['id'], 'Wrong occurrence')
     if strict or 'request' in created:
         check(type(created['step']) is bool and created['request'] == call_limit.request(
-            run['graph'], run['inputs'], run['grants'], created['step'], created.get('callLimit')), 'Wrong run request')
+            run['graph'], run['inputs'], run['grants'], created['step'], created.get('callLimit'), run.get('reference')),
+              'Wrong run request')
+    if 'reference' in run:
+        check('inference' in expected, 'Reference without inference')
+    reference_trace(run, plan)
     # An invalidation holds the previous state, including its exact output. The
     # last state of each node resides in the current snapshot.
     phases = defaultdict(deque)
@@ -82,11 +206,14 @@ def _trace(run, plan):
     assessed = defaultdict(list)
     used = set()
     invalidated, candidates, reviews_started = {}, {}, set()
+    revision_targets = set()
     paused = False
     for index, e in enumerate(events, 1):
         name, key = e['event'], e['node']
         check(type(e['seq']) is int and e['seq'] == index and
               type(e['time']) in (int, float), 'Sequence or timestamp')
+        if name == 'reference':
+            continue  # Checked by reference_trace, including interrupted attempts.
         if index == 1:
             continue
         if name in ('approve', 'respond', 'revise', 'retry', 'refresh', 'pause', 'resume'):
@@ -109,16 +236,28 @@ def _trace(run, plan):
         check(key in plan.nodes, 'Unknown node')
         node, snapshot = plan.nodes[key], phases[key][0]
         kind = node['kind']
+        if strict and name in ('waiting', 'refresh'):
+            lifetime = node['config'].get('expiresAfter')
+            deadline = e.get('expiresAt')
+            # The engine samples the clock for the deadline before logging the event.
+            check(deadline is None if lifetime is None else
+                  type(deadline) in (int, float) and deadline <= e['time'] + lifetime,
+                  'Decision deadline does not match the gate')
         if name == 'limited':
             check(run.get('protocol') == 4 and not paused and not running and
                   shadow[key]['status'] == 'ready' and plan.inputs(shadow,key),
                   'Unexpected model limit hold')
         elif name == 'invalidated':
             check(key not in running and key not in invalidated and
+                  all(type(snapshot[f]) is int for f in ('attempts', 'retries', 'revisions')) and
                   snapshot['attempts'] == attempts[key] and
+                  snapshot['retries'] == retries[key] and snapshot['revisions'] == revisions[key] and
                   snapshot.get('report', {}).get('digest') == reports.get(key) and
                   snapshot.get('reviews', []) == assessed[key] and
                   snapshot['status'] == shadow[key]['status'], 'Invalid superseded state')
+            if strict and key in waiting:
+                check(snapshot.get('expiresAt') == waiting[key], 'Changed waiting deadline')
+            revision_targets.add(e['target'])
             invalidated[key] = phases[key].popleft()
             shadow[key] = engine._ready()
             assessed[key] = []
@@ -129,9 +268,13 @@ def _trace(run, plan):
             done.pop(key, None)
         elif name == 'revise':
             target = plan.targets[key]
+            check(revision_targets == {target}, 'Revision target changed')
+            revision_targets.clear()
             check(invalidated.keys() == plan.affected(target) and
                   invalidated[key]['status'] in ('waiting', 'failed') and
                   invalidated[target]['status'] == 'completed', 'Incomplete revision')
+            expires = invalidated[key].get('expiresAt')
+            check(not strict or expires is None or e['time'] < expires, 'Revision at or after deadline')
             revisions[target] += 1
             check(revisions[target] <= engine.MAX_REVISIONS, 'Revision budget exceeded')
             feedback = phases[target][0]['feedback'][-1]
@@ -223,6 +366,7 @@ def _trace(run, plan):
                   engine.quoted(item['evidence'], shadow[plan.targets[key]]['output']),
                   'Unbound assessment')
             response = {f: item[f] for f in ('pass', 'evidence', 'feedback')}
+            check(len(graph.encode(response)) <= graph.LIMIT, 'Review response exceeds 2 MB')
             receipt(inferred.pop(key), response, node, request, used, strict)
             assessed[key].append(item)
             shadow[key] = dict(status='ready', versions=start['versions'])
@@ -253,12 +397,17 @@ def _trace(run, plan):
             waiting[key] = e.get('expiresAt', snapshot.get('expiresAt'))
         elif name == 'completed':
             output = snapshot['output']
+            check(len(graph.encode(output)) <= graph.LIMIT, 'Output exceeds 2 MB')
             check(key not in done and snapshot['status'] == 'completed' and
                   snapshot['version'] == e['version'] == graph.digest(
                       [run['id'], key, attempts[key], shadow[key]['versions'], output]),
                   'Wrong completion')
             check(snapshot['versions']==shadow[key]['versions'] and graph.matches(output,node['out']),
                   'Replay mismatch in versions or output type')
+            # A nested input can fail validation. Check only completed attempts,
+            # including earlier outputs superseded by revisions.
+            if kind == 'input' and '/' in key:
+                graph.require_input(node, output)
             if kind not in ('agent','human'):
                 values = plan.inputs(shadow,key)[0]
                 if kind=='input' and '/' not in key:

@@ -1,0 +1,36 @@
+.providerHold {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.providerHold time {
+  display: block;
+  margin-top: 3px;
+  color: var(--warning, #894506);
+  font-variant-numeric: tabular-nums;
+}
+.providerHold p { margin: 6px 0 0; font-size: 13px; }
+.providerHold label {
+  display: flex;
+  gap: 9px;
+  margin: 12px 0 8px;
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.providerHold input[type=checkbox] {
+  margin: 2px 0 0;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--blue);
+}
+.providerHold small { display: block; }
+.providerHold button {
+  margin-top: 10px;
+  max-width: 100%;
+  white-space: normal;
+  border-color: var(--line);
+  color: var(--blue);
+}

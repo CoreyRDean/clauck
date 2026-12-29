@@ -17,6 +17,13 @@ def cycle(name, nodes, wires, children=()):
 
 
 def library():
+    return [g for g, _ in entries()]
+
+
+def entries():
+    """Keep sample values outside the portable graph and its content pin."""
+    import gallery
+
     clean = cycle('Clean text', [
         node('source', 'Raw text', 'input', 0),
         node('trim', 'Trim whitespace', 'script', 1, op='trim', arg=''),
@@ -63,7 +70,17 @@ def library():
         ('guide','reply'), ('reply','draft'), ('draft','critic'), ('critic','accept')])
     card['version'] = '1.0.1'
     mixed['version'] = '1.1.0'
-    return [card, route, mixed, clean, compare(), reading(), exhibit()]
+    return [
+        (card, dict(summary='Turn a title into a headline and count its characters after trimming.',
+                    inputs={'title': '  Evening walk  '})),
+        (route, None), (mixed, None),
+        (clean, dict(summary='Remove spaces at both ends of a line. A blank line stops the run.',
+                     inputs={'source': '  A new beginning  '})),
+        (compare(), None), (reading(), None), (exhibit(), None),
+        *gallery.cards(),
+        (library_welcome(), dict(summary='Enter a name containing “Library”. Review the greeting before adding a check mark.',
+                                 inputs={'name': 'River Library'})),
+    ]
 
 
 def compare():
@@ -184,3 +201,18 @@ def exhibit() -> dict:
         ('source', 'documents'), ('approved', 'documents'),
         ('reviewed', 'documents'), ('documents', 'save'),
     ])
+
+
+def library_welcome():
+    welcome = cycle('Library welcome', [
+        node('name', 'Library name', 'input', 0, required=True),
+        node('trim', 'Trim the name', 'script', 1, op='trim', arg=''),
+        node('check', 'Check for Library', 'check', 2, op='contains', arg='Library'),
+        node('welcome', 'Write a greeting', 'script', 3, op='template', arg='Welcome to {check}!'),
+        node('review', 'Review the greeting', 'human', 4,
+             prompt='Is the library name correct? Approval adds a check mark. Nothing is sent.'),
+        node('final', 'Approved greeting', 'script', 5, op='template', arg='✓ {review}'),
+    ], [('name', 'trim'), ('trim', 'check'), ('check', 'welcome'),
+        ('welcome', 'review'), ('review', 'final')])
+    welcome['version'] = '1.1.0'
+    return welcome

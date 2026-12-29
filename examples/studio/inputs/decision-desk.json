@@ -1,0 +1,14 @@
+{
+  "optionA": {
+    "destination": "Canal sketch walk",
+    "eachWay": 15,
+    "visit": 40,
+    "bring": "a pencil and sketchbook"
+  },
+  "optionB": {
+    "destination": "Printmaking workshop",
+    "eachWay": 25,
+    "visit": 90,
+    "bring": "an apron"
+  }
+}

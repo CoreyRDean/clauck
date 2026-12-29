@@ -40,7 +40,7 @@ class ProviderPair(unittest.TestCase):
             requests.append((prompt, copy.deepcopy(schema)))
             if not use_codex:
                 return answer.copy(), dict(provider='neutral', simulated=True,
-                                           raw='omit', tools=1, elapsedMs=-1)
+                                           raw='omit', structured=1, elapsedMs=-1)
             self.offline.prompt = prompt
             self.offline.raw = json.dumps(answer)
             with patch.object(wire, 'SCHEMA', schema):

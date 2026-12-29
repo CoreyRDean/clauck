@@ -58,6 +58,19 @@ class Contracts(unittest.TestCase):
         return examples.cycle('L', [examples.node('a','A','input',0),
             examples.node('b','B','loop',1, op='append',arg='!',until='',limit=limit)], [('a','b')])
 
+    def test_instructions_error_names_the_editor_field(self):
+        for kind, config in [('human', {}), ('agent', dict(out='object', fields=['title']))]:
+            step = examples.node('title', 'Check title', kind, 1, prompt='Check the title.', **config)
+            g = examples.cycle('Titles', [examples.node('source', 'Source', 'input', 0), step],
+                               [('source', 'title')])
+            for value in ('', ' \t\n', None, 1):
+                with self.subTest(kind=kind, value=value):
+                    step['config']['prompt'] = value
+                    with self.assertRaisesRegex(ValueError, r'^title: Enter text in the Instructions field\.$'):
+                        graph.validate(g)
+            step['config']['prompt'] = 'Check the title.'
+            graph.validate(g)
+
     def test_bad_graph(self):
         for mutate in [
             lambda g: g.update(format=True),

@@ -1,0 +1,22 @@
+#modal:has(.legacyReview){width:min(640px,94vw)}
+.legacyReview p+p,.legacyReview small{display:block;color:var(--muted);margin-top:5px;font-weight:400;font-size:12px}
+.legacyReview h3{margin:20px 0 8px}
+.legacyReview ul{padding:0;list-style:none}
+.legacyReview li,.legacyActions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.legacyReview li{background:var(--wash);padding:8px 12px;margin-top:3px;border-radius:6px}
+.legacyReview li span:last-child{flex:none;color:var(--blue)}
+.legacyReview .legacyChange{display:flex;align-items:flex-start;gap:12px;padding:11px 4px;border-top:1px solid var(--line);margin:0;cursor:pointer}
+.legacyChange input{flex:0 0 16px;width:16px;height:16px;margin:2px 0;accent-color:var(--blue)}
+.legacyChange strong{text-transform:capitalize;margin-right:5px}
+.legacyChange span span{display:block;color:var(--muted);font-weight:400;margin-top:4px}
+.legacyChange:has(:checked) strong{color:var(--blue)}
+.legacyActions{flex-wrap:wrap;border-top:1px solid var(--line);padding-top:14px;margin-top:10px}
+#legacyCount{font-size:12px;color:var(--muted)}
+#modal:has(.legacyReview) #heading{min-width:0;overflow-wrap:anywhere}
+#modal:has(.legacyReview) #heading:focus-visible{outline:3px solid #709aff;outline-offset:1px}
+.legacyReview .legacyNotice{border-inline-start:3px solid var(--blue);background:var(--wash);padding:10px 12px;line-height:1.5}
+.legacyReview li{flex-wrap:wrap}
+.legacyReview li span,.legacyReview .legacyChange span{min-width:0;overflow-wrap:anywhere}
+.legacyReview code{white-space:pre-wrap;overflow-wrap:anywhere}
+.legacyReview button{max-width:100%;white-space:normal}
+.legacyReview #legacyNext{margin-bottom:10px}

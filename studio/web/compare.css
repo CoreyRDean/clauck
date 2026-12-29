@@ -1,0 +1,121 @@
+.comparison {
+  container: comparison / inline-size;
+  min-width: 0;
+  width: 100%;
+  padding: 5px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.compareBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+.compareStatus { flex: 1 1 16rem; margin: 0 }
+.compareToggle {
+  max-width: 100%;
+  min-height: 36px;
+  white-space: normal;
+}
+.compareScroll {
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.comparison :is(.compareToggle,.compareScroll):focus-visible {
+  outline-width: 3px;
+  outline-offset: 1px;
+}
+.compareHead { display: none }
+.compareRow {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+}
+.compareRow + .compareRow { border-top: 1px solid var(--line) }
+.compareRow > div {
+  min-width: 0;
+  padding: 6px 10px;
+  tab-size: 4;
+  white-space: pre-wrap;
+  white-space: break-spaces;
+}
+.compareRow > div::before {
+  content: attr(data-label);
+  display: block;
+  direction: ltr;
+  text-align: start;
+  white-space: normal;
+}
+@container comparison (min-width: 36rem) {
+  .compareHead, .compareRow {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  .compareHead {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    border-bottom: 1px solid var(--line);
+  }
+  .compareHead > strong { padding: 7px 10px }
+  .compareHead > :last-child, .compareRow > :last-child { border-left: 1px solid var(--line) }
+  .compareRow > div { min-height: 1.6em; padding-block: 0 }
+  .compareRow > div::before { content: none }
+  .compareRow + .compareRow { border-top: 0 }
+}
+@media (max-height: 240px) {
+  .compareHead { position: static }
+}
+
+.comparison {
+  color: var(--text);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+.comparison .compareStatus {
+  color: var(--muted);
+  font-size: 1rem;
+}
+.comparison .compareToggle {
+  border-color: var(--muted);
+  font-weight: 600;
+}
+.comparison .compareToggle[aria-pressed=true] {
+  color: var(--on-accent);
+  background: var(--blue);
+  border-color: var(--blue);
+}
+.comparison .compareHead { background: var(--subtle) }
+.comparison .compareHead strong,
+.comparison .compareRow > [data-label]::before {
+  color: var(--text);
+  font: 650 12px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+.comparison .compareRow {
+  font: 1rem/1.6 ui-monospace, Menlo, monospace;
+  font-variant-ligatures: none;
+}
+
+/* Keep the two edits distinct when the system replaces background colors. */
+.comparison del {
+  color: var(--error);
+  background: var(--error-bg);
+  text-decoration: line-through;
+}
+.comparison ins {
+  color: var(--ok);
+  background: var(--ok-bg);
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+.comparison .compareScroll { position:relative }
+.comparison .compareJump { white-space:normal; min-height:36px; color:var(--blue) }
+.comparison [data-space]::before {
+  content: attr(data-space);
+  font: 600 11px/1.3 system-ui, sans-serif;
+  padding-inline: 3px;
+}

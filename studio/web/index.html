@@ -4,30 +4,77 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Clauck Studio</title>
+<script src="themes.js"></script>
 <link rel="stylesheet" href="studio.css">
 <link rel="stylesheet" href="decisions.css">
+<link rel="stylesheet" href="roadmap.css">
+<link rel="stylesheet" href="cycles.css">
+<link rel="stylesheet" href="runs.css">
+<link rel="stylesheet" href="library.css">
+<link rel="stylesheet" href="steps.css">
+<link rel="stylesheet" href="returns.css">
+<link rel="stylesheet" href="activity.css">
+<link rel="stylesheet" href="catalog.css">
+<link rel="stylesheet" href="legacy.css">
+<link rel="stylesheet" href="schedules.css">
+<link rel="stylesheet" href="commands.css">
+<link rel="stylesheet" href="welcome.css">
+<link rel="stylesheet" href="empty.css">
+<link rel="stylesheet" href="recovery.css">
+<link rel="stylesheet" href="references.css">
+<link rel="stylesheet" href="values.css">
+<link rel="stylesheet" href="provider-hold.css">
+<link rel="stylesheet" href="form-designer.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="cards.css">
+<link rel="stylesheet" href="decision-form.css">
+<link rel="stylesheet" href="compare.css">
+<link rel="stylesheet" href="evidence-presenter.css">
+<link rel="stylesheet" href="layout-tour.css">
+<link rel="stylesheet" href="run-sheet.css">
+<link rel="stylesheet" href="plan-summary.css">
+<link rel="stylesheet" href="replay.css">
+<link rel="stylesheet" href="run-actions.css">
+<link rel="stylesheet" href="motion.css">
 <script defer src="contracts.js"></script>
+<script defer src="values.js"></script>
+<script defer src="compare.js"></script>
+<script defer src="evidence-presenter.js"></script>
 <script defer src="forms.js"></script>
+<script defer src="layout-tour.js"></script>
+<script defer src="references.js"></script>
 <script defer src="sources.js"></script>
 <script defer src="evidence.js"></script>
-<link rel="stylesheet" href="roadmap.css">
 <script defer src="roadmap.js"></script>
 <script defer src="inbox.js"></script>
 <script defer src="archive.js"></script>
-<link rel="stylesheet" href="cycles.css">
 <script defer src="cycles.js"></script>
-<link rel="stylesheet" href="runs.css">
 <script defer src="runs.js"></script>
-<link rel="stylesheet" href="library.css">
+<script defer src="catalog.js"></script>
+<script defer src="legacy.js"></script>
+<script defer src="schedules.js"></script>
 <script defer src="library.js"></script>
-<link rel="stylesheet" href="steps.css">
 <script defer src="program-editor.js"></script>
 <script defer src="steps.js"></script>
+<script defer src="routing.js"></script>
+<script defer src="arrange.js"></script>
+<script defer src="returns.js"></script>
+<script defer src="cards.js"></script>
+<script defer src="empty.js"></script>
+<script defer src="commands.js"></script>
+<script defer src="welcome.js"></script>
+<script defer src="recovery.js"></script>
+<script defer src="update-draft.js"></script>
+<script defer src="activity.js"></script>
+<script defer src="activity-controller.js"></script>
+<script defer src="provider-hold.js"></script>
+<script defer src="motion.js"></script>
 <script defer src="studio.js"></script>
 </head>
 <body>
 <header>
-  <div class="brand"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#274fd6"/><path d="M22 9H14a7 7 0 1 0 0 14h8M17 12l5 4-5 4M11 16h10" stroke="white" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Clauck <span>Studio</span></div>
+  <div class="brand"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--blue)"/><path d="M22 9H14a7 7 0 1 0 0 14h8M17 12l5 4-5 4M11 16h10" stroke="var(--on-accent,white)" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Clauck <span>Studio</span></div>
+  <button id="commands" title="Find commands and nodes (⌘ K)" aria-label="Find commands and nodes" data-icon="search"><span>⌘K</span></button>
   <button id="library" data-icon="folder">Graphs</button>
   <button id="title"></button>
   <span class="grow"></span>
@@ -44,13 +91,14 @@
       <button id="add" class="raised" data-icon="plus">Add node</button>
       <button id="undo" data-icon="undo" title="Undo (⌘Z)"></button><button id="redo" data-icon="redo" title="Redo (⇧⌘Z)"></button>
       <span class="grow"></span>
+      <button id="arrange" title="Arrange graph" aria-label="Arrange graph" data-icon="graph">Arrange</button>
       <button id="validate" data-icon="check">Validate</button>
       <button id="json" data-icon="code">JSON</button>
       <button id="keys" data-icon="keys" title="Keyboard shortcuts"></button>
     </nav>
     <div id="crumbs"></div>
     <div id="stage" tabindex="0" aria-label="Canvas. Drag the background to pan. Drag an output to an input to connect nodes.">
-      <div id="world"><svg id="wires" width="1" height="1" aria-label="Connections"></svg><div id="nodes"></div></div>
+      <div id="world"><svg id="returnPaths" width="1" height="1" aria-hidden="true"></svg><svg id="wires" width="1" height="1" aria-label="Connections"></svg><div id="nodes"></div></div>
     </div>
     <div id="outline" hidden></div>
     <div id="zoom" class="raised">
@@ -76,6 +124,7 @@
   </section>
   <aside>
     <div class="tabs"><button id="inspectTab" data-icon="sliders">Inspector</button><button id="runsTab" data-icon="pulse">Runs <span id="activeRuns" hidden></span></button></div>
+    <div id="activity"></div>
     <div id="panel"></div>
   </aside>
 </main>

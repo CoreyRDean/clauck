@@ -1,0 +1,47 @@
+/* Only an open dialog may override the browser's default display. */
+#modal:has(#runSheet)[open]{
+  display:flex;flex-direction:column;width:min(700px,94vw);
+  max-height:90vh;max-height:90dvh;overflow:hidden;overscroll-behavior:contain
+}
+#modal:has(#runSheet) > .row{flex:none}
+#modal:has(#runSheet) #heading{min-width:0;max-height:12vh;overflow:auto;overflow-wrap:anywhere}
+#modal:has(#runSheet) #content,#runSheet{
+  display:flex;flex-direction:column;min-height:0
+}
+#modal:has(#runSheet) #error{
+  flex:none;max-height:16vh;overflow:auto;margin-bottom:8px
+}
+#runSheet #runBody{
+  min-height:0;overflow:auto;overscroll-behavior:contain;
+  margin-inline:-5px;padding:5px;scroll-padding-block:8px
+}
+#runSheet .runSection + .runSection{
+  margin-top:16px;padding-top:16px;border-top:1px solid var(--line)
+}
+#runSheet .runGrant{
+  display:flex;align-items:flex-start;gap:9px;cursor:pointer;
+  font-size:inherit;color:inherit;margin-block:10px
+}
+#runSheet .runGrant input[type=checkbox]{flex:none;margin:3px 0 0}
+#runSheet .runFooter{
+  flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:8px;
+  border-top:1px solid var(--line);margin-top:10px;padding-top:12px
+}
+#runSheet #runStatus{
+  flex:1 1 14rem;min-width:0;margin:0;max-height:18vh;overflow:auto;overflow-wrap:anywhere
+}
+#runSheet #runStatus[data-state=attention]{color:var(--warning);font-weight:550}
+#runSheet #runStatus:empty{display:none}
+#runSheet .runActions{display:flex;flex-wrap:wrap;gap:8px;margin-inline-start:auto}
+#runSheet :is(#runFix,#begin,#step){white-space:normal;max-width:100%;min-height:36px}
+@media(max-width:520px){
+  #modal:has(#runSheet){padding:14px}
+  #runSheet .runActions{width:100%}
+  #runSheet .runActions button{flex:1 1 auto}
+}
+/* Leave space for the form in short windows. */
+@media(max-height:440px){
+  #modal:has(#runSheet){padding-block:8px}
+  #modal:has(#runSheet) #content{margin-top:4px}
+  #runSheet .runFooter{margin-top:4px;padding-top:6px}
+}

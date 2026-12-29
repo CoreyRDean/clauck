@@ -1,0 +1,244 @@
+'use strict';
+// Run with node studio/test_library.cjs. Use a synthetic DOM and local bootstrap data.
+const assert=require('node:assert/strict');
+const fs=require('node:fs'), vm=require('node:vm'), path=require('node:path');
+const read=(name,file)=>fs.readFileSync(file||path.join(__dirname,'web',name),'utf8');
+const document={body:{dataset:{}},getElementById:id=>root.find(e=>e.id===id)};
+class Element {
+  constructor(tag,attrs=''){
+    this.tag=tag;this.children=[];this.value='';this.dataset={};
+    for(const [,k,v] of attrs.matchAll(/([\w-]+)="([^"]*)"/g)) this.setAttribute(k,v);
+    this.classList={add(){},remove(){}};
+  }
+  setAttribute(k,v){
+    if(k.startsWith('data-')) this.dataset[k.slice(5)]=v;
+    else this[k==='class'?'className':k]=v;
+  }
+  get isConnected(){return this===root||!!this.parentNode?.isConnected;}
+  get firstElementChild(){return this.children[0];}
+  focus(){document.activeElement=this;}
+  select(){this.focus();}
+  showModal(){this.open=true;}
+  close(){this.open=false;}
+  removeAttribute(k){delete this[k];}
+  click(){if(!this.disabled)return this.onclick({target:this});}
+  find(fn){return fn(this)?this:this.children.map(e=>e.find(fn)).find(Boolean);}
+  querySelectorAll(selector){
+    const matches=e=>selector==='button[role=option]'?e.tag==='button'&&e.role==='option':
+      selector.startsWith('.')?e.className?.split(' ').includes(selector.slice(1)):e.tag===selector;
+    return this.children.flatMap(e=>[...(matches(e)?[e]:[]),...e.querySelectorAll(selector)]);
+  }
+  querySelector(selector){return this.querySelectorAll(selector)[0];}
+  replaceChildren(){for(const e of this.children)e.parentNode=null;this.children=[];}
+  set innerHTML(html){
+    this.replaceChildren();this.html=html;
+    let parent=this;
+    for(const [,end,tag,attrs] of html.matchAll(/<(\/?)(\w+)([^>]*)>/g)){
+      if(end){parent=parent.parentNode;continue;}
+      const e=new Element(tag,attrs);
+      e.parentNode=parent;parent.children.push(e);
+      if(!attrs.endsWith('/')&&!['input','br','hr'].includes(tag))parent=e;
+    }
+  }
+}
+const root=new Element('body'), get=document.getElementById;
+root.innerHTML='<dialog id="modal"><h2 id="heading"></h2><div id="content"></div></dialog><input id="intent"><button id="send"></button>';
+const effects=[], data={graphs:[],graphSources:[],savedPins:[]};
+const env=vm.createContext({document,window:{addEventListener(){}},location:{},sessionStorage:{getItem(){}},
+  Contracts:{route(){}},Steps:{documentNames(){}},RunInspector:{receive(){}},ArchiveReader:{open(){}},
+  data,effects,confirm:()=>false});
+const run=code=>vm.runInContext(code,env);
+run(read('library.js',process.argv[2]));
+run(read('studio.js',process.argv[3]).replace(/\ninit\(\);\s*$/,''));
+run(`
+  saved=JSON.stringify(graph);
+  api=async op=>{if(op!=='bootstrap')throw Error('Unexpected API '+op);return data;};
+  updateComposer=()=>{};
+  loadGraph=g=>effects.push(['open',g]);
+  addChild=(g,kind)=>effects.push([kind,g]);
+  notify=message=>{throw Error(message);};
+`);
+const rows=()=>get('graphRows').querySelectorAll('button[role=option]');
+function search(value){get('graphSearch').value=value;get('graphSearch').oninput();}
+function fixture(name,version='1.0.0'){
+  return {name,version,packages:{},edges:[],nodes:[{id:'item',kind:'input',label:'Item',out:'text',x:0,y:0,config:{}}]};
+}
+function add(g,pin,origin='saved'){
+  data.graphs.push(g);data.savedPins.push(pin);data.graphSources.push({pin,origin});
+}
+(async()=>{
+  await run('libraryModal()');
+  assert.ok(get('modal').open);
+  assert.equal(rows().length,0);
+  assert.ok(get('openSelected').disabled&&get('copyListed').disabled);
+  assert.ok(get('graphStatus').textContent);
+  await get('openSelected').click();
+  assert.deepEqual(effects,[]);
+  const older=fixture('Echo','1.2.0'),newer=fixture('Echo','1.10.0'),other=fixture('Other');
+  add(older,'a'.repeat(64));add(newer,'b'.repeat(64));
+  add(older,'a'.repeat(64),'example');add(other,'c'.repeat(64),'example');
+  const summary='Inspect synthetic rainfall <detail>';
+  data.graphSources[3].sample={item:'demo',summary};
+  data.graphSources[0].sample={item:'saved'};
+  await run('libraryModal()');
+  assert.equal(rows().length,2);
+  assert.equal(get('versionPick').children.length,2);
+  assert.match(get('graphPreview').html,/bbbbbbbbbbbb/);
+  await rows()[1].click();
+  assert.equal(rows()[1]['aria-selected'],'true');
+  assert.match(get('graphPreview').html,/cccccccccccc/);
+  search('absent');
+  assert.ok(get('openSelected').disabled&&get('copyListed').disabled);
+  assert.equal(get('graphPreview').html,'');
+  await get('resetFind').click();
+  assert.equal(rows().length,2);
+  const pick=get('versionPick');
+  pick.value=pick.children[1].value;pick.onchange({target:pick});
+  assert.match(get('graphPreview').html,/aaaaaaaaaaaa/);
+  await get('openSelected').click();
+  assert.equal(effects.length,1);assert.equal(effects.pop()[1],older);
+  assert.equal(get('modal').open,false);
+
+  await run("chooseChild('repeat')");
+  search('other');
+  await get('openSelected').click();
+  assert.deepEqual([...effects.pop()],['repeat',other]);
+  await run("chooseChild('cycle')");
+  run('revision++');
+  await get('openSelected').click();
+  assert.deepEqual(effects,[],'Discard a stale selection after an edit');
+  await run('libraryModal()');
+  search('RAINFALL synthetic');
+  assert.equal(rows().length,1,'Search the summary of an example');
+  assert.doesNotMatch(get('graphPreview').html,/<detail>/);
+  assert.ok(get('graphPreview').html.includes('&lt;detail&gt;'));
+  assert.match(get('graphPreview').html,/<details\b[^>]*>[\s\S]*?>c{64}<[\s\S]*?<\/details>/);
+  assert.deepEqual(JSON.parse(JSON.stringify(run("GraphLibrary.sample('c'.repeat(64))"))),{item:'demo',summary});
+  assert.ok(!run("GraphLibrary.sample('a'.repeat(64))"),'Saved data is not a sample');
+  assert.ok(!run("GraphLibrary.sample('c'.repeat(12))"),'Do not match a partial ID');
+  const filters=get('graphFilters').querySelectorAll('button');
+  await filters.find(e=>e.dataset.filter==='saved').click();
+  assert.equal(rows().length,0);
+  await filters.find(e=>e.dataset.filter==='example').click();
+  assert.equal(rows().length,1);
+  get('intent').value='Keep these changes';
+  await get('openSelected').click();
+  await get('blank').click();
+  assert.equal(get('intent').value,'Keep these changes');
+  assert.equal(get('modal').open,true);
+  assert.deepEqual(effects,[]);
+  get('intent').value='';
+  await get('copyListed').click();
+  assert.equal(get('copyName').value,'Other copy');
+  const name=get('copyName');
+  name.value='  ECHO ';name.oninput();
+  assert.ok(get('makeCopy').disabled,'The copy must have a distinct name');
+  name.value='Independent';name.oninput();
+  assert.equal(get('makeCopy').disabled,false);
+  await get('cancelCopy').click();
+  assert.ok(get('graphSearch'));
+  add(fixture('Invalid ID'),'D'.repeat(64));
+  add(fixture('Short ID'),'e'.repeat(63));
+  await run('libraryModal()');
+  for(const query of ['Invalid ID','Short ID']){
+    search(query);
+    assert.equal(rows().length,1);
+    assert.doesNotMatch(get('graphPreview').html,/<details[^>]*graphID/);
+  }
+  const chain=fixture('Coincident steps');
+  chain.nodes.push({...chain.nodes[0],kind:'human',id:'next'});
+  chain.edges.push({from:'item',to:'next'});
+  add(chain,'f'.repeat(64));
+  await run('libraryModal()');
+  search('Coincident');
+  const preview=get('graphPreview').html;
+  assert.equal(new Set([...preview.matchAll(/<rect class="(?:step|terminal)" x="([^"]+)"/g)].map(m=>m[1])).size,2);
+  assert.match(preview,/2 steps · 1 connection/);
+  assert.match(preview,/<path d="M/);
+  // Same name and version, different saves within a minute. The comparison
+  // must survive filtering by ID and must not include the prompt or child pin.
+  const time=Date.UTC(2026,4,6,9,10,12);
+  function savedCopy(pin,child,modified,version='1.0.0'){
+    const g=fixture('Two saves',version);
+    g.nodes.push({id:'part',kind:'cycle',config:{pin:child},out:'text',label:'Part'});
+    g.packages[child]=fixture('Nested');
+    g.edges.push({from:'item',to:'part',port:'item'});
+    add(g,pin.repeat(64));
+    data.graphSources.at(-1).modified=modified;
+    return g;
+  }
+  savedCopy('1','7'.repeat(64),time);
+  const second=savedCopy('2','8'.repeat(64),time+17000);
+  savedCopy('3','9'.repeat(64),null,'2.0.0');
+  await run('libraryModal()');
+  search('Two saves');
+  assert.doesNotMatch(get('graphPreview').html,/snapshotChange/,'No date for the highest version');
+  const selector=get('versionPick');
+  selector.value=selector.children[1].value;
+  selector.onchange({target:selector});
+  const stamp=new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',
+    hour:'numeric',minute:'2-digit',second:'2-digit'});
+  const panel=()=>get('graphPreview').html;
+  assert.ok(panel().includes(stamp.format(time+17000)));
+  assert.ok(panel().includes(stamp.format(time)));
+  assert.match(panel(),/Pinned Cycle changed/);
+  assert.doesNotMatch(panel(),/7{64}|8{64}/);
+  search('2'.repeat(64));
+  assert.match(panel(),/Pinned Cycle changed/);
+  assert.ok(panel().includes('2'.repeat(64)));
+  search('1'.repeat(64));
+  assert.doesNotMatch(panel(),/snapshotChange/);
+  search('Two saves');
+  await get('openSelected').click();
+  assert.equal(effects.pop()[1],second);
+
+  const newerCopy=savedCopy('4','8'.repeat(64),time+22000);
+  newerCopy.nodes[1].label='Unpublished detail';
+  newerCopy.nodes[1].x=100;
+  await run('libraryModal()');
+  search('4'.repeat(64));
+  assert.match(panel(),/Labels changed · Layout changed/);
+  assert.doesNotMatch(panel().match(/class="snapshotChange".*?<\/div>/s)[0],/Unpublished detail/);
+  const changed=savedCopy('5','8'.repeat(64),time+26000);
+  changed.nodes[1].kind='human';
+  changed.nodes[1].config={prompt:'Private prompt'};
+  const edited=savedCopy('6','8'.repeat(64),time+29000);
+  edited.nodes[1].kind='human';
+  edited.nodes[1].config={prompt:'Updated private prompt'};
+  await run('libraryModal()');
+  search('6'.repeat(64));
+  assert.match(panel(),/Step settings changed/);
+  assert.doesNotMatch(panel(),/private prompt/i);
+  // A missing timestamp cannot outrank a valid pre-epoch time at the same version.
+  add(fixture('No time'),'a1'.repeat(32));
+  const dated=fixture('No time');
+  add(dated,'b1'.repeat(32));
+  data.graphSources.at(-1).modified=-1000;
+  await run('libraryModal()');
+  search('No time');
+  await get('openSelected').click();
+  assert.equal(effects.pop()[1],dated);
+
+  // An omitted source cannot lend its neighbor a date or hide that neighbor.
+  const left=fixture('Before gap'),right=fixture('After gap');
+  add(left,'d'.repeat(64));
+  add(right,'e'.repeat(64));
+  data.graphSources.at(-1).modified=time;
+  data.graphSources.splice(-2,1);
+  await run('libraryModal()');
+  search('Before gap');
+  assert.ok(panel().includes('d'.repeat(64)));
+  assert.doesNotMatch(panel(),/Modified|e{64}/);
+  search('After gap');
+  assert.ok(panel().includes('e'.repeat(64)));
+  assert.ok(panel().includes(stamp.format(time)));
+  await get('openSelected').click();
+  assert.equal(effects.pop()[1],right);
+
+  const delayed=run('libraryModal()');
+  run(`modal('New edit','<input id="editing">')`);
+  await delayed;
+  assert.ok(get('editing'),'A late response must preserve a newer dialog');
+  assert.deepEqual(effects,[]);
+  console.log('Library picker passed');
+})().catch(e=>{console.error(e);process.exitCode=1;});

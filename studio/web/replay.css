@@ -1,0 +1,16 @@
+#panel #runAgain {
+  margin-block: .45rem;
+  padding: .5rem .8rem;
+  white-space: normal;
+  color: var(--blue);
+  border-color: var(--edge);
+}
+#runSheet .replayNotice {
+  padding: .7rem .9rem;
+  margin-block-end: 1rem;
+  border-inline-start: 3px solid var(--blue);
+  background: var(--wash);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+#runSheet .replayNotice p { margin-block: .3rem 0 }

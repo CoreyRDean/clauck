@@ -18,7 +18,7 @@ Use `always` for unconditional wires. Boolean wires also accept `true`, `false`,
 
 | Kind | Configuration and ports |
 |---|---|
-| `input` | Empty `{}` configuration, no incoming wires |
+| `input` | No incoming wires. Use `{}` for any type or `{"required":true}` for [nonblank text](#required-text-inputs) |
 | `script` | `op` and string `arg`, optional `target` |
 | `check` | `op` and string `arg`, optional `target`. Passes one unchanged value on success |
 | `loop` | One text input and output, `op`, `arg`, `until`, `limit` |
@@ -31,6 +31,18 @@ Use `always` for unconditional wires. Boolean wires also accept `true`, `false`,
 A `target` must identify an upstream agent. Review `artifact` comes directly from that agent. Distinct supporting `context` must derive solely from that artifact through unconditional wires and `script`, `agent`, `check` or `review` nodes.
 
 Studio presents `loop` and `repeat` as one **Loop** choice. A text action uses `loop`. Repeating a pinned Cycle uses `repeat`. Saved graphs retain their original node kinds.
+
+## Required text inputs
+
+Supply every top-level input ID when you start a run. With `"config":{}`, a text input accepts an empty string or whitespace alone.
+
+To require nonblank text, set `"config":{"required":true}` on an `input` node with `"out":"text"`. To allow blanks again, restore `{}`. Studio rejects `"required":false` and rejects the field on other input types.
+
+Studio treats text as blank if Python’s `value.strip()` returns an empty string. The check preserves the original text, including spaces and line breaks.
+
+A blank required input at the top level prevents the run from starting. A pinned child Cycle checks its input when that step runs. If the child receives blank text, its input step fails. A repeat with a limit of zero skips the child check.
+
+Existing graphs need no migration. Adding this rule to a child Cycle changes its content pin. Each parent keeps its previous behavior until you update the packaged child and its pin. Older Studio versions that require empty input configurations reject graphs with this field, including graphs that package such a child.
 
 ## Script operations
 

@@ -1,0 +1,82 @@
+#activity {
+  min-width: 0;
+  margin-inline: 12px;
+  color: var(--text);
+}
+#activity .activityLog {
+  margin: 6px 0;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.activityLog > summary {
+  width: fit-content;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 16px;
+  background: var(--wash);
+  color: var(--blue);
+  font-size: 12px;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.activityLog > summary:hover { text-decoration: underline }
+.activityLog > summary span {
+  margin-left: 6px;
+  padding-left: 6px;
+  border-left: 1px solid var(--edge);
+  font-variant-numeric: tabular-nums;
+}
+.activityLog > p { margin-top: 8px; color: var(--muted) }
+.activityLog button {
+  min-height: 28px;
+  padding: 3px 6px;
+  margin: 3px 0 0 -6px;
+  font-size: 12px;
+  color: var(--blue);
+}
+.activityLog ol {
+  margin: 4px 0;
+  padding: 6px 5px 4px 12px;
+  list-style: none;
+  max-height: min(32vh, 23rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.activityLog li {
+  position: relative;
+  padding: 0 0 14px 14px;
+  border-left: 1px solid var(--edge);
+  --mark: var(--muted);
+}
+.activityLog li:last-child { border-left-color: transparent; padding-bottom: 0 }
+.activityLog li[data-state="denied"],
+.activityLog li[data-state="unconfirmed"] { --mark: var(--warning) }
+.activityLog li[data-state="failed"] { --mark: var(--error) }
+.activityLog li[data-state="succeeded"] { --mark: var(--ok) }
+.activityLog li::before {
+  content: "";
+  position: absolute;
+  top: .42em;
+  left: -4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mark);
+}
+.activityLog li > span { display: inline-block; margin-left: 8px; color: var(--mark) }
+.activityLog li > div { color: var(--muted); font-variant-numeric: tabular-nums }
+.activityLog time { margin-left: 6px }
+
+/* The sidebar can occupy only 38% of the window height. Keep the panel
+   reachable and use one scroll area for both the explanation and requests. */
+aside > #activity {
+  flex: none;
+  max-height: 50%;
+  overflow-y: auto;
+  padding-inline: 4px;
+}
+aside > #activity ol {
+  max-height: none;
+  overflow: visible;
+}

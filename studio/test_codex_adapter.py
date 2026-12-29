@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import codex_adapter as adapter
+import codex_path
 
 
 SCHEMA = {
@@ -273,9 +274,21 @@ class Offline(unittest.TestCase):
         self.assertEqual(caught.exception.code, code)
         self.assertIs(caught.exception.attempted, attempted)
 
+    def test_discovery_holds_before_launch(self):
+        for reason in ('cli_architecture', 'cli_untrusted', 'unavailable'):
+            with patch.object(adapter, '_command', self.original), \
+                    patch.object(codex_path, 'discover', side_effect=codex_path.Held(reason)), \
+                    patch.object(adapter.subprocess, 'Popen') as spawn:
+                result = adapter.status()
+                spawn.assert_not_called()
+                self.assertFalse(result['available'])
+                self.assertEqual(result['reason'], reason)
+
     def test_command(self):
-        args = self.original()
-        self.assertIn("0.180.0", args[0])
+        binary = "/usr/local/Caskroom/codex/0.180.0/bin/codex"
+        with patch("codex_path.discover", return_value=binary):
+            args = self.original()
+        self.assertEqual(binary, args[0])
         self.assertEqual(args[1:5], ["app-server", "--stdio", "--forced-login-method", "chatgpt"])
         for key in ("hooks", "shell_tool", "unified_exec", "apps", "code_mode"):
             self.assertEqual(args[args.index(key)-1], "--disable")

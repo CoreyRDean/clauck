@@ -18,7 +18,11 @@ const ProgramEditor=(()=>{
   };
   const field = (parent, title, tag) => {
     const label = element(parent, 'label', title + ' ');
-    return element(label, tag);
+    const control = element(label, tag);
+    if (tag !== 'select') {
+      for (const [key,value] of Object.entries(exactAttributes)) control.setAttribute(key,value);
+    }
+    return control;
   };
   const button = (parent, title, action, disabled = false) => {
     const b = element(parent, 'button', title);

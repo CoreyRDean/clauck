@@ -14,6 +14,7 @@ from pathlib import Path
 
 import graph as spec
 import call_limit as caps
+from service_diagnostics import SERVICE_CODES
 
 
 WORKERS = 4
@@ -338,7 +339,12 @@ def _recover(run, plan):
                          error="Interrupted inference may have incurred cost")
         else:
             state["status"] = "ready"
-        _event(run, "interrupted", key, status=state["status"])
+        receipts = {}
+        if "reference" in run and uses_model(plan.nodes[key]):
+            receipts = _reference_summary(run, key, state["attempts"])
+            if receipts:
+                receipts["attempt"] = state["attempts"]
+        _event(run, "interrupted", key, status=state["status"], **receipts)
     status = _status(run)
     if run["status"] == "running" and run.pop("singleDispatch", False) and status != "completed":
         # The attempt may already have committed. Its stop boundary survives
@@ -377,13 +383,16 @@ def _binding(run):
              created.get("protocol") == run.get("protocol") and
              created["event"] == "created" and created["digest"] == run["digest"] and
              not created["node"], "invalid creation record")
+    if "reference" in run:
+        _require(version in (3, 4) and run["reference"] is not None and "inference" in run["grants"],
+                 "invalid reference binding")
     if version == 1 and "request" not in created:
         _require(set(created) - {"protocol"} == {"seq", "event", "node", "time", "digest"},
                  "incomplete historical record")
         return spec.digest(["unkeyed-v1", run["id"], created, run["inputs"], run["grants"]])
     _require(type(created.get("step")) is bool and (version == 1 or created.get("occurrence") == run["id"])
              and created.get("request") == caps.request(run["graph"], run["inputs"], run["grants"],
-                                                      created["step"], created.get("callLimit")),
+                                                      created["step"], created.get("callLimit"), run.get("reference")),
              "request changed")
     return created["request"]
 
@@ -393,8 +402,39 @@ def _checkpoint(path, run, *, new=False):
                      lambda: _save(path, run), new=new)
 
 
+REFERENCE_MODE = "checkpointed-v1"
+
+
+def reference_record(run, key, attempt, evidence, mode=None):
+    """Bind this attempt's source receipts without storing the source text."""
+    binding = [run["id"], run["reference"], key, attempt, evidence]
+    if mode is not None:
+        binding.append(mode)
+    return dict(evidence=evidence, evidenceDigest=spec.digest(binding))
+
+
+def _reference_summary(run, key, attempt):
+    # A failed save may have replaced the journal before raising an error.
+    # Use the reconciled records, even if the reader never returned the reply.
+    records = []
+    for event in reversed(run["events"]):
+        if event["node"] != key:
+            continue
+        if event["event"] == "started":
+            _require(event["attempt"] == attempt, "Reference attempt changed.")
+            if "referenceMode" not in event:
+                _require(not records, "Unexpected reference checkpoint.")
+                return {}  # Older interrupted attempts have no reader snapshot.
+            _require(event["referenceMode"] == REFERENCE_MODE, "Unknown reference mode.")
+            return reference_record(run, key, attempt, records[::-1], REFERENCE_MODE)
+        if event["event"] == "reference":
+            records.append(event["record"])
+    raise ValueError("Missing reference attempt.")
+
+
 class Engine:
-    def __init__(self, root, invoke, *, authorize=None):
+    def __init__(self, root, invoke, *, authorize=None, reader_factory=None):
+        self.reader_factory = reader_factory
         self.authorize = authorize
         self.root = Path(root).absolute()
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -408,7 +448,7 @@ class Engine:
     def create(self, graph, inputs, grants, *, call_limit=None):
         return self.create_once(graph, inputs, grants, secrets.token_hex(16), call_limit=call_limit)[0]
 
-    def create_once(self, graph, inputs, grants, occurrence, step=False, *, call_limit=None):
+    def create_once(self, graph, inputs, grants, occurrence, step=False, *, call_limit=None, reference=None):
         """Create one requested occurrence. A duplicate never re-dispatches work."""
         spec.validate(graph)
         plan = _Plan(graph)
@@ -419,10 +459,10 @@ class Engine:
             required.add("usageCredits")
         _require(isinstance(grants, (list, tuple, set)) and all(type(g) is str for g in grants)
                  and required == set(grants) and len(grants) == len(required), "missing or unsupported grants")
-        roots = {k: n for k, n in plan.nodes.items() if "/" not in k and n["kind"] == "input"}
+        roots = spec.input_nodes(graph)
         _require(type(inputs) is dict and inputs.keys() == roots.keys(), "incorrect input keys")
         for key, node in roots.items():
-            _require(_typed(node["out"], inputs[key]), "incorrect input type for " + key)
+            spec.require_input(node, inputs[key], type_error="incorrect input type for " + key)
         _require(len(_json(inputs).encode()) <= 2_000_000, "Inputs exceed 2 MB")
         _require(type(step) is bool, "expected Boolean step")
         # Check explicit pins before enqueue. Parallel model work must not see
@@ -434,10 +474,13 @@ class Engine:
         if "inference" in required:
             privacy.screen([graph, inputs])
         run_id = occurrence
-        request_digest = caps.request(graph, inputs, grants, step, call_limit)
+        request_digest = caps.request(graph, inputs, grants, step, call_limit, reference)
         run = dict(protocol=4 if call_limit is not None else 3, id=run_id, graph=graph, digest=spec.digest(graph), inputs=inputs,
                    grants=sorted(set(grants)), status="ready", events=[],
                    states={key: _ready() for key in plan.nodes})
+        if reference is not None:
+            _require("inference" in required, "References require an inference step.")
+            run["reference"] = reference
         if step:
             run["nextStep"] = True
         params = {}
@@ -450,13 +493,13 @@ class Engine:
         with _lock(path.with_suffix(".lock")):
             if os.path.lexists(path):
                 _require(path.is_file() and not path.is_symlink(), "invalid existing occurrence")
-                old = getattr(spec, "loads", json.loads)(path.read_text(encoding="utf-8"))
-                _require(old.pop("checksum", None) == spec.digest(old) and old["id"] == run_id
+                old, checksum = self._checked(path)
+                _require(old["id"] == run_id
                          and old["events"][0].get("request") == request_digest
                          and caps.request(old["graph"], old["inputs"], old["grants"], step,
-                                          old["events"][0].get("callLimit")) == request_digest,
+                                          old["events"][0].get("callLimit"), old.get("reference")) == request_digest,
                          "occurrence conflicts with an existing request")
-                retention.verify(path.with_suffix(".lock"), request_digest, spec.digest(old))
+                retention.verify(path.with_suffix(".lock"), request_digest, checksum)
                 return run_id, False
             _checkpoint(path, run, new=True)
         return run_id, True
@@ -477,7 +520,7 @@ class Engine:
         _require(checksum == spec.digest(run), "run checksum mismatch")
         _require(run["id"] == path.stem and run["digest"] == spec.digest(run["graph"]),
                  "run identity or graph mismatch")
-        if (run.get("protocol") == 4 or "callBudget" in run or "callHold" in run or
+        if ("reference" in run or run.get("protocol") == 4 or "callBudget" in run or "callHold" in run or
                 run["events"][0].get("protocol") == 4):
             caps.verify(run, {k for k, n in _Plan(run["graph"]).nodes.items() if uses_model(n)})
         return run, checksum
@@ -674,6 +717,8 @@ class Engine:
                 if run["status"] not in ("rejected", "paused", "running"):
                     run["status"] = _status(run)
             if run["status"] in ("rejected", "cancelled"):
+                run.pop("singleDispatch", None)
+                run.pop("nextStep", None)
                 for state in states.values():
                     if state["status"] not in DONE | {"failed", "rejected", "uncertain"}:
                         state["status"] = "cancelled"
@@ -832,8 +877,10 @@ class Engine:
                              "review target changed")
                     state["target_version"] = version
                 state.update(status="running", versions=versions, attempts=state["attempts"] + 1)
+                mode = (dict(referenceMode=REFERENCE_MODE)
+                        if "reference" in run and uses_model(node) else {})
                 _event(run, "started", key, attempt=state["attempts"], versions=versions,
-                       criterion=len(state.get("reviews", [])) if node["kind"] == "review" else None)
+                       criterion=len(state.get("reviews", [])) if node["kind"] == "review" else None, **mode)
                 batch.append((key, values))
                 if len(batch) == limit:
                     break
@@ -849,6 +896,24 @@ class Engine:
         attempt = snapshot["states"][key]
         provenance = None
         invoked = False
+        reader = None
+        referenced = "reference" in snapshot and uses_model(node)
+        opening = False
+
+        def checkpoint(ordinal, record):
+            # Reader holds its own lock. Never acquire that lock inside _edit.
+            number = attempt["attempts"]
+            with self._edit(path) as run:
+                state = run["states"][key]
+                _require(run["status"] not in FINAL and "needsBaseline" not in run
+                         and state["status"] == "running" and state["attempts"] == number
+                         and run["reference"] == snapshot["reference"], "Reference attempt ended.")
+                summary = _reference_summary(run, key, number)
+                records = summary["evidence"]
+                _require(ordinal == len(records) + 1, "Reference call out of order.")
+                digest = reference_record(run, key, number, records + [record], REFERENCE_MODE)["evidenceDigest"]
+                _event(run, "reference", key, attempt=number, ordinal=ordinal, record=record,
+                       evidenceDigest=digest)
 
         def cancelled():
             with self._edit(path) as current:
@@ -865,10 +930,26 @@ class Engine:
                 privacy.screen([prompt, schema])
                 if cancelled():
                     return
+                options = {}
+                if referenced:
+                    from ref_tools import Reader
+                    opening = True
+                    _require(callable(self.reader_factory), "Missing reference reader.")
+                    source = self.reader_factory(snapshot["id"], snapshot["reference"])
+                    _require(isinstance(source, Reader) and not source.evidence, "Invalid reference reader.")
+                    source.bind_checkpoint(checkpoint)
+                    reader = source
+                    options["reader"] = reader
+                    opening = False
+                    if cancelled():
+                        return
                 invoked = True
-                output, metadata = self.invoke(prompt, json.loads(_json(schema)), cancel=cancelled)
+                output, metadata = self.invoke(prompt, json.loads(_json(schema)), cancel=cancelled, **options)
                 privacy.screen(output)
                 _require(type(metadata) is dict, "invalid provenance")
+                _require(metadata.get("tools", False) is referenced, "Unexpected reference access.")
+                _require(not reader or metadata.get("attempted") is not False or not reader.evidence,
+                         "Inconsistent reference access.")
                 provenance = _provenance(metadata)
                 _require(not provenance.get("creditsAllowed") or "usageCredits" in snapshot["grants"],
                          "credit permission missing")
@@ -884,11 +965,13 @@ class Engine:
                     _require(quote.strip() and quoted(quote, reviewed(values)),
                              "evidence must quote the reviewed artifact")
                     _require(output["feedback"].strip(), "missing review feedback")
-            elif kind == "input" and "/" not in key:
-                output = snapshot["inputs"][key]
+            elif kind == "input":
+                # A pinned input receives its value only when its branch runs.
+                output = plan.forward(key, values) if "/" in key else snapshot["inputs"][key]
+                spec.require_input(node, output)
             elif kind == "human":
                 output = candidate_value(node, values)
-            elif kind in {"input", "cycle", "repeat"}:
+            elif kind in {"cycle", "repeat"}:
                 output = plan.forward(key, values)
             elif kind in {"script", "check", "loop"}:
                 output = spec.compute(node, values)
@@ -900,18 +983,23 @@ class Engine:
             error = "Operation failed"
             if uses_model(node):
                 code = getattr(exc, "code", "")
-                error = code if code in {
+                if type(code) is not str:
+                    code = ""
+                error = code if code in SERVICE_CODES or code in {
                     "sensitive_material", "account", "allowance", "credit_risk", "stale", "busy", "cancelled", "timeout",
                     "isolation", "size", "unexpected_event", "service_error", "trial_stopped", "protocol", "rpc", "invalid_output",
                     "prior_attempt", "trial_storage", "included_only", "reserve", "provider_changed",
-                    "balance_changed", "unavailable", "version", "prompt", "disconnected", "tool"
+                    "balance_changed", "unavailable", "version", "prompt", "disconnected", "tool", "reference_limit"
                 } else "Inference or output validation failed"
+                if opening:
+                    error = "Cannot verify the selected references. Review the sources again."
             elif type(exc) is ValueError:
                 error = str(exc)[:240]
             with self._edit(path) as run:
                 state = run["states"][key]
+                evidence = _reference_summary(run, key, attempt["attempts"]) if referenced else {}
                 if state["status"] == "running":
-                    if invoked and (isinstance(exc, privacy.Sensitive) or
+                    if invoked and (isinstance(exc, privacy.Sensitive) or evidence.get("evidence") or
                                     getattr(exc, "attempted", True) is not False):
                         state.update(status="uncertain", error=error, token=secrets.token_hex(16))
                     else:
@@ -921,15 +1009,16 @@ class Engine:
                             if plan.targets[key] in plan.contributors(run["states"],key):
                                 state.update(denied=True, token=secrets.token_hex(16))
                 _event(run, "error", key, error=error, status=state["status"], attempt=attempt["attempts"],
-                       provenance=provenance)
+                       provenance=provenance, **evidence)
             return
 
         with self._edit(path) as run:
             state = run["states"][key]
             if provenance is not None:
+                evidence = _reference_summary(run, key, attempt["attempts"]) if referenced else {}
                 _event(run, "inference", key, provenance=provenance, attempt=attempt["attempts"],
                        request=spec.digest([prompt, schema]), response=spec.digest(model_output),
-                       role=kind, configuration=spec.digest(node["config"]))
+                       role=kind, configuration=spec.digest(node["config"]), **evidence)
             if state["status"] != "running":
                 _event(run, "discarded", key)
                 return

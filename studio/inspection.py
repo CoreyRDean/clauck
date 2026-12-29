@@ -2,6 +2,7 @@
 import base64
 import math
 
+import audit
 import engine
 import graph
 import intake
@@ -22,17 +23,17 @@ def safe_numbers(value):
 
 
 def parse_inputs(g, raw):
-    nodes = {n['id']: n['out'] for n in g['nodes'] if n['kind'] == 'input'}
+    nodes = graph.input_nodes(g)
     graph.require(type(raw) is dict and raw.keys() == nodes.keys(), 'Check the input names')
     values = {}
-    for key, kind in nodes.items():
+    for key, node in nodes.items():
         text = raw[key]
         graph.require(type(text) is str, 'Expected input text')
         try:
-            values[key] = text if kind == 'text' else safe_numbers(graph.loads(text))
+            values[key] = text if node['out'] == 'text' else safe_numbers(graph.loads(text))
         except (ValueError, RecursionError) as exc:
             raise ValueError('Invalid JSON in ' + key + '. ' + str(exc)[:160]) from None
-        graph.require(graph.matches(values[key], kind), key + ' requires ' + kind)
+        graph.require_input(node, values[key])
     return values
 
 
@@ -48,7 +49,8 @@ def summary(g):
             gates.append(dict(node=key, prompt=node['config']['prompt'],
                               mode=node['config'].get('form',{}).get('mode','approval')))
     return dict(collections=intake.collection_inputs(plan), turns=sum(x['turns'] for x in calls), calls=calls, gates=gates,
-                expanded=len(plan.nodes), revisions=engine.MAX_REVISIONS, retries=engine.MAX_RETRIES)
+                inputAliases=graph.input_aliases(g), expanded=len(plan.nodes),
+                revisions=engine.MAX_REVISIONS, retries=engine.MAX_RETRIES)
 
 
 def originals(run, plan, contributors):
@@ -132,9 +134,21 @@ def trace(run, plan):
     return details
 
 
+def _reference_calls(records):
+    """Project prepared replies without query text, file contents or hashes."""
+    audit.reference_evidence(records)
+    calls = []
+    for ordinal, record in enumerate(records, 1):
+        fields = ('id', 'bytes') if record['tool'] == 'list_sources' else ('id', 'start', 'end')
+        calls.append(dict(ordinal=ordinal, tool=record['tool'], failed='error' in record,
+                          results=[{k: item[k] for k in fields} for item in record.get('results', [])]))
+    return calls
+
+
 def timeline(events):
     """Project checkpoint facts. Do not repeat prior artifacts, free text or approval tokens."""
     log = []
+    prepared = {}
     for event in events:
         row = {k:event[k] for k in ('seq','time','event','node','attempt','status','version','maximum',
                                    'criterion','previousLimit','add') if k in event}
@@ -145,6 +159,26 @@ def timeline(events):
             info = event.get('provenance', {})
             row.update({k:info[k] for k in ('adapter','elapsedMs','model','simulated','synthetic',
                                              'includedCheck','creditsAllowed','reservePercent','outcome') if k in info})
+        # Preserve one row per event. New journals repeat the prepared replies
+        # in the terminal receipt. Older ones have only the terminal receipt.
+        if event['event'] == 'reference' or ('evidence' in event and
+                                              event['event'] in ('inference', 'error', 'interrupted')):
+            key = event['node'], event.get('attempt')
+            try:
+                if event['event'] == 'reference':
+                    records = prepared.setdefault(key, [])
+                    graph.require(len(records) < 12 and event['ordinal'] == len(records) + 1,
+                                  'Unexpected reference call')
+                    records.append(event['record'])
+                    row['sourceCalls'] = _reference_calls(records)[-1:]
+                else:
+                    records = event['evidence']
+                    if key in prepared:
+                        graph.require(prepared.pop(key) == records, 'Source records changed')
+                    else:
+                        row['sourceCalls'] = _reference_calls(records)
+            except (KeyError, TypeError, ValueError):
+                row['sourceUnavailable'] = True
         log.append(row)
     return log
 

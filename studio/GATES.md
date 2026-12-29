@@ -28,7 +28,11 @@ When available, **Request changes** lets you describe the revision in **Note or 
 
 Use Tab to move through controls. Press Escape to leave a dialog. Follow any prompts to save or discard edits. A decision requires explicit confirmation.
 
-For an expired request, choose **Renew window** and confirm. This keeps the item and draft and closes the old submission window. If a request changes while you work, reopen the inbox to review the current version.
+## Set a decision window
+
+In the Human Gate inspector, leave **Decision window (seconds)** blank for no deadline. To set a deadline, enter a whole number from 1 to 604800 (seven days). The timer starts when the step asks for a decision. Pausing the run does not stop the timer.
+
+At the deadline, the step keeps waiting. To approve, answer, reject or request changes, choose **Renew window** in **Inbox** and confirm. Studio keeps the item and draft and starts a new window. Review the item again before you decide. If you request changes, a new window starts when the revised item arrives.
 
 ## Design your own form
 

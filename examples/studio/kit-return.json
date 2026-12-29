@@ -1,0 +1,203 @@
+{
+  "format": 1,
+  "version": "1.0.0",
+  "name": "Check a kit return",
+  "nodes": [
+    {
+      "id": "code",
+      "label": "Kit code (A1 or B2)",
+      "kind": "input",
+      "x": 60,
+      "y": 160,
+      "out": "text",
+      "config": {}
+    },
+    {
+      "id": "trim",
+      "label": "Trim kit code",
+      "kind": "script",
+      "x": 330,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "op": "trim",
+        "arg": ""
+      }
+    },
+    {
+      "id": "key",
+      "label": "Use uppercase",
+      "kind": "script",
+      "x": 600,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "op": "upper",
+        "arg": ""
+      }
+    },
+    {
+      "id": "lookup",
+      "label": "Find kit record",
+      "kind": "script",
+      "x": 870,
+      "y": 160,
+      "out": "object",
+      "config": {
+        "op": "fixture",
+        "arg": "{\"A1\":{\"kit\":\"Sketch kit\",\"shelf\":\"Blue 2\",\"contents\":\"1 pencil roll, 1 eraser, 1 sketchbook\"},\"B2\":{\"kit\":\"Print kit\",\"shelf\":\"Green 4\",\"contents\":\"1 roller, 2 stamps, 1 ink pad\"}}"
+      }
+    },
+    {
+      "id": "kit",
+      "label": "Kit name",
+      "kind": "script",
+      "x": 1140,
+      "y": 55,
+      "out": "text",
+      "config": {
+        "op": "field",
+        "arg": "kit"
+      }
+    },
+    {
+      "id": "contents",
+      "label": "Expected items",
+      "kind": "script",
+      "x": 1140,
+      "y": 275,
+      "out": "text",
+      "config": {
+        "op": "field",
+        "arg": "contents"
+      }
+    },
+    {
+      "id": "shelf",
+      "label": "Storage shelf",
+      "kind": "script",
+      "x": 1140,
+      "y": 495,
+      "out": "text",
+      "config": {
+        "op": "field",
+        "arg": "shelf"
+      }
+    },
+    {
+      "id": "card",
+      "label": "Return checklist",
+      "kind": "script",
+      "x": 1410,
+      "y": 275,
+      "out": "text",
+      "config": {
+        "op": "template",
+        "arg": "{kit} · {shelf}\n{contents}"
+      }
+    },
+    {
+      "id": "verify",
+      "label": "Inspect the kit",
+      "kind": "human",
+      "x": 1680,
+      "y": 275,
+      "out": "text",
+      "config": {
+        "prompt": "Compare the kit with the checklist. Approve only if every item is present. Reject an incomplete kit."
+      }
+    },
+    {
+      "id": "slip",
+      "label": "Return slip",
+      "kind": "script",
+      "x": 1950,
+      "y": 275,
+      "out": "text",
+      "config": {
+        "op": "template",
+        "arg": "Contents checked\n{verify}"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "code",
+      "to": "trim",
+      "port": "code",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "trim",
+      "to": "key",
+      "port": "trim",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "key",
+      "to": "lookup",
+      "port": "key",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "lookup",
+      "to": "kit",
+      "port": "lookup",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "lookup",
+      "to": "contents",
+      "port": "lookup",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "lookup",
+      "to": "shelf",
+      "port": "lookup",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "kit",
+      "to": "card",
+      "port": "kit",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "contents",
+      "to": "card",
+      "port": "contents",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "shelf",
+      "to": "card",
+      "port": "shelf",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "card",
+      "to": "verify",
+      "port": "card",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "verify",
+      "to": "slip",
+      "port": "verify",
+      "type": "text",
+      "when": "always"
+    }
+  ],
+  "packages": {}
+}

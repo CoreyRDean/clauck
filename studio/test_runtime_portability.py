@@ -34,7 +34,7 @@ class Fixtures:
         if self.mode == 'full':
             raise NoCapacity()
         title = False if self.mode == 'malformed' else 'Garden'
-        return {'title': title}, dict(provider='fixture', simulated=True, tools=1,
+        return {'title': title}, dict(provider='fixture', simulated=True, structured=1,
                                       elapsedMs=-1, extra='omit', model='x' * 80)
 
 
@@ -112,6 +112,18 @@ class RuntimePortability(unittest.TestCase):
                     packet.evidence(altered)
                 invoke.assert_called_once()
         self.assertEqual(requests[0], requests[1])
+
+    def test_ungranted_or_malformed_tools_receipts_stop_before_downstream(self):
+        for tools in (True, 1, 'yes', None):
+            with self.subTest(tools=tools):
+                invoke = Mock(return_value=({'title': 'Garden'}, {'tools': tools}))
+                service = engine.Engine(self.root, invoke)
+                key = service.create(self.definition, self.inputs, self.grants)
+                run = service.advance(key)
+                self.assertEqual(run['states']['draft']['status'], 'uncertain')
+                self.assertEqual(run['states']['record']['attempts'], 0)
+                self.assertEqual(service.advance(key)['states'], run['states'])
+                invoke.assert_called_once()
 
     def test_fail_closed_without_redispatch(self):
         for runtime in (Fixtures, Transport):

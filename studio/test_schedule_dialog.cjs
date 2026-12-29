@@ -1,0 +1,116 @@
+'use strict';
+// Exercise schedule markup and handlers in memory. No browser, timers or scheduler.
+const assert=require('node:assert/strict');
+const fs=require('node:fs'), vm=require('node:vm');
+const source=fs.readFileSync((process.argv[2]||__dirname+'/web')+'/studio.js','utf8');
+const script=fs.readFileSync(__dirname+'/web/schedules.js','utf8');
+const fields=source.slice(source.indexOf('const exactAttributes='),source.indexOf('const showData ='));
+const controls=new Map(),opened=[],calls=[];
+let markup,focused;
+function $(id){
+  if(!controls.has(id)) controls.set(id,{
+    isConnected:true, value:'', hidden:false, closest:()=>null,
+    focus(){focused=id;}, setAttribute(k,v){this[k]=v;}, removeAttribute(k){delete this[k];},
+    querySelectorAll(selector){
+      return selector.includes('aria-errormessage')?[...controls.values()].filter(c=>c['aria-errormessage']):[];
+    }
+  });
+  return controls.get(id);
+}
+const row={id:'AM',name:'Card',version:1,pin:'sample',revision:1,grants:[],rule:{type:'manual'},
+  status:'failed',running:true,occurrence:'current',events:[{event:'skipped',reason:'busy',time:120,revision:1}]};
+const graph={name:'Card',version:1,nodes:[{kind:'input',out:'number',label:'Amount',id:'amount'}]};
+const context=vm.createContext({
+  $,graph,window:{},clearTimeout,copy:structuredClone,esc:String,unique:x=>x,
+  same:(a,b)=>JSON.stringify(a)===JSON.stringify(b),showData:JSON.stringify,
+  button:(id,text)=>`<button id="${id}">${text}</button>`,
+  modal(title,html){
+    for(const c of controls.values()) c.isConnected=false;
+    controls.clear();
+    markup=html;
+    $('sc-kind').value='manual';
+  },
+  openRun:async(id,mayOpen)=>{if(mayOpen()) opened.push(id);}, closeModal(){},
+  async api(op){
+    calls.push(op);
+    if(op==='schedule-list') return {schedules:[row]};
+    if(op==='validate') return {effects:[],digest:'sample',plan:{expanded:1,gates:[]}};
+    throw Error('Unexpected operation '+op);
+  }
+});
+(async()=>{
+  await vm.runInContext(fields+'\n'+script+'\nshowSchedules()',context);
+  assert.match(markup,/Run failed/);
+  assert.doesNotMatch(markup,/In progress|Run on request/);
+  await $('sc-row0').onclick();
+  assert.match(markup,/Inspect status to make Amend/);
+  assert.match(markup,/Trigger skipped · Previous run unresolved/);
+  assert.doesNotMatch(markup,/id="sc-(?:amend|fire)"/);
+  await $('sc-current').onclick();
+  assert.deepEqual(opened,['current']);
+  row.status='uncertain';
+  await $('sc-refresh').onclick();
+  assert.match(markup,/possible usage before you retry/);
+  row.running=false;
+  row.status='cancelled';
+  await $('sc-refresh').onclick();
+  assert.match(markup,/id="sc-amend"/);
+  assert.match(markup,/id="sc-fire"/);
+  assert.doesNotMatch(markup,/Open current run/);
+  await $('sc-back').onclick();
+  await $('sc-new').onclick();
+  for(const id of ['id','zone','cron','path','glob','process','in0']){
+    const tag=markup.match(new RegExp('<(?:input|textarea) id="sc-'+id+'"[^>]*>'))?.[0];
+    assert.ok(tag,id);
+    for(const attr of ['autocorrect="off"','autocapitalize="off"','spellcheck="false"','autocomplete="off"'])
+      assert.ok(tag.includes(attr),tag);
+  }
+  for(const bad of ['AM','bad id','a'.repeat(65)]){
+    $('sc-id').value=bad;
+    await $('sc-review').onclick();
+    assert.equal(focused,'sc-id');
+    assert.equal($('sc-id')['aria-errormessage'],'error');
+  }
+  $('sc-id').value='am';
+  $('sc-in0').value='true';
+  await $('sc-review').onclick();
+  assert.equal(focused,'sc-in0');
+  assert.equal($('sc-id')['aria-invalid'],undefined);
+  $('sc-in0').value='1.00';
+  await $('sc-review').onclick();
+  assert.equal($('sc-in0')['aria-invalid'],undefined);
+  assert.match($('sc-reviewView').innerHTML,/am · Revision 1/);
+  assert.match($('sc-reviewView').innerHTML,/1\.00/);
+  assert.deepEqual(calls,['schedule-list','schedule-list','schedule-list','validate']);
+  // Resolve a previous save while a different dialog owns the alert.
+  for(const fails of [false,true]){
+    const notices=[];
+    let settle;
+    const pending=new Promise((resolve,reject)=>{
+      settle=()=>fails?reject(Error('Could not save')):resolve({});
+    });
+    context.api=op=>{
+      assert.equal(op,'schedule-enroll');
+      return pending;
+    };
+    context.notify=message=>notices.push(message);
+    const saving=$('sc-confirm').onclick();
+    const prior=$('scheduleWorkspace');
+    prior.isConnected=false;
+    const dialog=new EventTarget();
+    dialog.open=true;
+    controls.set('modal',dialog);
+    $('error').textContent='Different form error';
+    settle();
+    await saving;
+    assert.equal($('error').textContent,'Different form error');
+    assert.deepEqual(notices,[]);
+    dialog.open=false;
+    dialog.dispatchEvent(new Event('close'));
+    dialog.dispatchEvent(new Event('close'));
+    assert.equal(notices.length,1);
+    assert.match(notices[0],fails?/Could not save/:/completed/);
+    prior.isConnected=true;
+  }
+  console.log('Schedule recovery, exact fields, review and late notice checks passed.');
+})();

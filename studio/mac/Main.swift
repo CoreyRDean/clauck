@@ -1,6 +1,69 @@
 import AppKit
+import Darwin
 import WebKit
 import UniformTypeIdentifiers
+
+// The editor removes the launch token from its URL before it accepts input.
+struct SourcePicker {
+    let callbackId: String
+    let editor: String
+
+    init?(body: Any, origin: URL, page: URL?) {
+        guard let fields = body as? [String: String], fields.count == 1,
+              let id = fields["id"], (1...128).contains(id.utf8.count),
+              let port = origin.port, origin.scheme == "http", origin.host == "127.0.0.1",
+              page?.absoluteString == "http://127.0.0.1:\(port)/" else { return nil }
+        callbackId = id
+        editor = "http://127.0.0.1:\(port)/"
+    }
+
+    func selection(_ urls: [URL]) -> (ticket: String, line: Data)? {
+        guard (1...8).contains(urls.count) else { return nil }
+        var paths: [String] = []
+        for url in urls {
+            let path = url.path
+            let parts = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
+            guard url.isFileURL, url.baseURL == nil, (url.host ?? "").isEmpty,
+                  url.user == nil, url.password == nil, url.port == nil, url.query == nil,
+                  url.fragment == nil, path.hasPrefix("/"), path.utf8.count <= 1024,
+                  path.rangeOfCharacter(from: .controlCharacters) == nil,
+                  !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }),
+                  let first = parts.first,
+                  !["volumes", "network", "net", "dev", "home"].contains(first.lowercased())
+                else { return nil }
+            paths.append(path)
+        }
+        let ticket = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+        let message: [String: Any] = ["ticket": ticket, "paths": paths]
+        guard var line = try? JSONSerialization.data(withJSONObject: message, options: .withoutEscapingSlashes),
+              line.count < 16384 else { return nil }
+        line.append(0x0a)
+        return (ticket, line)
+    }
+
+    // Use one bounded nonblocking write while the main thread owns the pipe.
+    // A short write leaves an incomplete line. Retire this session's writer.
+    static func send(_ line: Data, to pipe: Pipe) -> Bool {
+        let fd = pipe.fileHandleForWriting.fileDescriptor
+        let flags = fcntl(fd, F_GETFL)
+        guard flags >= 0, fcntl(fd, F_SETNOSIGPIPE, 1) == 0,
+              fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else { return false }
+        return line.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            Darwin.write(fd, bytes.baseAddress, bytes.count) == bytes.count
+        }
+    }
+
+    func arguments(_ ticket: String) -> [String: Any] {
+        return ["callbackId": callbackId, "editor": editor, "ticket": ticket]
+    }
+
+    // Keep paths out of the script. Recheck the destination when WebKit executes it.
+    static let script = """
+        if (window.location.href === editor) {
+            window.SourceReferences.picked(callbackId, ticket)
+        }
+        """
+}
 
 // The native window owns only the loopback session it starts.
 final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
@@ -18,6 +81,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var nextSession: (() -> Void)?
     private var guarded = false
     private var generation = UUID()
+    private var editorDocument = UUID()
+    private var pickingSources = false
+    private var sourceWriteFailed = false
     private var loading = false
     private var checkingSave = false
     private var saveCheckID = UUID()
@@ -161,6 +227,12 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
 
     @objc private func checkForUpdates() { readChannel(interactive: true) }
     @objc private func rollBack() { readChannel(interactive: true, rollback: true) }
+    // A navigation can replace the document without replacing its WKWebView.
+    private func updateEditorReady(_ view: WKWebView, document: UUID) -> Bool {
+        return web === view && document == editorDocument && !view.isLoading && !loading &&
+            !closing && !checkingSave && dispatchTicket == nil && !pickingSources && child?.isRunning == true
+    }
+
     private func readChannel(interactive: Bool, rollback: Bool = false) {
         guard installed, !applyingBuild, !closing, !updateCheckRunning else { return }
         updateCheckRunning = true
@@ -191,7 +263,8 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
                     "Clauck Studio " + self.version + " (build " + self.buildNumber + "). Only builds staged on this Mac are available.")
                 return
             }
-            guard !self.checkingSave, !self.loading, self.dispatchTicket == nil, let view = self.web else {
+            let document = self.editorDocument
+            guard let view = self.web, self.updateEditorReady(view, document: document) else {
                 _ = self.ask("Studio is busy", "Wait until the current operation finishes and try again.")
                 return
             }
@@ -202,45 +275,79 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
             let title = (rollback ? "Restore " : "Install ") + "Clauck Studio " + target.version + "?"
             let message = target.notes + "\n\nBuild " + String(target.build) + " · prepared locally. Studio will verify the app and restart with your saved provider settings. Your workspace stays in place. Changing versions does not restore old data.\n\nSHA-256 " + target.sha256
             guard self.ask(title, message, rollback ? "Restore and Restart" : "Install and Restart"),
-                  self.web === view, !self.closing else { return }
+                  !self.applyingBuild, self.updateEditorReady(view, document: document) else { return }
             self.applyingBuild = true
             let attempt = UUID()
             self.readinessAttempt = attempt
             self.updateButton.isEnabled = false
-            let timeout = DispatchWorkItem { [weak self] in
-                guard let self = self, self.readinessAttempt == attempt else { return }
-                self.cancelUpdate("Could not verify editor readiness. Reopen the app if necessary.")
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now()+10, execute: timeout)
-            view.callAsyncJavaScript("document.activeElement?.blur(); document.body.inert=true; return await window.studioUpdateReadiness()", arguments: [:], in: nil, in: .page) { [weak self] result in
-                guard let self = self, self.readinessAttempt == attempt else { return }
-                timeout.cancel()
-                guard case .success(let response) = result, let reason = response as? String,
-                      self.web === view, !self.closing, self.dispatchTicket == nil, !self.checkingSave else {
-                    self.cancelUpdate("Could not verify editor readiness. Try again after saving.")
-                    return
-                }
-                guard reason.hasPrefix("ready:") else { self.cancelUpdate(reason); return }
-                guard reason == "ready:" + (self.confirmedSnapshot ?? ""), !self.otherSession else {
-                    self.cancelUpdate("Another view or save appeared. Check the graph before updating.")
-                    return
-                }
-                self.readinessAttempt = nil
-                self.savedDigest = self.confirmedSnapshot
-                self.nextSession = { [weak self] in
-                    self?.exchangeBuild(target, current: state.current, rollback: rollback)
-                }
-                self.stop()
-            }
+            self.prepareBuild(view, attempt, target, state.current, rollback)
         }
     }
 
-    private func cancelUpdate(_ reason: String) {
+    private func prepareBuild(_ view: WKWebView, _ attempt: UUID, _ target: LocalBuild,
+                              _ current: LocalBuild, _ rollback: Bool, action: String = "") {
+        let document = editorDocument
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self = self, self.readinessAttempt == attempt else { return }
+            self.cancelUpdate("Could not verify editor readiness. Check your graph and drafts before trying again.")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now()+10, execute: timeout)
+        let script = "document.activeElement?.blur(); document.body.inert=true; return await UpdateDraft.check(action,attempt)"
+        view.callAsyncJavaScript(script, arguments: ["action":action, "attempt":attempt.uuidString],
+                                 in: nil, in: .page) { [weak self] result in
+            guard let self = self, self.readinessAttempt == attempt else { return }
+            timeout.cancel()
+            guard case .success(let response) = result, let reason = response as? String,
+                  self.updateEditorReady(view, document: document) else {
+                self.cancelUpdate("Could not verify editor readiness. Try again after saving.")
+                return
+            }
+            if reason == "resolve-draft" && action.isEmpty {
+                let alert = NSAlert()
+                alert.messageText = "Keep your unsent builder request?"
+                alert.informativeText = "Your graph is saved. Save Draft keeps the graph and request on this Mac. Open Drafts after restart to recover them. Chat history will close. Discard leaves previously saved drafts in place."
+                alert.addButton(withTitle: "Cancel")
+                alert.addButton(withTitle: "Go to Draft")
+                alert.addButton(withTitle: "Save Draft and Restart")
+                alert.addButton(withTitle: "Discard Request and Restart").hasDestructiveAction = true
+                let choice = alert.runModal()
+                guard self.readinessAttempt == attempt else { return }
+                guard self.updateEditorReady(view, document: document) else {
+                    self.cancelUpdate("The editor changed. Check the current draft before updating.")
+                    return
+                }
+                switch choice {
+                case .alertSecondButtonReturn:
+                    self.cancelUpdate(nil, focusDraft: true)
+                case .alertThirdButtonReturn:
+                    self.prepareBuild(view, attempt, target, current, rollback, action: "keep")
+                case NSApplication.ModalResponse(rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3):
+                    self.prepareBuild(view, attempt, target, current, rollback, action: "discard")
+                default:
+                    self.cancelUpdate(nil)
+                }
+                return
+            }
+            guard reason.hasPrefix("ready:") else { self.cancelUpdate(reason); return }
+            guard reason == "ready:" + (self.confirmedSnapshot ?? ""), !self.otherSession else {
+                self.cancelUpdate("Another view or save appeared. Check the graph before updating.")
+                return
+            }
+            self.readinessAttempt = nil
+            self.savedDigest = self.confirmedSnapshot
+            self.nextSession = { [weak self] in
+                self?.exchangeBuild(target, current: current, rollback: rollback)
+            }
+            self.stop()
+        }
+    }
+
+    private func cancelUpdate(_ reason: String?, focusDraft: Bool = false) {
         readinessAttempt = nil
-        web?.evaluateJavaScript("document.body.inert=false")
+        web?.evaluateJavaScript("document.body.inert=false;" + (focusDraft ? "UpdateDraft.focus()" : "UpdateDraft.cancel()"))
         updateButton.isEnabled = true
         applyingBuild = false
-        _ = ask("Update paused", reason)
+        if let reason = reason { _ = ask("Update paused", reason) }
     }
 
     private func exchangeBuild(_ build: LocalBuild, current: LocalBuild, rollback: Bool) {
@@ -493,6 +600,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         origin = nil
         web?.stopLoading()
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSnapshot")
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSources")
         web?.navigationDelegate = nil
         web?.uiDelegate = nil
         window.contentView = nil
@@ -579,6 +687,8 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         p.standardError = FileHandle.nullDevice
         let id = UUID()
         generation = id
+        sourceWriteFailed = false
+        pickingSources = false
         child = p
         control = pipe
         p.terminationHandler = { [weak self] process in
@@ -666,6 +776,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         #else
         origin = nil
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSnapshot")
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSources")
         web?.navigationDelegate = nil
         web?.uiDelegate = nil
         web = nil
@@ -682,6 +793,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         c.websiteDataStore = .nonPersistent()
         confirmedSnapshot = savedDigest
         c.userContentController.add(self, name: "studioSnapshot")
+        c.userContentController.add(self, name: "studioSources")
         let new = WKWebView(frame: window.contentView?.bounds ?? NSRect(x:0,y:0,width:1300,height:800), configuration: c)
         new.navigationDelegate = self
         new.uiDelegate = self
@@ -710,15 +822,62 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         guard view === web, !closing else { return }
         recoverEditor("The editor process stopped. Unsaved edits may have been lost.")
     }
-    // Accept a local reference only. A restart verifies both the file and its
-    // digest again in the private workspace before it can appear in the editor.
+    func webView(_ view: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if view === web { editorDocument = UUID() }
+    }
+
+    private func pickSources(_ request: SourcePicker, view: WKWebView, frame: WKFrameInfo) {
+        let session = generation, document = editorDocument
+        func reply(_ ticket: String) {
+            guard session == generation, document == editorDocument, view === web,
+                  !closing, !loading, !view.isLoading, view.url?.absoluteString == request.editor else { return }
+            view.callAsyncJavaScript(SourcePicker.script, arguments: request.arguments(ticket),
+                                     in: frame, in: .page, completionHandler: nil)
+        }
+        #if !SMOKE
+        guard !applyingBuild else { reply("error"); return }
+        #endif
+        guard !pickingSources, !closing, !loading, !view.isLoading, !sourceWriteFailed,
+              let process = child, process.isRunning, let pipe = control else { reply("error"); return }
+        pickingSources = true
+        let panel = NSOpenPanel()
+        panel.message = "Choose up to eight local files, ZIP archives or folders to review."
+        panel.prompt = "Review"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.resolvesAliases = false
+        panel.beginSheetModal(for: window) { [weak self] result in
+            guard let self = self, session == self.generation else { return }
+            self.pickingSources = false
+            guard document == self.editorDocument, view === self.web, !self.closing, !self.loading,
+                  !view.isLoading, view.url?.absoluteString == request.editor else { return }
+            if result == .cancel { reply(""); return }
+            guard result == .OK, process === self.child, process.isRunning, pipe === self.control,
+                  let selection = request.selection(panel.urls) else { reply("error"); return }
+            guard SourcePicker.send(selection.line, to: pipe) else {
+                self.sourceWriteFailed = true
+                reply("error")
+                return
+            }
+            reply(selection.ticket)
+        }
+    }
+
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let base = origin, let view = web, view === message.webView,
-              message.name == "studioSnapshot", message.frameInfo.isMainFrame,
+              message.frameInfo.isMainFrame,
               message.frameInfo.securityOrigin.protocol == base.scheme,
               message.frameInfo.securityOrigin.host == base.host,
-              message.frameInfo.securityOrigin.port == base.port,
-              let pin = message.body as? String else { return }
+              message.frameInfo.securityOrigin.port == base.port else { return }
+        if message.name == "studioSources" {
+            if let request = SourcePicker(body: message.body, origin: base, page: view.url) {
+                pickSources(request, view: view, frame: message.frameInfo)
+            }
+            return
+        }
+        // A restart verifies both the snapshot file and its digest in the private workspace.
+        guard message.name == "studioSnapshot", let pin = message.body as? String else { return }
         if pin.isEmpty { confirmedSnapshot = nil }
         else if pin.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil {
             confirmedSnapshot = pin
@@ -733,6 +892,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         finishSmoke(false)
         #else
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSnapshot")
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSources")
         web?.navigationDelegate = nil
         web?.uiDelegate = nil
         web = nil

@@ -210,8 +210,9 @@ def main():
         if len(args.verify) != 64 or any(c not in "0123456789abcdef" for c in args.verify):
             parser.error('Specify a 64-character lowercase SHA-256 digest')
         files = verify(raw, args.verify)
-        if 'journal.json' in files:
-            graph.require(evidence(graph.loads(files['journal.json'])) == raw, 'Evidence changed')
+        if set(files) != {'graph.json', 'journal.json'}:
+            parser.error('Choose a private evidence ZIP containing graph.json and journal.json.')
+        graph.require(evidence(graph.loads(files['journal.json'])) == raw, 'Evidence changed')
         print('Verified', sorted(files))
     else:
         run = graph.loads(raw)

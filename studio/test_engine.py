@@ -31,7 +31,11 @@ def compute(node, values):
     return next(iter(values.values()))
 
 
-stub = SimpleNamespace(digest=digest, validate=lambda g: g, effects=lambda g: [], compute=compute)
+with patch.object(sys, "path", [str(Path(__file__).resolve().parent)] + sys.path):
+    from graph import input_nodes, require_input
+
+
+stub = SimpleNamespace(input_nodes=input_nodes, require_input=require_input, digest=digest, validate=lambda g: g, effects=lambda g: [], compute=compute)
 module = importlib.util.spec_from_file_location("studio_test_engine", Path(__file__).with_name("engine.py"))
 engine = importlib.util.module_from_spec(module)
 with patch.dict(sys.modules, graph=stub), patch.object(sys, "path", [str(Path(__file__).resolve().parent)] + sys.path):

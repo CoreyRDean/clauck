@@ -1,5 +1,17 @@
 # Studio changes
 
+## 0.1.6 · Mac preview · build 7
+
+- Use the dark orange theme or choose another appearance. Press Command-K to find commands and open **Try an Agent layout** for a local practice decision.
+- See what a run needs before starting. Inspect a step from its card, follow return paths and read cancellation notes in the log.
+- Review answers in question order, edit individual answers and open **Exact answers** to inspect the values. Correcting an answer clears its error.
+- Keep a scratch edit when graph JSON fails to parse. Fix an invalid loop limit in place before validating the graph.
+- See how to resolve a stopped model session. An update leaves the hold and prior attempts in place.
+
+- Try **Library welcome** offline. Enter a library name, check the greeting and decide whether to add a check mark.
+- Mark a text input as required to stop blank values before a run starts.
+- Open the **Stamped greeting** example file to inspect a reusable Cycle and two passes through a loop.
+
 ## 0.1.5 · Mac preview
 
 - Put files in reading order with names like `00-START.md` and `01-Notes.txt`. The builder and file editor now use the same rules.

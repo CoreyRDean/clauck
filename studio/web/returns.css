@@ -1,0 +1,49 @@
+#returnPaths { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; transform-origin: 0 0 }
+.revisionRoute { color: var(--warning, #894506); cursor: pointer }
+.revisionRoute :is(.revisionTrail,.revisionTip) {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.revisionRoute .revisionTrail { stroke-dasharray: 6 5 }
+.revisionRoute .revisionTip,
+.revisionRoute:is(.related,:hover) .revisionTrail { stroke-width: 3 }
+
+.node .returnBadge {
+  position: absolute;
+  top: 14px;
+  right: 15px;
+  max-width: 78px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--warning-bg, #fff1d8);
+  color: var(--warning, #80470b);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.node .returnBadge.returnInvalid {
+  background: var(--error-bg, #ffebeb);
+  color: var(--error, #ae3434);
+}
+
+#outline .returnRow {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+#outline .returnRow[aria-pressed="true"] {
+  border-color: var(--blue);
+  background: var(--wash);
+}
+#outline .returnRow strong { color: var(--error, #ae3434) }
+
+.revisionPaths ul{list-style:none;margin:0;padding:0}
+.revisionPaths .item{display:block;border-inline-start:3px solid var(--warning, #894506);border-radius:2px 8px 8px 2px}
+.revisionPaths small{display:block;margin-bottom:2px}
+.revisionPaths p{line-height:1.5;margin-bottom:0}

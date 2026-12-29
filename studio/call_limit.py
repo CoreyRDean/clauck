@@ -14,11 +14,15 @@ def valid(n):
     return type(n) is int and 0 <= n <= MAX
 
 
-def request(g, inputs, grants, step, initial=None):
+def request(g, inputs, grants, step, initial=None, reference=None):
     parts = [g, inputs, sorted(grants), step]
     if initial is not None:
         graph.require(valid(initial), 'Use an integer attempt limit from 0 to 100000')
         parts.append(dict(callLimit=initial))
+    if reference is not None:
+        graph.require(type(reference) is str and re.fullmatch('[0-9a-f]{64}', reference),
+                      'Invalid reference receipt')
+        parts.append(dict(reference=reference))
     return graph.digest(parts)
 
 
@@ -32,14 +36,23 @@ def verify(run, models):
 
 def _verify(run, models):
     created = run['events'][0]
+    reference = run.get('reference')
+    if 'reference' in run:
+        graph.require(reference is not None and run.get('protocol') in (3, 4),
+                      'Invalid reference receipt')
     if run.get('protocol') != 4:
         graph.require(not {'callBudget', 'callHold'} & run.keys() and 'callLimit' not in created
                       and created.get('protocol') != 4, 'Unexpected model attempt limit')
+        if run.get('protocol') == 3 and (reference is not None or 'request' in created):
+            graph.require(created['request'] == request(run['graph'], run['inputs'], run['grants'],
+                                                        created['step'], reference=reference),
+                          'Changed run request')
         return
     maximum = initial = created['callLimit']
     graph.require(valid(initial) and created['protocol'] == 4 and created['event'] == 'created'
                   and created['request'] == request(run['graph'], run['inputs'], run['grants'],
-                                                    created['step'], initial), 'Changed model attempt limit')
+                                                    created['step'], initial, reference),
+                  'Changed model attempt limit or reference receipt')
     used, current = 0, None
     attempts = dict.fromkeys(models, 0)
     issued = set()

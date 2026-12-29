@@ -1,0 +1,48 @@
+/* Keep the private actions together. Navigation follows the last receipt or warning. */
+#panel > .runExports {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+#panel > .runExports + #allRuns {
+  margin-block-start: 20px;
+}
+#panel .runExports > :is(p, .item) {
+  margin: 0;
+}
+#panel .runExportButtons {
+  align-items: stretch;
+  gap: 10px;
+}
+#panel .runExportButtons > button {
+  flex: 1 0 auto;
+}
+#panel :is(.runExports button, #allRuns, button[id^="approvedBundle"]) {
+  min-height: 36px;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#panel .runExports > .item {
+  font-variant-numeric: tabular-nums;
+  color: var(--blue);
+}
+
+#panel .traceWhitespace {
+  max-height: min(230px, 33vh);
+  margin: 4px 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  background: var(--wash);
+}
+#panel .traceExact {
+  margin: 0 0 12px;
+}
+#panel .traceExact > summary {
+  padding-block: 6px;
+  min-height: 32px;
+  color: var(--blue);
+  cursor: pointer;
+}

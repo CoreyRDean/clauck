@@ -1,0 +1,16 @@
+.refFiles{min-width:0;overflow-wrap:anywhere;color:inherit}
+.refFiles :is(details,label,p){margin:6px 0}
+.refFiles p:empty,.refFiles .refActions:has(>button:only-child[hidden]){display:none}
+.refFiles summary{font:600 13px/1.5 system-ui;text-transform:none;letter-spacing:normal;color:var(--blue)}
+.refFiles label{color:inherit}
+.refActions{display:flex;flex-wrap:wrap;gap:6px}
+.refFiles .refCheck{display:flex;align-items:flex-start;gap:8px;cursor:pointer;padding:7px 4px;margin:0;min-width:0}
+.refFiles .refCheck input{flex:none;margin:2px 0 0;accent-color:var(--blue)}
+.refGroups{margin-top:6px;max-height:min(35vh,320px);overflow:auto;overscroll-behavior:contain;padding:5px}
+.refGroup>.refCheck:first-child{background:var(--wash);font-weight:650;border-radius:6px}
+.refGroup .refCheck:hover{background:var(--wash)}
+.refGroup bdi{white-space:pre-wrap;flex:1;min-width:0}
+.refGroup span{display:block;color:var(--muted);font-weight:400;font-variant-numeric:tabular-nums}
+.refGroup .refCheck>span{max-width:38%;text-align:right}
+.refGroup .refCheck:has(input:disabled){cursor:default}
+.refGroup button{margin:6px auto}

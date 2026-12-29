@@ -1,5 +1,6 @@
 """Studio graph format 1. This module has no provider or filesystem access."""
 import hashlib
+import heapq
 import json
 import math
 import re
@@ -37,14 +38,28 @@ def encode(value):
                       separators=(',', ':'), allow_nan=False).encode()
 
 
+def _digest_bytes(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
 def digest(value):
-    return hashlib.sha256(encode(value)).hexdigest()
+    return _digest_bytes(encode(value))
 
 
 def matches(value, kind):
     return {str: 'text', dict: 'object', bool: 'boolean', int: 'number',
             float: 'number', list: 'array'}.get(type(value)) == kind and (
                 type(value) is not float or math.isfinite(value))
+
+
+def input_nodes(g):
+    return {n['id']: n for n in g['nodes'] if n['kind'] == 'input'}
+
+
+def require_input(node, value, *, type_error=None):
+    require(matches(value, node['out']), type_error or node['id'] + ' requires ' + node['out'])
+    if node['config'].get('required') is True:
+        require(string(value), 'Enter nonblank text for ' + node['id'] + '.')
 
 
 def slug(value):
@@ -78,17 +93,45 @@ def interface(g):
             {n['id']: n['out'] for n in g['nodes'] if n['id'] not in used})
 
 
+def input_aliases(g):
+    """Report legacy single-input names once per validated definition, even at zero repeats."""
+    aliases = []
+    seen = set()
+
+    def visit(definition, fingerprint):
+        inputs = {pin: interface(child)[0] for pin, child in definition['packages'].items()}
+        ports = {edge['to']: edge['port'] for edge in definition['edges']}
+        for node in definition['nodes']:
+            if node['kind'] not in ('cycle', 'repeat'):
+                continue
+            pin = node['config']['pin']
+            sources = inputs[pin]
+            port = ports[node['id']]
+            if len(sources) == 1 and port not in sources:
+                fingerprint = fingerprint or digest(definition)
+                aliases.append(dict(graphDigest=fingerprint, node=node['id'], kind=node['kind'],
+                                    pin=pin, port=port, expected=next(iter(sources))))
+        for pin, child in sorted(definition['packages'].items()):
+            if pin not in seen:
+                seen.add(pin)
+                visit(child, pin)
+
+    visit(g, None)
+    return aliases
+
+
 def result_type(outputs):
     return next(iter(outputs.values())) if len(outputs) == 1 else 'object'
 
 
 def validate(g, *, document_plan=None):
-    require(len(encode(g)) <= LIMIT, 'Graph exceeds 2 MB')
+    encoded = encode(g)
+    require(len(encoded) <= LIMIT, 'Graph exceeds 2 MB')
     versions, layouts = {}, {}
     fuel = [256]
     iterations = [256]
 
-    def visit(graph, ancestry):
+    def visit(graph, ancestry, fingerprint):
         shape(graph, 'format name version nodes edges packages', 'Graph')
         require(type(graph['format']) is int and graph['format'] == 1, 'Expected format 1')
         name, version = graph['name'], graph['version']
@@ -96,10 +139,11 @@ def validate(g, *, document_plan=None):
                 re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version), 'Check name and x.y.z version')
         require(len(ancestry) < 8 and name not in ancestry, 'Recursive or too deep cycle ' + name)
         key = (name, version)
-        require(versions.setdefault(key, digest(graph)) == digest(graph),
+        require(versions.setdefault(key, fingerprint) == fingerprint,
                 'Conflicting content for ' + name + ' ' + version)
         nodes, edges, packages = graph['nodes'], graph['edges'], graph['packages']
-        require(type(nodes) is list and nodes and type(edges) is list and len(edges) <= 512
+        require(nodes != [], 'This graph is empty. Add an Input or describe the workflow you want to build.')
+        require(type(nodes) is list and type(edges) is list and len(edges) <= 512
                 and type(packages) is dict, 'Expected nodes, edges and packages')
         fuel[0] -= len(nodes)
         require(fuel[0] >= 0, 'More than 256 expanded nodes')
@@ -114,6 +158,10 @@ def validate(g, *, document_plan=None):
                     i + ': check label or coordinates')
             require(n['out'] in TYPES and string(kind) and kind in CONFIG, i + ': unknown kind or type')
             fields = CONFIG[kind]
+            if kind == 'input' and c != {}:
+                require(n['out'] == 'text' and type(c) is dict and c.get('required') is True,
+                        i + ': only text inputs can set required to true. Otherwise use an empty config.')
+                fields = 'required'
             if kind == 'agent' and type(c) is dict and 'contract' in c:
                 fields += ' contract'
             if kind == 'human' and type(c) is dict and 'form' in c:
@@ -141,7 +189,7 @@ def validate(g, *, document_plan=None):
                     # Validate every definition separately, including a skipped
                     # package at the outer limit. Charge only executed copies.
                     fuel[0] = iterations[0] = 256
-                    children[pin] = visit(packages[pin], ancestry + (name,))
+                    children[pin] = visit(packages[pin], ancestry + (name,), pin)
                     costs[pin] = 256 - fuel[0], 256 - iterations[0]
                 fuel[0] = before[0] - count * costs[pin][0]
                 iterations[0] = before[1] - count * costs[pin][1]
@@ -168,28 +216,38 @@ def validate(g, *, document_plan=None):
             require(e['when'] == 'always' or (e['type'] == 'boolean' and e['when'] in ('true', 'false', 'only-true', 'only-false')),
                     a + ': route requires a Boolean')
             incoming[b][p] = e
+        # Visit the earliest ready node in source order to preserve diagnostics.
+        # Multiple ports can depend on the same parent.
+        parents = {i: {e['from'] for e in incoming[i].values()} for i in by_id}
+        dependents = defaultdict(list)
+        remaining = {}
+        ready = []
+        for rank, i in enumerate(by_id):
+            remaining[i] = len(parents[i])
+            if not parents[i]:
+                ready.append((rank, i))
+            for parent in parents[i]:
+                dependents[parent].append((rank, i))
         ancestors = {}
-        pending = list(by_id)
-        while pending:
-            for i in pending.copy():
-                parents = {e['from'] for e in incoming[i].values()}
-                if parents <= ancestors.keys():
-                    ancestors[i] = parents.union(*(ancestors[a] for a in parents))
-                    pending.remove(i)
-                    _contract(by_id[i], incoming[i], ancestors[i], by_id, children)
-                    if by_id[i]['kind']=='review' and len(incoming[i])==2:
-                        _support(i, incoming, by_id)
-                    if by_id[i]['kind'] == 'loop':
-                        iterations[0] -= by_id[i]['config']['limit']
-                        require(iterations[0] >= 0, 'More than 256 iterations across expanded graph')
-                    break
-            else:
-                raise ValueError('Circular dependencies. Use a bounded loop node.')
+        while ready:
+            _, i = heapq.heappop(ready)
+            ancestors[i] = parents[i].union(*(ancestors[a] for a in parents[i]))
+            _contract(by_id[i], incoming[i], ancestors[i], by_id, children)
+            if by_id[i]['kind'] == 'review' and len(incoming[i]) == 2:
+                _support(i, incoming, by_id)
+            if by_id[i]['kind'] == 'loop':
+                iterations[0] -= by_id[i]['config']['limit']
+                require(iterations[0] >= 0, 'More than 256 iterations across expanded graph')
+            for rank, child in dependents[i]:
+                remaining[child] -= 1
+                if remaining[child] == 0:
+                    heapq.heappush(ready, (rank, child))
+        require(len(ancestors) == len(by_id), 'Circular dependencies. Use a bounded loop node.')
         ports = interface(graph)
         layouts[id(graph)] = (by_id, incoming, list(ancestors), ports, packages)
         return ports
 
-    visit(g, ())
+    visit(g, (), _digest_bytes(encoded))
     # Walk each definition once with unknown inputs, including zero-repeat
     # bodies. Then specialize each executed call site within the expansion cap.
     for child in layouts:
@@ -223,12 +281,25 @@ def _contract(n, incoming, ancestors, nodes, children):
     def check(ok, reason='incompatible ports or operation'):
         require(ok, i + ': ' + reason)
 
+    def ports(action, accepted=TYPES, result=None, *, many=False):
+        check(many or len(types) == 1, f'{action} needs one input. You connected {len(types)}.')
+        for name, edge in incoming.items():
+            actual = edge['type']
+            if actual not in accepted:
+                wanted = ' or '.join(accepted) if accepted != ('object',) else 'an object'
+                hint = ''
+                if actual == 'object' and accepted == ('text',):
+                    hint = ' Add a Script before this step. Choose Read one field and enter a text field name.'
+                check(False, f'{action} needs {wanted} at port {name}. The connected type is {actual}.' + hint)
+        if result is not None:
+            check(out == result, f'{action} has {out} output. Set the output to {result}.')
+
     if k == 'input':
         check(not types, 'an input cannot have incoming wires')
         return
     check(types, 'connect an input')
     if 'prompt' in c:
-        check(string(c['prompt']), 'supply a prompt')
+        check(string(c['prompt']), 'Enter text in the Instructions field.')
     if 'target' in c:
         check(slug(c['target']) and c['target'] in ancestors and nodes[c['target']]['kind'] == 'agent',
               'target must be an upstream agent')
@@ -270,47 +341,69 @@ def _contract(n, incoming, ancestors, nodes, children):
                   and type(c['limit']) is int and 0 <= c['limit'] <= 25 and type(c['until']) is str)
         elif k == 'check':
             if op == 'schema':
-                check(types == ['object'] and out == 'object', 'schema checks require one object')
+                ports('Matches a format', ('object',), 'object')
             elif op == 'sources':
-                check(types == ['object'] and out == 'object' and
-                      (not arg or re.fullmatch('[a-f0-9]{64}', arg)), 'expected object and optional inventory digest')
+                ports('Verify source files', ('object',), 'object')
+                check(not arg or re.fullmatch('[a-f0-9]{64}', arg), 'expected object and optional inventory digest')
+            elif op == 'nonempty':
+                ports('Has a value', result=types[0])
             else:
-                check(types == [out] and (op == 'nonempty' or (out == 'text' and op in ('contains', 'equals'))))
+                check(op in ('contains', 'equals'), 'Choose a supported check.')
+                ports('Contains text' if op == 'contains' else 'Equals text', ('text',), 'text')
         elif op == 'dependencies':
-            check(types == ['object'] and out == 'object' and slug(arg),
-                  'choose the field containing a task list')
+            ports('Check a task plan', ('object',), 'object')
+            check(slug(arg), 'choose the field containing a task list')
         elif op == 'program':
             from program import validate_program
             validate_program(arg, {name: edge['type'] for name, edge in incoming.items()}, out)
         elif op == 'identity':
-            check(types == [out])
+            ports('Pass through', result=types[0])
         elif op == 'documents':
             from packet import document_map
-            check(out=='object')
+            ports('Choose files for a ZIP', result='object', many=True)
             try:
                 document_map(arg,incoming)
             except ValueError as exc:
                 raise ValueError(i + ' · ' + str(exc)) from None
         elif op in ('collect', 'bundle'):
-            check(out == 'object')
+            ports('Group inputs' if op == 'collect' else 'Pack inputs into a ZIP', result='object', many=True)
             if op=='bundle':
                 bundle_ports(incoming)
         elif op == 'field':
-            check(types == ['object'] and string(arg))
+            ports('Read one field', ('object',))
+            check(string(arg), 'Read one field needs a field name.')
         elif op == 'template':
-            check(out == 'text' and set(re.findall(r'\{([\w-]+)\}', arg)) <= incoming.keys())
+            ports('Write from a template', result='text', many=True)
+            check(set(re.findall(r'\{([\w-]+)\}', arg)) <= incoming.keys(),
+                  'Use only connected input names in the template.')
         elif op == 'join':
-            check(out == 'text' and set(types) == {'text'})
+            ports('Join text', ('text',), 'text', many=True)
         elif op == 'count':
-            check(len(types) == 1 and types[0] in ('object', 'array', 'text') and out == 'number')
+            ports('Count items', ('object', 'array', 'text'), 'number')
         elif op == 'fixture':
+            ports('Look up a value', ('text',), 'object')
             mapping = loads(arg)
-            check(types == ['text'] and out == 'object' and type(mapping) is dict
-                  and all(type(item) is dict for item in mapping.values()))
+            check(type(mapping) is dict and all(type(item) is dict for item in mapping.values()),
+                  'Each lookup result must be an object.')
         elif op in ('equals', 'contains'):
-            check(types == ['text'] and out == 'boolean')
+            ports('Contains text' if op == 'contains' else 'Equals text', ('text',), 'boolean')
         else:
-            check(op in ('trim', 'upper', 'lower') and types == ['text'] and out == 'text')
+            actions = {'trim': 'Trim whitespace', 'upper': 'Make uppercase', 'lower': 'Make lowercase'}
+            check(op in actions, 'Choose a supported script action.')
+            ports(actions[op], ('text',), 'text')
+
+        if op == 'contains':
+            _require_search_text(n, arg)
+
+
+class EmptyCriterion(ValueError):
+    """A formerly accepted check needs a human correction before execution."""
+
+
+def _require_search_text(node, arg):
+    if not string(arg):
+        raise EmptyCriterion(node.get('id', 'Contains') +
+                             ': Enter text in Text to find. Spaces alone are not enough.')
 
 
 def bundle_ports(ports):
@@ -483,6 +576,8 @@ def compute(node, values):
     """Pure operations only. Validate dynamic results before reuse."""
     c = node['config']
     op, arg = c['op'], c['arg']
+    if op == 'contains':
+        _require_search_text(node, arg)
     check_aggregate(values, arg if op == 'join' else '')
     value = next(iter(values.values()))
     if node['kind'] == 'check':

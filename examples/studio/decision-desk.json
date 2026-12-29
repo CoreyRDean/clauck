@@ -1,0 +1,334 @@
+{
+  "format": 1,
+  "version": "1.0.0",
+  "name": "Decision desk · Plan an outing",
+  "nodes": [
+    {
+      "id": "optionA",
+      "label": "First outing",
+      "kind": "input",
+      "x": 60,
+      "y": 55,
+      "out": "object",
+      "config": {}
+    },
+    {
+      "id": "optionB",
+      "label": "Second outing",
+      "kind": "input",
+      "x": 60,
+      "y": 495,
+      "out": "object",
+      "config": {}
+    },
+    {
+      "id": "first",
+      "label": "Estimate first trip",
+      "kind": "cycle",
+      "x": 330,
+      "y": 55,
+      "out": "text",
+      "config": {
+        "pin": "fffaa6facf7206e7f11d5ec20663e70f383f0f3b35af9da4ec31f362c7381b17"
+      }
+    },
+    {
+      "id": "second",
+      "label": "Estimate second trip",
+      "kind": "cycle",
+      "x": 330,
+      "y": 495,
+      "out": "text",
+      "config": {
+        "pin": "fffaa6facf7206e7f11d5ec20663e70f383f0f3b35af9da4ec31f362c7381b17"
+      }
+    },
+    {
+      "id": "choose",
+      "label": "Choose your outing",
+      "kind": "human",
+      "x": 600,
+      "y": 275,
+      "out": "object",
+      "config": {
+        "form": {
+          "version": 1,
+          "mode": "manual",
+          "instructions": "",
+          "fields": [
+            {
+              "id": "pick",
+              "label": "Which outing fits your day?",
+              "kind": "choice",
+              "required": true,
+              "help": "Compare the total times and packing lists.",
+              "source": "",
+              "options": [
+                {
+                  "label": "First outing",
+                  "value": "first",
+                  "source": "/first",
+                  "detail": ""
+                },
+                {
+                  "label": "Second outing",
+                  "value": "second",
+                  "source": "/second",
+                  "detail": ""
+                }
+              ]
+            },
+            {
+              "id": "departure",
+              "label": "When will you leave?",
+              "kind": "text",
+              "required": true,
+              "help": "Include the day and time, for example Saturday at 10 am.",
+              "source": "",
+              "options": []
+            }
+          ]
+        },
+        "prompt": "Choose an outing and enter your departure. This saves a local plan only."
+      }
+    },
+    {
+      "id": "selected",
+      "label": "Keep chosen outing",
+      "kind": "script",
+      "x": 870,
+      "y": 165,
+      "out": "text",
+      "config": {
+        "op": "program",
+        "arg": "{\"version\":1,\"steps\":[{\"let\":\"key\",\"op\":\"literal\",\"args\":[\"pick\"],\"type\":\"text\"},{\"let\":\"pick\",\"op\":\"field\",\"args\":[\"choose\",\"key\"],\"type\":\"text\"},{\"let\":\"options\",\"op\":\"record\",\"args\":[\"first\",\"second\"],\"type\":\"object\"},{\"let\":\"selected\",\"op\":\"field\",\"args\":[\"options\",\"pick\"],\"type\":\"text\"}],\"result\":\"selected\"}"
+      }
+    },
+    {
+      "id": "departure",
+      "label": "Read departure",
+      "kind": "script",
+      "x": 870,
+      "y": 405,
+      "out": "text",
+      "config": {
+        "op": "field",
+        "arg": "departure"
+      }
+    },
+    {
+      "id": "plan",
+      "label": "My outing plan",
+      "kind": "script",
+      "x": 1140,
+      "y": 275,
+      "out": "text",
+      "config": {
+        "op": "template",
+        "arg": "Leave {departure}\n{selected}"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "optionA",
+      "to": "first",
+      "port": "optionA",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "optionB",
+      "to": "second",
+      "port": "optionB",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "first",
+      "to": "choose",
+      "port": "first",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "second",
+      "to": "choose",
+      "port": "second",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "first",
+      "to": "selected",
+      "port": "first",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "second",
+      "to": "selected",
+      "port": "second",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "choose",
+      "to": "selected",
+      "port": "choose",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "choose",
+      "to": "departure",
+      "port": "choose",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "selected",
+      "to": "plan",
+      "port": "selected",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "departure",
+      "to": "plan",
+      "port": "departure",
+      "type": "text",
+      "when": "always"
+    }
+  ],
+  "packages": {
+    "fffaa6facf7206e7f11d5ec20663e70f383f0f3b35af9da4ec31f362c7381b17": {
+      "format": 1,
+      "version": "1.0.0",
+      "name": "Plan a round trip",
+      "nodes": [
+        {
+          "id": "outing",
+          "label": "Outing details",
+          "kind": "input",
+          "x": 60,
+          "y": 160,
+          "out": "object",
+          "config": {}
+        },
+        {
+          "id": "checked",
+          "label": "Check outing details",
+          "kind": "check",
+          "x": 330,
+          "y": 160,
+          "out": "object",
+          "config": {
+            "op": "schema",
+            "arg": "{\"version\":1,\"schema\":{\"type\":\"object\",\"properties\":{\"destination\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":100},\"eachWay\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":360},\"visit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":720},\"bring\":{\"type\":\"string\",\"minLength\":1,\"maxLength\":250}},\"required\":[\"destination\",\"eachWay\",\"visit\",\"bring\"],\"additionalProperties\":false}}"
+          }
+        },
+        {
+          "id": "destination",
+          "label": "Read destination",
+          "kind": "script",
+          "x": 600,
+          "y": 55,
+          "out": "text",
+          "config": {
+            "op": "field",
+            "arg": "destination"
+          }
+        },
+        {
+          "id": "minutes",
+          "label": "Add travel and visit",
+          "kind": "script",
+          "x": 600,
+          "y": 275,
+          "out": "number",
+          "config": {
+            "op": "program",
+            "arg": "{\"version\":1,\"steps\":[{\"let\":\"travelKey\",\"op\":\"literal\",\"args\":[\"eachWay\"],\"type\":\"text\"},{\"let\":\"visitKey\",\"op\":\"literal\",\"args\":[\"visit\"],\"type\":\"text\"},{\"let\":\"travel\",\"op\":\"field\",\"args\":[\"checked\",\"travelKey\"],\"type\":\"number\"},{\"let\":\"stay\",\"op\":\"field\",\"args\":[\"checked\",\"visitKey\"],\"type\":\"number\"},{\"let\":\"minutes\",\"op\":\"add\",\"args\":[\"travel\",\"stay\",\"travel\"],\"type\":\"number\"}],\"result\":\"minutes\"}"
+          }
+        },
+        {
+          "id": "bring",
+          "label": "Read packing list",
+          "kind": "script",
+          "x": 600,
+          "y": 495,
+          "out": "text",
+          "config": {
+            "op": "field",
+            "arg": "bring"
+          }
+        },
+        {
+          "id": "card",
+          "label": "Outing summary",
+          "kind": "script",
+          "x": 870,
+          "y": 275,
+          "out": "text",
+          "config": {
+            "op": "template",
+            "arg": "{destination} · {minutes} min including travel both ways\nBring {bring}"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "outing",
+          "to": "checked",
+          "port": "outing",
+          "type": "object",
+          "when": "always"
+        },
+        {
+          "from": "checked",
+          "to": "destination",
+          "port": "checked",
+          "type": "object",
+          "when": "always"
+        },
+        {
+          "from": "checked",
+          "to": "minutes",
+          "port": "checked",
+          "type": "object",
+          "when": "always"
+        },
+        {
+          "from": "checked",
+          "to": "bring",
+          "port": "checked",
+          "type": "object",
+          "when": "always"
+        },
+        {
+          "from": "destination",
+          "to": "card",
+          "port": "destination",
+          "type": "text",
+          "when": "always"
+        },
+        {
+          "from": "minutes",
+          "to": "card",
+          "port": "minutes",
+          "type": "number",
+          "when": "always"
+        },
+        {
+          "from": "bring",
+          "to": "card",
+          "port": "bring",
+          "type": "text",
+          "when": "always"
+        }
+      ],
+      "packages": {}
+    }
+  }
+}

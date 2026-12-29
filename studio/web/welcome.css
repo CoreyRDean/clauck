@@ -1,0 +1,36 @@
+.welcome{display:grid;gap:4px;grid-template-columns:minmax(0,1fr)}
+.welcomeAction{justify-content:start;text-align:left;padding:10px 12px;gap:12px;white-space:normal;font-weight:630}
+.welcomeAction>span{min-width:0;overflow-wrap:anywhere}
+.welcomeAction:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.welcomeAction svg{color:var(--blue)}
+.welcomeAction small,.welcome p{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:2px}
+.welcome p,#welcomeResume:last-child{border-top:1px solid var(--line);padding:12px;margin-top:4px}
+.welcomeSample{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:6px}
+.welcomeFlow{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:20px 8px;
+  background:radial-gradient(circle,var(--dot,#d7deeb) .85px,transparent 1px) center/14px 14px var(--canvas,#f7f9fc);
+}
+.welcomeFlow>span{display:grid;position:relative;justify-items:center;align-content:start;text-align:center;gap:7px;font-weight:550}
+.welcomeFlow>span+span::before{
+  content:"";position:absolute;height:2px;top:17px;left:calc(-50% + 22px);
+  width:calc(100% - 44px);background:var(--wire,#94a9c9);
+}
+.welcomeCaption{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;border-top:1px solid var(--line);color:var(--muted)}
+.welcomeCaption button,#welcomeResume:first-child{background:var(--wash);color:var(--blue)}
+.welcomeCaption button{padding:7px 12px;gap:7px}
+.welcomeCaption button:hover,#welcomeResume:first-child:hover{background:var(--blue);color:var(--on-accent,white)}
+.welcomeCaption button:hover svg,#welcomeResume:first-child:hover :is(svg,small){color:inherit}
+@media(max-width:430px){
+  #modal:has(.welcome){padding-inline:12px}
+  .welcomeCaption{justify-content:center;padding:8px}
+  .welcomeAction{padding-block:8px}
+  .welcomeFlow{padding-block:14px}
+  .welcomeCaption button{width:100%;justify-content:center}
+  .welcomeFlow>span{font-size:12px;padding:0 2px;overflow-wrap:anywhere}
+}
+@media(max-height:620px){
+  #modal:has(.welcome){padding-block:10px;max-height:94vh;max-height:94dvh;overflow:auto}
+  #modal:has(.welcome) #content{margin-top:6px}
+  .welcomeFlow{padding-block:10px}
+  .welcomeCaption,.welcomeAction,.welcome p,#welcomeResume:last-child{padding-block:6px}
+}

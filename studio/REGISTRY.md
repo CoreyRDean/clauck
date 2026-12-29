@@ -14,14 +14,57 @@ establish personal ownership or permission. Keep the account and configuration
 stable during each operation. The reader rejects GH_TOKEN and GITHUB_TOKEN
 overrides and never invokes login, account switching or access changes.
 
-Registry operations never publish changes to GitHub. Local screening rejects some credential patterns in catalog entries and nested definitions. Review every field and obtain redistribution rights before you stage material. The project license does not grant rights to third-party content.
+Local screening rejects some credential patterns in catalog entries and nested definitions. Review every field and obtain redistribution rights before you stage material. The project license does not grant rights to third-party content.
 
 Use a private terminal. Command history, process arguments, JSON output and lock
 files can disclose names, license notices or graph content. Keep them out of
 public repositories, logs and agent prompts. Choose a private local directory
-outside any checkout or synchronized folder. The default is
+outside any checkout or synchronized folder. The `registry.py` default is
 `~/.clauck-registries`. To change it, put `--root DIRECTORY` before the command.
 Use a directory that you own, with mode 0700 and trusted parent directories.
+
+## Find and install a Cycle
+
+In **Local graphs**, choose **Cycle Library…**. Public starters come with
+Studio. To connect a private repository, choose **Connect private source…**.
+Check the account and repository IDs before you confirm. To browse a
+connected source, select it and choose **Read from GitHub**. Filtering the loaded list stays on this Mac. Private suggestions
+read the index again. The MCP catalog tools can search, suggest and inspect
+public starters only.
+
+Select a version. Inspect its steps, embedded Cycles, source and license.
+Accept the license only if you agree. Installing saves a copy in **Local graphs**. It does not start a run or change steps in an existing graph.
+An inserted step uses the exact installed content pin. Two versions with
+the same name can have different pins.
+
+## Propose a Cycle in Studio
+
+In **Cycle Library**, select a private source. A proposal includes the
+current graph, its embedded Cycles and unsaved edits.
+
+1. Choose **Publish…**. Enter the package name and license notice.
+   Choose **Review with GitHub**.
+   Studio checks private repository access and saves a local receipt.
+   It uploads nothing. The review expires after 30 minutes.
+2. Verify the account, repository, audience, exact graph, embedded Cycles and
+   license. Save the review ID privately. Cancel here to avoid an upload.
+3. If authorized, confirm redistribution rights. Type the exact destination
+   phrase shown. Choose **Submit draft PR**.
+
+Submission can upload two commits, create a branch and open a draft pull
+request. It may trigger notifications, workflows and storage or CI charges.
+Studio does not merge, run the graph, change permissions or update consumer pins.
+
+**If the result is unclear, do not resubmit.** Open **Submission receipts…**
+with the review ID. This checks local records only. After a submission attempt,
+a preview receipt alone cannot rule out an upload. Check the branch and pull
+requests with the curator. To withdraw a proposal, ask the curator to close the pull request
+and remove its branch. Copies and Git objects may remain.
+
+The Studio CLI requires separate interactive confirmation for `publish-preview`
+and `publish-submit`. Use `clauck studio describe publish-submit` to inspect
+the required fields. `publish-status` reads a local receipt. Studio MCP
+does not expose private catalogs or publication operations.
 
 ## Subscribe and select a version
 
@@ -86,8 +129,8 @@ requires an explicit command. Neither action changes GitHub permissions or
 recalls copies already made. A distributor can withdraw a catalog entry by
 marking it revoked or removing it through a separate authorized process.
 
-Only status, local revocation, removal and staging work offline. The client
-stores metadata in `<namespace>.lock.json` (format `lock-v1`) and keeps no graph
+In `registry.py`, only status, local revocation, removal and staging work offline.
+The client stores metadata in `<namespace>.lock.json` (format `lock-v1`) and keeps no graph
 cache. Writers serialize under a directory lock and replace each namespace
 lock file atomically. A failed export or staged handoff can leave incomplete
 files. Discard the incomplete output and retry in a new directory. Treat local
@@ -150,7 +193,7 @@ graph. Duplicate keys and nonfinite numbers fail validation. The size limit is 1
 
 ## Verification and operating limits
 
-The reader uses GET requests through `gh api`. Subscription takes two requests,
+`registry.py` uses GET requests through `gh api`. Subscription takes two requests,
 discovery seven and a successful pin, rollback, copy or inspection nine. Each call
 has a 30-second timeout. Budget for GitHub rate limits and private repository
 storage. No separate server or inference service is required.

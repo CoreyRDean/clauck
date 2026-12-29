@@ -125,3 +125,82 @@ dialog.designer{width:min(1000px,95vw)}
 .capture [role=status]{font-weight:600}
 .capture .reading{max-height:30vh}
 .capture summary{font:550 13px system-ui;letter-spacing:0;text-transform:none}
+
+#requestStack{margin:6px 0 12px;background:#f4f6fa;padding:6px 8px 6px 14px;border-radius:10px}
+#requestStack label,#requestStack select,#switchRequest{margin:0;font-size:13px}
+#requestStack label{color:#46556d}
+#otherRequest{min-width:0;text-overflow:ellipsis;padding:6px}
+#switchRequest,#saveDraft{color:var(--blue);font-weight:600}
+.draftTools:has(#draftState:empty){display:none}
+.draftTools{margin-bottom:6px;font-size:12px;color:#067268}
+.draftTools:has(#saveDraft:not([hidden])){color:#914f0d}
+@media(max-width:520px){
+  #requestStack{flex-wrap:wrap;padding:8px}
+  #requestStack label{width:100%}
+}
+dialog.decisions{scroll-padding-bottom:120px}
+@media(max-width:520px){dialog.decisions{scroll-padding-bottom:160px}}
+.designer #choiceHelp{font-size:13px;line-height:1.5;color:#46556d;margin:6px 0 12px}
+.designer #choiceHelp code{color:#126c62}
+#reviewDetails .question{overflow-wrap:anywhere;padding-bottom:12px;border-bottom:1px solid var(--line)}
+#reviewDetails .question .grow{min-width:0}
+#reviewDetails .question button,.revisionNotice button{color:var(--blue)}
+
+/* Decision inbox */
+.decisions .ticket {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  gap:3px 12px;
+  margin:0;
+  padding:12px 8px;
+}
+.decisions .ticket strong {font-size:14px;font-weight:600}
+.decisions .ticket .grow small {font-weight:400;margin-top:2px}
+.decisions .ticket > small {
+  align-self:start;
+  text-align:end;
+  padding:3px 8px;
+  background:var(--subtle);
+  border-radius:6px;
+}
+.decisions .ticket:is(:hover,:focus-visible) {background:var(--wash)}
+.decisions .queueBar .cut {flex-basis:14rem;white-space:normal;overflow-wrap:anywhere}
+.decisions #place {margin-inline-start:auto}
+.decisions #close {flex:none}
+#decisionFooter {padding-block:10px 12px}
+#decisionFooter button,
+.decisions :is(.queueBar,#requestStack,.decisionWhy,.revisionNotice,.viewTabs,.archive) > button {
+  max-width:100%;white-space:normal;overflow-wrap:anywhere
+}
+#decisionFooter .draftTools {flex-wrap:wrap}
+#decisionFooter #draftState {flex-basis:12rem}
+
+@media (max-width:520px) {
+  .decisions .ticket {grid-template-columns:auto minmax(0,1fr);padding-inline:4px}
+  .decisions .ticket .tile {align-self:start}
+  .decisions .ticket > small {grid-column:2;justify-self:start;text-align:start}
+  .decisions .queueBar {display:grid;grid-template-columns:auto minmax(0,1fr);row-gap:2px}
+  .decisions .queueBar .cut {grid-column:1/-1;padding-inline-start:9px}
+  .decisions #place {grid-row:1;grid-column:2;text-align:end}
+  #decisionActions button {flex:1 1 42%}
+}
+
+/* Keep the request reachable when the action strip wraps. */
+@media (max-width:520px), (max-height:560px) {
+  dialog.decisions {scroll-padding-block:12px}
+  dialog.decisions > div.row:first-child, #decisionFooter {position:static}
+  dialog.decisions #heading {font-size:17px}
+  dialog.decisions > div.row:first-child {padding:8px 12px 8px 16px}
+  dialog.decisions :is(#error,#stale) {top:0}
+}
+.decisionWhy {font-size:13px;color:var(--muted);margin:8px 0}
+#whyDecision {font-weight:600;color:var(--blue)}
+#decisionDetails {border-block:1px solid var(--line);padding-block:10px;margin-block:18px}
+#decisionDetails[open] > summary {margin-bottom:10px}
+.decisions :is(.requestTitle,.ticket .grow,.decisionWhy .grow,#reviewDetails) {overflow-wrap:anywhere;min-width:0}
+.decisions :is(#reviewTitle,#draftState):focus {outline-offset:3px}
+#decisionFooter #saveDraft:disabled {opacity:1;color:var(--muted)}
+.decisionSuggestions article {margin-top:12px;padding-block:10px;border-top:1px solid var(--line)}
+.decisionSuggestions pre,.decisionSuggestions code {white-space:pre-wrap;overflow-wrap:anywhere}
+.decisionSuggestions code {user-select:all}
+#queueStatus:not(:empty) {display:block;margin:6px 0;color:var(--warning)}

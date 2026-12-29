@@ -217,6 +217,27 @@ class Trace(unittest.TestCase):
         with self.assertRaises(ValueError):
             packet.evidence(done)
 
+    def test_superseded_retry_and_gate_history(self):
+        self.g['nodes'][3]['config']['expiresAfter'] = 10
+        self.rid = self.e.create(self.g, {'source':{}}, ['inference'])
+        with patch.object(self.e, 'invoke', side_effect=RuntimeError()):
+            held = self.e.advance(self.rid)
+        self.e.action(self.rid, 'retry', 'agent', held['states']['agent']['token'], 'Acknowledged')
+        with patch('engine.time.time', return_value=100):
+            run = self.complete(2)
+        for node, field, value in [('agent', 'retries', 0), ('agent', 'retries', True),
+                                   ('agent', 'revisions', 1), ('agent', 'revisions', False),
+                                   ('decision', 'expiresAt', 111), ('decision', 'target', 'review'),
+                                   ('decision', 'time', 110)]:
+            with self.subTest(node=node, field=field):
+                changed = copy.deepcopy(run)
+                event = next(e for e in changed['events'] if e['node'] == node and
+                             e['event'] == ('revise' if field == 'time' else 'invalidated'))
+                record = event if field in ('target', 'time') else event['previous']
+                record[field] = value
+                with self.assertRaises(ValueError):
+                    packet.evidence(changed)
+
     def test_review_revision_and_retry(self):
         attempt = 0
         def retry_then_fail(prompt, schema, cancel):
@@ -277,6 +298,39 @@ class Trace(unittest.TestCase):
         act('approve','gate','New review')
         act('approve','other','Done')
         packet.evidence(self.e.advance(rid))
+
+    def test_revision_uses_the_last_waiting_deadline(self):
+        self.g['nodes'][3]['config']['expiresAfter'] = 10
+        self.rid = self.e.create(self.g, {'source': {}}, ['inference'])
+        with patch('engine.time.time', return_value=100):
+            run = self.e.advance(self.rid)
+        with patch('engine.time.time', return_value=110):
+            self.e.action(self.rid, 'refresh', 'decision', run['states']['decision']['token'])
+        with patch('engine.time.time', return_value=119):
+            run = self.complete(1)
+        for event, field, value in [('revise', 'time', 120), ('refresh', 'expiresAt', 121),
+                                    ('refresh', 'expiresAt', 119.5)]:
+            with self.subTest(event=event):
+                changed = copy.deepcopy(run)
+                next(e for e in changed['events'] if e['event'] == event)[field] = value
+                with self.assertRaisesRegex(ValueError, 'deadline'):
+                    packet.evidence(changed)
+        packet.evidence(run)
+
+    def test_deadline_must_match_the_gate_configuration(self):
+        self.g['nodes'][3]['config']['expiresAfter'] = 10
+        self.rid = self.e.create(self.g, {'source': {}}, ['inference'])
+        with patch('engine.time.time', return_value=100):
+            run = self.complete()
+        for deadline in (None, 111):
+            with self.subTest(deadline=deadline):
+                changed = copy.deepcopy(run)
+                for event in changed['events']:
+                    if event['event'] in ('waiting', 'approve'):
+                        event['expiresAt'] = deadline
+                changed['states']['decision']['expiresAt'] = deadline
+                with self.assertRaisesRegex(ValueError, 'deadline'):
+                    packet.evidence(changed)
 
     def test_expired_then_refreshed(self):
         gate = self.g['nodes'][3]

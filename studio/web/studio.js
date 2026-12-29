@@ -60,10 +60,19 @@ function icon(name,size=16){
 }
 const tile = k => `<span class="tile ${esc(k)}">${icon(k,20)}</span>`;
 const button = (id,label,cls='raised') => `<button id="${id}" class="${cls}">${esc(label)}</button>`;
-const field = (id,label,value,choices) => `<label>${esc(label)}${Array.isArray(choices)
+// Keep the spelling of identifiers, JSON and exact-match values intact.
+const exactAttributes={autocorrect:'off',autocapitalize:'off',spellcheck:'false',autocomplete:'off'};
+const exactText=Object.entries(exactAttributes).map(([key,value])=>' '+key+'="'+value+'"').join('');
+const exactFields=new Set([
+  'id','port','version','copyVersion','cfg-fields','cfg-until','source','schemaJSON','stepRaw',
+  'fieldId','fieldSource','sc-id','sc-path','sc-glob','sc-process','sc-zone','sc-cron',
+  'catNamespace','catRepo','catLogin','catPackage','catReceiptId'
+]);
+const exactField=id=>exactFields.has(id)||/^(key|optionSource|optionValue)\d+$/.test(id);
+const field = (id,label,value,choices,exact=exactField(id)) => `<label>${esc(label)}${Array.isArray(choices)
   ? `<select id="${id}">${choices.map(v=>`<option ${v===value?'selected':''} value="${esc(v)}">${esc(v||'None')}</option>`).join('')}</select>`
-  : choices ? `<textarea id="${id}" rows="${choices}">\n${esc(value)}</textarea>`
-  : `<input id="${id}" value="${esc(value)}">`}</label>`;
+  : choices ? `<textarea id="${id}" rows="${choices}"${exact?exactText:''}>\n${esc(value)}</textarea>`
+  : `<input id="${id}" value="${esc(value)}"${exact?exactText:''}>`}</label>`;
 const showData = data => `<pre>${esc(json(data))}</pre>`;
 const badge = status => `<span class="badge ${esc(status)}">${esc(status)}</span>`;
 const empty = () => ({format:1,name:'Untitled graph',version:'1.0.0',nodes:[],edges:[],packages:{}});
@@ -108,27 +117,83 @@ function propagate(g){
     if(!changed) break;
   }
 }
-function connect(g,from,to){
-  if(!node(from,g)||!node(to,g)||node(to,g).kind==='input') throw Error('Choose a valid input.');
-  const seen=new Set([to]);
-  for(let i=0;i<g.nodes.length;i++) for(const e of g.edges) if(seen.has(e.from)) seen.add(e.to);
-  if(seen.has(from)) throw Error('That wire would create a cycle.');
-  const attached=g.edges.filter(e=>e.to===to);
-  let port=unique(from,attached.map(e=>e.port));
-  if(node(to,g).kind==='review'&&attached.length===1){
-    const first=node(attached[0].from,g).kind==='agent';
-    attached[0].port=first?'artifact':'context';
-    port=first?'context':'artifact';
+function reviewContext(g,author,context,edges){
+  if(author===context||node(author,g)?.kind!=='agent') return false;
+  const seen=new Set([context]);
+  for(const id of seen){
+    if(!['agent','script','check','review'].includes(node(id,g)?.kind)) return false;
+    const incoming=edges.filter(e=>e.to===id);
+    if(!incoming.length||incoming.some(e=>e.when!=='always')) return false;
+    for(const e of incoming) if(e.from!==author) seen.add(e.from);
   }
-  const ins=CycleEditor.ports(node(to,g),g).ins;
-  if(ins.length>1){
-    const free=ins.filter(p=>!attached.some(e=>e.port===p.id));
-    const match=free.find(p=>p.id===from)||free.find(p=>p.out===node(from,g).out)||free[0];
-    if(match) port=match.id;
-  }
-  g.edges.push({from,to,port,type:node(from,g).out,when:'always'});
+  return true;
+}
+function needsText(n){
+  return n.kind==='loop'||(n.kind==='check'&&['contains','equals'].includes(n.config.op))||
+    (n.kind==='script'&&['trim','upper','lower','contains','equals','join','fixture'].includes(n.config.op));
+}
+// Compute both ends before editing. A second review wire also names the first wire.
+function connectionPlan(g,from,to,type,previous,outlet){
   const dest=node(to,g);
-  if(dest.kind==='review' && node(from,g).kind==='agent') dest.config.target=from;
+  if(!node(from,g)||!dest||dest.kind==='input') throw Error('Choose a valid input.');
+  const edges=g.edges.filter(e=>e!==previous);
+  const seen=new Set([to]);
+  for(const id of seen) for(const e of edges) if(e.from===id) seen.add(e.to);
+  if(seen.has(from)) throw Error('That wire would create a cycle.');
+  const attached=edges.filter(e=>e.to===to);
+  const used=attached.map(e=>e.port);
+  const keep=previous?.to===to;
+  const bundle=dest.kind==='script'&&dest.config.op==='bundle';
+  let port=previous?.port||(bundle?from:unique(from,used));
+  if(dest.kind==='review'){
+    if(attached.length>=2) throw Error('A review accepts one author and one supporting input. Change an existing wire.');
+    if(type!=='object'||attached.some(e=>e.type!=='object')) throw Error('A review needs the object from its author.');
+    if(attached.length){
+      const peer=attached[0];
+      let role;
+      if(reviewContext(g,peer.from,from,edges)) role='context';
+      else if(reviewContext(g,from,peer.from,edges)) role='artifact';
+      else throw Error('Connect the author and evidence derived only from that author on unconditional wires.');
+      if(keep&&['artifact','context'].includes(port)&&role!==port)
+        throw Error('This changes the review author. Reconnect the author and its supporting evidence.');
+      return {port:role,peer,peerPort:role==='artifact'?'context':'artifact'};
+    }
+    if(node(from,g).kind!=='agent') throw Error('Connect the authoring agent first. Then add supporting evidence.');
+  }
+  if(pinned(dest)){
+    const ins=CycleEditor.ports(dest,g).ins;
+    const free=ins.filter(p=>!used.includes(p.id));
+    if(!free.length||attached.length>=ins.length) throw Error('No free Cycle input. Select an existing wire to change its source.');
+    const compatible=free.filter(p=>p.out===type);
+    if(!compatible.length) throw Error('Free Cycle inputs need '+[...new Set(free.map(p=>p.out))].join(' or ')+'. This output is '+type+'.');
+    if(!keep||ins.length>1&&!compatible.some(p=>p.id===port))
+      port=(compatible.find(p=>p.id===(outlet||from))||compatible[0]).id;
+  }
+  if(bundle){
+    if(used.length>=510) throw Error('A ZIP can have up to 510 inputs.');
+    const taken=new Set(['manifest',...used.map(p=>p.toLowerCase())]);
+    const base=port;
+    for(let i=2;taken.has(port.toLowerCase());i++) port=base.slice(0,42)+'_'+i;
+  }
+  const op=dest.config.op;
+  const single=dest.kind==='loop'||dest.kind==='check'||(dest.kind==='human'&&!dest.config.form)||
+    (dest.kind==='script'&&!['join','collect','bundle','documents','template','program'].includes(op));
+  if(single&&attached.length) throw Error('This step takes one input. Change its existing wire instead.');
+  if(['check','script'].includes(dest.kind)&&['field','dependencies','schema','sources'].includes(op)&&type!=='object')
+    throw Error('This step needs an object. This output is '+type+'.');
+  if(dest.kind==='script'&&op==='count'&&!['object','array','text'].includes(type))
+    throw Error('Count needs text, an array or an object.');
+  if(needsText(dest)&&type!=='text')
+    throw Error('This step needs text. '+(node(from,g).kind==='agent'?'Open Connect on the agent and choose a text field.':'Choose a text output.'));
+  if(!slug.test(port)||used.includes(port)) throw Error('Use a unique input name for this destination.');
+  return {port};
+}
+function connect(g,from,to,outlet){
+  const type=outlet?CycleEditor.wireType({from,outlet},g):node(from,g)?.out;
+  if(!type) throw Error('Choose a valid output.');
+  const {port,peer,peerPort}=connectionPlan(g,from,to,type,null,outlet);
+  if(peer) peer.port=peerPort;
+  g.edges.push({from,to,port,type,when:'always',...(outlet?{outlet}:{})});
   propagate(g);
 }
 function rename(g,id,next){
@@ -218,7 +283,8 @@ async function requestStudio(op,body){
   });
   const data=await r.json();
   if(!r.ok){
-    const message=data.code?explain(data.code)+(data.attempted?' Check the run and account before retrying.':' No turn was sent.'):data.error;
+    const message=data.code?(data.guidance||explain(data.code))+
+      (data.attempted?' The turn may have started. Check the run and account usage.':' No turn was sent.'):data.error;
     throw Object.assign(Error(message||r.statusText),{code:data.code,attempted:data.attempted,repair:data.repair});
   }
   return data;
@@ -307,6 +373,11 @@ function confirmedSnapshot(pin){
   window.webkit?.messageHandlers?.studioSnapshot?.postMessage(pin);
 }
 function loadGraph(g,readOnly=false,isSaved=true){
+  if(!snapshot&&!parents.some(parent=>parent.past===past)&&jsonDrafts.has(past)&&
+      !confirm('Close this graph and discard its JSON draft? Cancel to keep the draft.')){
+    jsonModal();
+    throw Error('The graph remains open. Apply or discard the JSON draft, or keep it here.');
+  }
   if(!parents.length&&!snapshot) confirmedSnapshot(savedPins[library.indexOf(g)]||'');
   graph=copy(g);
   edition=repair=builderUpdate=null;
@@ -327,23 +398,26 @@ function loadGraph(g,readOnly=false,isSaved=true){
   }
 }
 function select(value){
-  if(snapshot) RunInspector.manual();
+  if(snapshot) RunInspector.manual(typeof value==='string'&&qualified(value)!==runNode);
   CycleEditor.reset();
   selection=value;
   pending='';
   tab=snapshot?'runs':'inspect';
   if(snapshot) runNode=current()?qualified(selection):'';
   render();
+  if(snapshot&&current()) RunInspector.showStep();
 }
 function updateUndo(){
   $('undo').disabled=locked||!past.length;
   $('redo').disabled=locked||!future.length;
 }
 function renderChrome(){
+  jsonBadge();
   $('title').innerHTML='<span>'+esc(graph.name)+'</span>'+icon('down',13);
-  $('status').textContent=repair?'Repair draft':edition?'New version':locked?(snapshot?'Run snapshot':'Pinned'):dirty()?'Unsaved':parents.length?'Saved · pin pending':'Saved';
+  $('status').textContent=inspectorDraft?.rejected?'Check field':repair?'Repair draft':edition?'New version':locked?(snapshot?'Run snapshot':'Pinned'):dirty()?'Graph unsaved':parents.length?'Saved · pin pending':'Graph saved';
   updateUndo();
   $('add').disabled=locked;
+  if($('arrange')) $('arrange').disabled=locked||graph.nodes.length<2||CycleEditor.active();
   $('save').disabled=locked||saving||!!repair;
   $('saveAs').disabled=locked||saving||!!parents.length||!!repair;
   $('start').disabled=locked||!!parents.length||!!repair;
@@ -355,6 +429,7 @@ function renderChrome(){
   $('outlineTab').setAttribute('aria-pressed',String(outline));
   $('stage').hidden=$('zoom').hidden=outline;
   $('outline').hidden=!outline;
+  if(typeof EmptyCanvas!=='undefined') EmptyCanvas.render();
   const counts=graph.nodes.length+' node'+(graph.nodes.length===1?'':'s')+'  ·  '+graph.edges.length+' wire'+(graph.edges.length===1?'':'s');
   $('hint').textContent=pending?'Select an input · Esc to cancel':counts;
   const back=parents.length;
@@ -370,6 +445,7 @@ function renderChrome(){
   if($('undoRepair')) click('undoRepair',()=>travel(past,future));
   if($('repin')) click('repin',repin);
   if(snapshot) click('return',exitRun);
+  if(typeof Recovery!=='undefined') Recovery.refresh();
 }
 function render(panel=true){
   renderChrome();
@@ -413,75 +489,56 @@ function curve(a,x,y){
   const start=a.x+208,top=a.y+59,d=Math.max(32,Math.abs(x-start)*.46);
   return 'M'+start+' '+top+' C'+(start+d)+' '+top+' '+(x-d)+' '+y+' '+x+' '+y;
 }
-function connectionPath(a,b,offset=0){
-  const x=a.x+208,y=a.y+59,to=b.y+59;
-  if(offset&&b.x>x){
-    const mid=(x+b.x)/2,level=(y+to)/2+offset,gap=Math.min(40,(b.x-x)*.36);
-    return `M${x} ${y} C${x+gap} ${y} ${mid-gap/2} ${level} ${mid} ${level} S${b.x-gap} ${to} ${b.x} ${to}`;
-  }
-  if(x>b.x && Math.abs(y-to)>155){
-    const sign=Math.sign(to-y),mid=(y+to)/2;
-    return 'M'+x+' '+y+' h12 q12 0 12 '+(12*sign)+' V'+(mid-12*sign)+
-      ' q0 '+(12*sign)+' -12 '+(12*sign)+' H'+(b.x-12)+' q-12 0 -12 '+(12*sign)+
-      ' V'+(to-12*sign)+' q0 '+(12*sign)+' 12 '+(12*sign)+' H'+b.x;
-  }
-  if(x+40<b.x&&graph.nodes.some(n=>n!==a&&n!==b&&n.x>x&&n.x<b.x&&
-      Math.abs(n.y+59-(y+to)/2)<84)){
-    const mid=Math.min(a.y,b.y)-32;
-    return 'M'+x+' '+y+' C'+(x+36)+' '+y+' '+(x+12)+' '+mid+' '+(x+50)+' '+mid+
-      ' H'+(b.x-50)+' C'+(b.x-12)+' '+mid+' '+(b.x-36)+' '+to+' '+b.x+' '+to;
-  }
-  return curve(a,b.x,to);
-}
 function wires(){
+  const connectionPath=wireRouter(graph.nodes);
   $('wires').innerHTML=graph.edges.map((e,i)=>{
     const a=node(e.from),b=node(e.to);
     if(!a||!b) return '';
     const peers=graph.edges.filter(w=>w.from===e.from&&w.to===e.to);
     const offset=(peers.indexOf(e)-(peers.length-1)/2)*Math.min(58,300/peers.length);
-    const d=connectionPath(a,b,offset);
+    const {d,arrow,x,y,width:span}=connectionPath(a,b,offset,peers.length);
     const text=[e.outlet,e.when==='always'?'':e.when].filter(Boolean).join(' · ');
-    const width=Math.floor((b.x-a.x-212)/7);
-    const label=e.outlet&&width>=3&&text.length>width?text.slice(0,width-1)+'…':text;
+    const width=Math.floor(span/7);
+    const label=text.length<=width?text:width>=3?text.slice(0,width-1)+'…':'';
     const related=selection===e.from||selection===e.to;
     const source=evidence(e.from+(e.outlet?'/'+e.outlet:''));
     const active=source?.status==='completed'&&(e.when==='always'||String(source.output)===e.when.replace(/^only-/,''));
-    return `<g data-edge="${i}" class="${selection===i?'selected':related?'related':''} ${active?'traversed':''} ${CycleEditor.issuesFor(e)?'brokenWire':''}"><title>${esc(e.from+(e.outlet?'.'+e.outlet:'')+' → '+e.to+'.'+e.port+' · '+e.when)}</title>
-      <path class="link" d="${d}"/><path class="hit" d="${d}"/>
-      <text text-anchor="middle" x="${(a.x+208+b.x)/2}" y="${(a.y+b.y)/2+53+offset}">${esc(label)}</text></g>`;
+    return `<g data-edge="${i}" class="${selection===i?'selected':related?'related':''} ${active?'traversed':''} ${CycleEditor.issuesFor(e)?'brokenWire':''}"><title>${esc(e.from+(e.outlet?'.'+e.outlet:'')+' → '+e.to+'.'+CycleEditor.inputLabel(e)+' · '+e.when)}</title>
+      <path class="link" d="${d}"/><path class="link direction" stroke-linecap="round" d="${arrow}"/><path class="hit" d="${d}"/>
+      <text text-anchor="middle" x="${x}" y="${y}">${esc(label)}</text></g>`;
   }).join('')+'<path class="preview" id="preview"/>';
 }
 function draw(){
   transform();
   wires();
+  const revisions=Returns.rows(graph);
+  $('returnPaths').innerHTML=Returns.paths(revisions,selection);
   const selectedWire=edge();
-  if(selectedWire) $('stage').setAttribute('aria-description','Selected connection: '+selectedWire.from+' → '+selectedWire.to+'.'+selectedWire.port+' · '+selectedWire.when);
+  if(selectedWire) $('stage').setAttribute('aria-description','Selected connection: '+selectedWire.from+' → '+selectedWire.to+'.'+CycleEditor.inputLabel(selectedWire)+' · '+selectedWire.when);
   else $('stage').removeAttribute('aria-description');
   $('nodes').innerHTML=graph.nodes.map(n=>{
     const state=displayState(n);
     const update=CycleEditor.next(n),isMember=CycleEditor.chosen(n.id);
     const child=pinned(n)?graph.packages[n.config.pin]:null;
-    const desc=child?(n.kind==='repeat'?n.config.limit+'× ':'')+'v'+child.version+' · '+child.nodes.length+' nodes · '+n.config.pin.slice(0,7):n.config.prompt||Steps.action(n)||n.config.criteria?.join(' · ')||kinds[n.kind][0];
-    return `<div role="button" tabindex="0" aria-pressed="${selection===n.id}" aria-label="${esc(n.label+' '+Steps.label(n)+(state?' · '+state.status:'')+(update?' · update available':'')+(isMember?' · selected for packaging':''))}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(state?.status||'')} ${selection===n.id?'selected':''} ${isMember?'member':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
-      ${update?`<span class="updatePill">Update · v${esc(update.version)}</span>`:''}
-      <div class="nodeHead">${tile(n.kind)}<div class="cut"><div class="kicker">${esc(Steps.label(n))}</div><strong class="cut">${esc(n.label)}</strong></div></div>
-      <div class="desc cut">${esc(desc)}</div>
-      <div class="row foot"><span class="cut">${state?badge(state.status):esc(n.id)}</span><span>${esc(n.out)} →</span></div>
+    const status=cardState(state,run);
+    return `<div role="button" tabindex="0" aria-pressed="${selection===n.id}" aria-label="${esc(n.label+' '+Steps.label(n)+' · '+n.out+(child?' · v'+child.version:'')+(status?' · '+status.label:'')+(update?' · update available':'')+(isMember?' · selected for packaging':'')+Returns.badgeLabel(revisions,n))}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(status?.tone||'')} ${selection===n.id?'selected':''} ${isMember?'member':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
+      ${renderNodeCard(n,state,child,update,{status,locked,snapshot,canOpen:child&&!locked&&!pending&&!CycleEditor.active()})}
+      ${Returns.badgeMarkup(revisions,n)}
       ${n.kind!=='input'?'<span class="port in" title="Input"></span>':''}
       <span class="port out ${pending===n.id?'armed':''}" title="Connect output"></span></div>`;
   }).join('');
-  if(!graph.nodes.length) $('nodes').innerHTML='<p style="width:240px;margin:40px">Add a node or describe a graph below.</p>';
+
   if(outline){
     $('outline').innerHTML='<h2>Nodes</h2>'+
       (graph.nodes.length?'':'<p>Add a node or describe a graph below.</p>')+graph.nodes.map(n=>
       `<button class="item ${selection===n.id?'active':''} ${CycleEditor.chosen(n.id)?'member':''}" aria-pressed="${selection===n.id}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(n.label)}</span><small>${esc(Steps.label(n))} · ${esc(n.out)}</small>${CycleEditor.next(n)?'<b>Update available</b>':''}${displayState(n)?badge(displayState(n).status):''}</button>`
     ).join('')+'<hr><h2>Wires</h2>'+graph.edges.map((e,i)=>
-      `<button class="item ${selection===i?'active':''} ${CycleEditor.issuesFor(e)?'brokenWire':''}" aria-pressed="${selection===i}" data-edge="${i}">${esc(e.from+(e.outlet?'.'+e.outlet:'')+' → '+e.to+'.'+e.port)}<span class="grow"></span>${esc(e.when)}</button>`
-    ).join('');
+      `<button class="item ${selection===i?'active':''} ${CycleEditor.issuesFor(e)?'brokenWire':''}" aria-pressed="${selection===i}" data-edge="${i}">${esc(e.from+(e.outlet?'.'+e.outlet:'')+' → '+e.to+'.'+CycleEditor.inputLabel(e))}<span class="grow"></span>${esc(e.when)}</button>`
+    ).join('')+Returns.outlineMarkup(revisions,selection);
   }
 }
-function wire(from,to){
-  edit(()=>{connect(graph,from,to);selection=graph.edges.length-1;});
+function wire(from,to,outlet){
+  edit(()=>{connect(graph,from,to,outlet);selection=graph.edges.length-1;});
 }
 function focusSelection(){
   const el=$(outline?'outline':'nodes').querySelector('.selected,.active');
@@ -501,16 +558,14 @@ function focusSelection(){
 function rewire(index,from,to,changes={}){
   const prev=graph.edges[index];
   const next={...prev,from,to,...changes};
-  if(!slug.test(next.port)||graph.edges.some(a=>a!==prev&&a.to===to&&a.port===next.port))
-    throw Error('Use a unique input name for this destination.');
-  // Check reachability with the old wire removed.
-  graph.edges.splice(index,1);
-  connect(copy(graph),from,to);
-  if(from!==prev.from) delete next.outlet;
-  next.type=CycleEditor.wireType(next)||node(from).out;
-  if(next.type!=='boolean') next.when='always';
-  if(node(to).kind==='review') node(to).config.target=node(from).kind==='agent'?from:'';
-  graph.edges.splice(index,0,next);
+  if(from!==prev.from||!next.outlet) delete next.outlet;
+  next.type=CycleEditor.wireType(next);
+  if(!next.type) throw Error('Choose a valid output.');
+  if(next.when!=='always'&&next.type!=='boolean')
+    throw Error('Choose a Boolean output or explicitly change the branch first.');
+  const {port,peer,peerPort}=connectionPlan(graph,from,to,next.type,prev,next.outlet);
+  if(peer) peer.port=peerPort;
+  graph.edges[index]={...next,port};
   propagate(graph);
   selection=index;
 }
@@ -521,6 +576,7 @@ function startPointer(e){
   const id=box?.dataset.node;
   // Commit the inspector before replacing any of its controls.
   document.activeElement?.blur();
+  if(Returns.activate(e)) return;
   if(id&&!node(id)) return;
   if(id&&CycleEditor.toggle(id)) return;
   if(line){select(Number(line.dataset.edge));return;}
@@ -549,6 +605,7 @@ function startPointer(e){
     renderChrome();draw();
   }else if(id){
     select(id);
+    if(snapshot){focusSelection();return;}
     if(!locked) drag={...base,id,before:mark(),origin:{...node(id)}};
   }else{
     select(null);
@@ -574,6 +631,7 @@ function movePointer(e){
     const box=$('nodes').querySelector('.selected');
     box.style.left=n.x+'px'; box.style.top=n.y+'px';
     wires();
+    $('returnPaths').innerHTML=Returns.paths(Returns.rows(graph),selection);
   }
 }
 let lastTap=null;
@@ -608,9 +666,7 @@ function cancelPointer(){
 }
 function newNode(kind,pin='',child=null){
   const id=unique(kind,graph.nodes.map(n=>n.id));
-  const coords=[[60,160],[330,160],[600,60],[600,290],[870,160]];
-  let [x,y]=coords[graph.nodes.length]||[Math.max(...graph.nodes.map(n=>n.x))+270,160];
-  while(graph.nodes.some(n=>Math.abs(x-n.x)<222&&Math.abs(y-n.y)<132)) y+=160;
+  const {x,y}=Arrange.initial(graph,kind,selection);
   const n={id,label:child?.name||kind[0].toUpperCase()+kind.slice(1),kind,x,y,out:'text',config:copy(kinds[kind][1])};
   if(child){n.config.pin=pin;n.out=CycleEditor.outputOf(child);}
   if(kind==='review') n.config.target=graph.nodes.find(a=>a.kind==='agent')?.id||'';
@@ -634,8 +690,8 @@ async function addChild(g,kind){
     throw Error('Choose a graph that preserves its input type.');
   newNode(kind,digest,g);
 }
-function enterChild(iteration){
-  if(snapshot) RunInspector.manual();
+function enterChild(iteration,seeking=false){
+  if(snapshot) RunInspector.manual(!seeking);
   const n=current();
   const g=graph.packages[n.config.pin];
   if(!g) throw Error('Missing pinned package.');
@@ -648,14 +704,18 @@ function enterChild(iteration){
   parents.push(parent);
   loadGraph(g,true);
   focusSelection();
+  if(snapshot&&!seeking) RunInspector.showStep();
 }
 function leaveChild(){
-  if(snapshot) RunInspector.manual();
+  if(snapshot) RunInspector.manual(true);
   if(saving) return;
-  if(!locked&&!confirm(dirty()?'Discard these edits? The parent will keep its previous pin.':
+  if(!locked&&jsonDrafts.has(past)){
+    if(!confirm('Return to the parent and discard the JSON draft and any unsaved graph edits?')) return;
+  }else if(!locked&&!confirm(dirty()?'Discard these edits? The parent will keep its previous pin.':
     'This fork is saved separately. Go back without updating the parent pin?')) return;
   restore(parents.pop());
   focusSelection();
+  if(snapshot) RunInspector.showStep();
 }
 async function pinUses(pin){
   const origin=$('uses'),rev=revision,scope=epoch;
@@ -729,17 +789,76 @@ function live(id,apply){
     if(before){record(before);before=null;updateUndo();}
   };
 }
+// An inspector edit can outlive focus. Do not let actions use the previous graph.
+let inspectorDraft=null;
+Object.defineProperty(window,'studioInspectorPending',{get:()=>!!inspectorDraft});
+function finishInspectorEdit(){
+  if(inspectorDraft&&!inspectorDraft.rejected) inspectorDraft.commit();
+  if(!inspectorDraft) return true;
+  inspectorDraft.input.focus();
+  return false;
+}
+function guardInspectorAction(event){
+  if(!inspectorDraft||$('modal').open) return;
+  const {target}=event;
+  if(target===inspectorDraft.input) return;
+  if(target===$('revertField')){
+    if(event.type==='pointerdown') event.preventDefault();
+    return;
+  }
+  if(!finishInspectorEdit()){
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+}
 function bind(id,apply,refresh=false){
-  $(id).onchange=guard(e=>{
-    const focused=document.activeElement===e.target;
-    try{edit(()=>apply(e.target.value),refresh);}
-    finally{
-      const replacement=$(id);
-      if(focused&&replacement&&replacement!==e.target&&!replacement.disabled) replacement.focus();
+  const input=$(id);
+  let accepted=input.value;
+  function commit(){
+    if(!input.isConnected||locked) return;
+    const focused=document.activeElement===input,value=input.value;
+    const correcting=!!$('revertField');
+    inspectorDraft=null;
+    try{
+      if(value!==accepted) edit(()=>apply(value),refresh||correcting);
+      else if(correcting) render();
+      accepted=value;
+    }catch(error){
+      // edit restored a graph copy. Use the new field and its new graph bindings.
+      const field=$(id);
+      field.value=value;
+      inspectorDraft={input:field,rejected:true};
+      field.setAttribute('aria-invalid','true');
+      field.setAttribute('aria-describedby','fieldError');
+      field.closest('label').insertAdjacentHTML('afterend',
+        '<p id="fieldError" role="alert" class="bad">'+esc(error.message)+'</p>'+
+        button('revertField','Revert field'));
+      // Tab must not move to a second editor and overwrite this draft.
+      $('panel').querySelectorAll('input,textarea,select').forEach(el=>{if(el!==field) el.disabled=true;});
+      $('status').textContent='Check field';
+      $('revertField').onclick=()=>{
+        inspectorDraft=null;
+        render();
+        $(id)?.focus();
+      };
+      field.focus();
+      return;
     }
-  });
+    const replacement=$(id);
+    if(focused&&replacement&&replacement!==input&&!replacement.disabled) replacement.focus();
+  }
+  input.oninput=()=>{
+    // Discard in-flight validation and run previews as soon as typing starts.
+    revision++;
+    inspectorDraft={input,commit};
+  };
+  input.onchange=commit;
+  input.onblur=()=>{
+    if(inspectorDraft?.input===input&&!inspectorDraft.rejected) commit();
+  };
 }
 function renderPanel(){
+  if(inspectorDraft) return; // Background pin updates can refresh the panel after blur.
   $('inspectTab').classList.toggle('active',tab==='inspect');
   $('runsTab').classList.toggle('active',tab==='runs');
   $('inspectTab').setAttribute('aria-pressed',String(tab==='inspect'));
@@ -761,25 +880,23 @@ function renderPanel(){
 }
 function inspectWire(e){
   const source=node(e.from),issue=CycleEditor.issuesFor(e);
-  const inputs=CycleEditor.ports(node(e.to)).ins;
-  const choices=inputs.length>1?[...new Set([e.port,...inputs.map(p=>p.id)])]:null;
   $('panel').innerHTML='<h2>Connection</h2><p>'+esc(e.type)+' output</p>'+
     (issue?'<p class="bad">'+esc(issue)+'</p>':'')+
     field('from','Source',e.from,graph.nodes.map(n=>n.id))+CycleEditor.selectOutlet(e)+
     field('to','Destination',e.to,graph.nodes.filter(n=>n.kind!=='input').map(n=>n.id))+
-    field('port','Input name',e.port,choices)+field('when','Follow wire',e.when,(e.type==='boolean'||e.when!=='always')?['always','true','false','only-true','only-false']:['always'])+
+    CycleEditor.inputField(e)+field('when','Follow wire',e.when,(e.type==='boolean'||e.when!=='always')?['always','true','false','only-true','only-false']:['always'])+
     (e.type==='boolean'?'<p>True or false joins the matching input with any others. Only-true or only-false skips the entire destination if the condition does not match.</p>':'')+
     '<hr>'+button('remove','Delete wire','danger edit');
   if($('outlet')) bind('outlet',v=>{
-    if(v) e.outlet=v; else delete e.outlet;
-    const type=CycleEditor.wireType(e);
-    if(type!=='boolean'&&e.when!=='always') throw Error('Choose a Boolean output or explicitly change the branch first.');
-    e.type=type;propagate(graph);
+    if(v&&!CycleEditor.ports(source).outs.some(p=>p.id===v)) throw Error('Choose a pinned Cycle output.');
+    rewire(selection,e.from,e.to,{outlet:v});
   },true);
   for(const k of ['from','to','port','when']) bind(k,v=>{
     if(k==='from'||k==='to'){
       rewire(selection,k==='from'?v:e.from,k==='to'?v:e.to);
     }else{
+      if(k==='port'&&pinned(node(e.to))&&!CycleEditor.ports(node(e.to)).ins.some(p=>p.id===v))
+        throw Error('Choose a pinned Cycle input.');
       if(k==='port'&&(!slug.test(v)||graph.edges.some(a=>a!==e&&a.to===e.to&&a.port===v)))
         throw Error('Use a unique input name for this destination.');
       e[k]=v;
@@ -788,42 +905,87 @@ function inspectWire(e){
   },true);
   click('remove',remove);
 }
+function revisionAgents(n){
+  if(n.kind==='review'){
+    const inputs=graph.edges.filter(e=>e.to===n.id);
+    const subject=inputs.length===1?inputs[0]:inputs.find(e=>e.port==='artifact');
+    return subject&&node(subject.from)?.kind==='agent'?[subject.from]:[];
+  }
+  const parents=new Map(graph.nodes.map(a=>[a.id,[]]));
+  for(const e of graph.edges) if(parents.has(e.from)) parents.get(e.to)?.push(e.from);
+  const seen=new Set([n.id]);
+  for(const id of seen) for(const parent of parents.get(id)) seen.add(parent);
+  return graph.nodes.filter(a=>a.kind==='agent'&&seen.has(a.id)).map(a=>a.id);
+}
+function revisionField(n,label,agents,stale){
+  const id=n.config.target,review=n.kind==='review';
+  const hint=review?(stale?'Reconnect the author directly to this review. Use the artifact port if there are two inputs.':''):
+    stale?(agents.length?'Choose another agent or select None to clear the target.':
+      'Reconnect the agent or select None to clear the target.'):
+    !agents.length?'No agent supplies this step. Connect an agent earlier in this branch to allow revision requests.':'';
+  const disabled=review||(!agents.length&&!stale);
+  const attrs=(disabled?' disabled':'')+(stale?' aria-invalid="true"':'')+(hint?' aria-describedby="revisionHelp"':'');
+  return `<label>${esc(label)}<select id="cfg-target"${attrs}>
+    ${stale?`<option selected disabled value="${esc(id)}">${esc(id)} · unavailable</option>`:''}
+    <option value="">${review?'No author connected':'None'}</option>
+    ${agents.map(agent=>`<option ${agent===id?'selected':''} value="${esc(agent)}">${esc(agent)}</option>`).join('')}
+    </select></label>${hint?`<p id="revisionHelp">${esc(hint)}</p>`:''}`;
+}
 function inspectNode(n){
   const k=n.kind,c=n.config;
   const config=Object.keys(kinds[k][1]).filter(f=>!['arg','op'].includes(f)&&!(f==='fields'&&c.contract));
   const isContract=k==='agent'||(k==='check'&&c.op==='schema');
   if(k==='human') config.push('target','expiresAfter');
   if(['script','check'].includes(k)) config.push('target');
-  const names={expiresAfter:'Decision window in seconds · optional',prompt:'Instructions',fields:'Output fields · one per line',
+  const names={expiresAfter:'Decision window (seconds)',prompt:'Instructions',fields:'Output fields · one per line',
     criteria:'Criteria · one per line',limit:'Number of passes · 0 to 25',until:'Stop when text contains (optional)',target:k==='review'?'Agent to review':k==='human'?'Revision target':'On failure · return to agent'};
   const links=graph.edges.map((e,i)=>({e,i})).filter(({e})=>[e.from,e.to].includes(n.id));
-  const targets=graph.nodes.filter(a=>a!==n&&a.kind==='agent').map(a=>a.id);
-  const options={target:['',...targets],prompt:5,fields:3,criteria:4};
+  const targets=config.includes('target')?revisionAgents(n):[];
+  const stale=c.target&&!targets.includes(c.target);
+  const options={prompt:5,fields:3,criteria:4};
   const free=k==='input'||(k==='script'&&['field','program'].includes(c.op));
   $('panel').innerHTML=`<div class="row ${esc(k)}">${tile(k)}<div class="cut"><div class="kicker">${esc(Steps.label(n))}</div><h2 class="cut" id="nodeTitle">${esc(n.label)}</h2></div></div>
     ${CycleEditor.summary(n)}
     ${field('label','Label',n.label)}${field('id','Node ID',n.id)}
     ${field('out','Output type',n.out,types)}
+    ${k==='input'&&n.out==='text'?`<label><input type="checkbox" id="requireValue"${c.required===true?' checked':''}${locked?' disabled':''}>Require a value</label>`:''}
     ${config.length?'<hr><div class="caps">Configuration</div>':''}
     ${Steps.summary(n)}
     ${config.map(key=>key==='pin'?'<pre>'+esc(c.pin)+'</pre>'+button('openChild','Open pinned graph')+button('uses','Find uses of this pin','item'):
-      field('cfg-'+key,names[key],Array.isArray(c[key])?c[key].join('\n'):c[key],options[key])).join('')}
-    ${k==='review'?'<p>Connect the author first. A second wire can supply evidence derived only from that artifact.</p>':''}
+      key==='target'?revisionField(n,names[key],targets,stale):field('cfg-'+key,names[key],Array.isArray(c[key])?c[key].join('\n'):c[key],options[key])).join('')}
+    ${k==='review'&&!stale?'<p>Connect the author first. A second wire can supply evidence derived only from that artifact.</p>':''}
     ${isContract?Contracts.summary(n):''}
-    ${k==='human'?Forms.summary(n):''}
+    ${k==='human'?`<p id="decisionWindowHelp">Enter whole seconds (1–604800). Leave blank for no deadline.
+      The timer starts when this step asks for a decision and continues during pauses. If it expires, the step keeps waiting.
+      Choose <strong>Renew window</strong> in Inbox before you decide.</p>${Forms.summary(n)}`:''}
+    ${stale?'':Returns.inspectorMarkup(Returns.rows(graph),n)}
     <hr><div class="caps">Connections · ${links.length}</div>
-    ${links.map(({e,i})=>button('link'+i,(e.from===n.id?'→ '+e.to:'← '+e.from)+(e.outlet?' · '+e.outlet+' → ':' · ')+e.port,CycleEditor.issuesFor(e)?'item bad':'item')).join('')}
+    ${links.map(({e,i})=>button('link'+i,(e.from===n.id?'→ '+e.to:'← '+e.from)+(e.outlet?' · '+e.outlet+' → ':' · ')+CycleEditor.inputLabel(e),CycleEditor.issuesFor(e)?'item bad':'item')).join('')}
     ${locked?'':button('extractCycle','Package branch…','item edit extractLink')}
     ${locked?'':'<div class="row wrap">'+button('connect','Connect…','raised edit')+button('remove','Delete node','danger edit')+'</div>'}`;
   CycleEditor.mount(n);
   Steps.mount(n);
   $('out').disabled=!free;
   if(isContract) Contracts.mount(n);
-  if(k==='human') Forms.mount(n);
-  if(k==='review') $('cfg-target').disabled=true;
+  if(k==='human'){
+    $('cfg-expiresAfter').setAttribute('aria-describedby','decisionWindowHelp');
+    $('cfg-expiresAfter').setAttribute('inputmode','numeric');
+    Forms.mount(n);
+  }
   live('label',v=>{n.label=v;$('nodeTitle').textContent=v;});
   bind('id',v=>{if(n.id!==v){rename(graph,n.id,v);selection=v;}},true);
-  bind('out',v=>{n.out=v;propagate(graph);},true);
+  bind('out',v=>{
+    if(k==='input'&&v!=='text') delete c.required;
+    n.out=v;
+    propagate(graph);
+  },true);
+  if(k==='input'&&n.out==='text'&&!locked){
+    const required=$('requireValue');
+    required.onchange=()=>edit(()=>{
+      if(required.checked) c.required=true;
+      else delete c.required;
+    },false);
+  }
   for(const key of config){
     if(key==='pin'){
       click('openChild',enterChild);
@@ -832,67 +994,262 @@ function inspectNode(n){
     }
     const update=['target','limit','expiresAfter'].includes(key)?bind:live;
     update('cfg-'+key,v=>{
-      if(key==='target'&&!v&&k!=='review') delete c.target;
-      else if(key==='expiresAfter'){
+      if(key==='target'){
+        if(k==='review'||(v&&!revisionAgents(n).includes(v))) throw Error('Choose an agent that supplies this step.');
+        if(v) c.target=v; else delete c.target;
+      }else if(key==='expiresAfter'){
         if(!v) delete c.expiresAfter;
-        else if(!/^\d+$/.test(v)||Number(v)<1||Number(v)>604800) throw Error('Choose 1 to 604800 seconds, or leave blank.');
+        else if(!/^\d+$/.test(v)||Number(v)<1||Number(v)>604800) throw Error('Enter whole seconds (1–604800). Leave blank for no deadline.');
         else c.expiresAfter=Number(v);
       }else if(key==='limit'){
         if(!/^\d+$/.test(v)||Number(v)>25) throw Error('Choose 0 to 25 iterations.');
         c.limit=Number(v);
       }else c[key]=Array.isArray(c[key])?v.split('\n'):v;
       propagate(graph);
-    });
+    },key==='target');
   }
   links.forEach(({i})=>click('link'+i,()=>select(i)));
   if(locked) return;
   click('remove',remove);
   click('connect',()=>{
-    const ids=graph.nodes.filter(a=>a!==n&&a.kind!=='input').map(a=>a.id);
-    if(!ids.length) throw Error('Add a destination node first.');
-    modal('Connect '+n.label,field('dest','Destination',ids[0],ids)+button('make','Connect','primary'));
-    click('make',()=>{wire(n.id,$('dest').value);closeModal();$('from')?.focus();});
+    const ids=[],blocked=[],reads=new Map(),choices=new Map(),rev=revision;
+    const fields=n.kind==='agent'&&Array.isArray(c.fields)?c.fields.filter(key=>
+      typeof key==='string'&&slug.test(key)&&(!c.contract||c.contract.schema?.properties?.[key]?.type==='string')):[];
+    const outputs=[{id:'',out:n.out}];
+    if(n.kind==='cycle') outputs.push(...CycleEditor.ports(n).outs);
+    for(const target of graph.nodes){
+      if(target.id===n.id||target.kind==='input') continue;
+      try{
+        if(n.kind==='agent'&&needsText(target)){
+          const incoming=graph.edges.filter(e=>e.to===target.id);
+          const direct=incoming.filter(e=>e.from===n.id);
+          connectionPlan(graph,n.id,target.id,'text',direct[0]);
+          if(direct.length>1)
+            throw Error('This step needs one text input. Remove its current wires first.');
+          if(!fields.length) throw Error('This step needs text. Add a text output field to this agent.');
+          reads.set(target.id,direct[0]);
+        }else{
+          let reason;
+          const available=outputs.filter(output=>{
+            try{connectionPlan(graph,n.id,target.id,output.out,null,output.id);return true;}
+            catch(error){reason=reason||error;return false;}
+          });
+          if(!available.length) throw reason;
+          choices.set(target.id,available);
+        }
+        ids.push(target.id);
+      }catch(error){
+        blocked.push('<li><strong>'+esc(target.id)+'</strong> — '+esc(error.message)+'</li>');
+      }
+    }
+    const reasons=blocked.length?'<details'+(ids.length?'':' open')+'><summary>Unavailable destinations ('+blocked.length+')</summary><ul>'+blocked.join('')+'</ul></details>':'';
+    const picker=reads.size?`<div id="readField" hidden><p id="readHint"></p>
+      <label>Agent text field<select id="textKey"><option value="">Choose a field…</option>
+      ${fields.map(key=>'<option value="'+esc(key)+'">'+esc(key)+'</option>').join('')}</select></label></div>`:'';
+    const outlets=outputs.length>1?'<label>Cycle output<select id="connectOutput"></select></label>':'';
+    const controls=ids.length?field('dest','Destination',ids[0],ids)+picker+outlets+button('make','Connect','primary')
+      :'<p>No destination is available. Add a node to receive this output.</p>';
+    modal('Connect '+n.label,controls+reasons);
+    if(!ids.length) return;
+    if(outlets){
+      const update=()=>{
+        const matches=choices.get($('dest').value);
+        const needChoice=matches.length>1&&matches[0].id;
+        $('connectOutput').innerHTML=(needChoice?'<option value="">Choose an output…</option>':'')+
+          matches.map(o=>`<option value="${esc(o.id)}">${esc(o.id||'Whole result')} · ${esc(o.out)}</option>`).join('');
+        $('make').disabled=!!needChoice;
+      };
+      $('dest').onchange=update;
+      $('connectOutput').onchange=()=>$('make').disabled=!choices.get($('dest').value).some(o=>o.id===$('connectOutput').value);
+      update();
+    }
+    if(reads.size){
+      const update=()=>{
+        const dest=$('dest').value;
+        $('readField').hidden=!reads.has(dest);
+        $('readHint').textContent=reads.get(dest)
+          ?'Replace the direct wire with a Read one field step.'
+          :'Connect will add a Read one field step to send text instead of the whole object.';
+        $('make').disabled=reads.has(dest)&&!$('textKey').value;
+      };
+      $('dest').onchange=()=>{$('textKey').value='';update();};
+      $('textKey').onchange=update;
+      update();
+    }
+    click('make',()=>{
+      const to=$('dest').value;
+      if(rev!==revision||node(n.id)!==n) throw Error('The graph changed. Open Connect again.');
+      if(!ids.includes(to)) throw Error('Choose an available destination.');
+      if(!reads.has(to)){
+        const outlet=outlets?$('connectOutput').value:'';
+        if(!choices.get(to).some(o=>o.id===outlet)) throw Error('Choose a compatible output.');
+        wire(n.id,to,outlet);
+      }else{
+        const arg=$('textKey').value,previous=reads.get(to);
+        if(!fields.includes(arg)) throw Error('Choose a text field.');
+        edit(()=>{
+          const id=unique('read_'+arg.slice(0,43),graph.nodes.map(a=>a.id));
+          const x=Math.round((n.x+node(to).x)/2);
+          let y=Math.round((n.y+node(to).y)/2);
+          const step=y>0?-160:160;
+          while(graph.nodes.some(a=>Math.abs(a.x-x)<222&&Math.abs(a.y-y)<132)) y+=step;
+          graph.nodes.push({id,label:'Read '+arg,kind:'script',x,y,out:'text',config:{op:'field',arg}});
+          if(previous) graph.edges.splice(graph.edges.indexOf(previous),1);
+          connect(graph,n.id,id);
+          connect(graph,id,to);
+          selection=graph.edges.length-1;
+          if(previous) graph.edges[selection].port=previous.port;
+        });
+      }
+      closeModal();
+      if(reads.has(to)) fit();
+      $('from')?.focus();
+    });
   });
 }
-function pickFile(fn){
+function pickFile(fn,valid=()=>true){
   $('file').value='';
   $('file').onchange=guard(async()=>{
     const file=$('file').files[0];
-    if(file) await fn(await api('parse',{raw:await file.text()}));
+    if(!file) return;
+    let raw,g;
+    try{
+      raw=await file.text();
+      if(!valid()) return;
+      g=await api('parse',{raw});
+    }catch(error){
+      if(valid()) throw error;
+      return;
+    }
+    if(valid()) await fn(g,raw);
   });
   $('file').click();
 }
+// Each open graph owns its undo history. Its JSON scratch follows that history
+// through child graphs and snapshots, independently of graph saves and undo.
+const jsonDrafts=new WeakMap();
+function hasJsonDraft(){
+  const root=snapshot||{past,parents};
+  return [root,...root.parents].some(item=>jsonDrafts.has(item.past));
+}
+function jsonBadge(){
+  const control=$('json');
+  if(!control?.lastChild) return;
+  const pending=jsonDrafts.has(past);
+  control.title=pending?'Return to your unapplied JSON draft':'Graph JSON';
+  control.setAttribute('aria-label',control.title);
+  control.lastChild.textContent=pending?'JSON · Draft':'JSON';
+}
 function jsonModal(){
-  modal('Graph JSON',field('source','Graph and pinned packages',json(graph),16)+
-    '<div class="row">'+button('export','Download JSON')+(locked?'':button('import','Import file')+button('replace','Apply JSON','primary'))+'</div>');
-  $('source').className='mono';
-  $('source').readOnly=locked;
+  const key=past,scope=epoch,base=json(graph);
+  const draft=locked?null:jsonDrafts.get(key);
+  const original=draft?.base??base;
+  const changed=()=>json(graph)!==original;
+  modal('Graph JSON','<p id="jsonState" role="status"></p>'+
+    '<div id="jsonBody">'+field('source','Graph and pinned packages',draft?.raw??base,16)+'</div>'+
+    '<div class="row wrap">'+button('export','Download JSON')+(locked?'':button('import','Import file')+
+      button('editJsonFields','Edit fields')+button('replace','Apply JSON','primary')+
+      button('keepJson','Keep draft and return')+button('discardJson','Discard draft'))+'</div>');
+  // Keep incomplete guided fields too. They may have no valid JSON equivalent.
+  if(draft?.body) $('jsonBody').replaceWith(draft.body);
+  const editor=$('source'),body=$('jsonBody'),identity=$('export');
+  let fields=draft?.fields,serial=0;
+  editor.className='mono';
+  editor.readOnly=locked;
+  if(draft&&!fields) editor.value=draft.raw;
+  const current=()=>key===past&&scope===epoch&&identity===$('export')&&$('modal').open&&editor===$('source');
+  const pending=()=>editor.hidden&&fields?.problem();
+  function remember(){
+    if(!current()||locked) return;
+    serial++;
+    const raw=editor.value;
+    const keep=raw!==original||pending();
+    if(keep) jsonDrafts.set(key,{raw,base:original,fields,body:fields?body:null});
+    else jsonDrafts.delete(key);
+    $('discardJson').disabled=!keep;
+    $('jsonState').textContent=(changed()?'The graph changed. Applying this text replaces those changes. ':'')+
+      (keep?'Draft kept in this window. Reopen JSON to continue. Only Apply JSON changes the graph.':
+            'Apply JSON changes the graph. Use Save on the canvas to save it locally.');
+    jsonBadge();
+  }
+  function capture(){
+    if(pending()) throw Error(fields.problem());
+    const raw=editor.value,version=serial,rev=revision,canvas=json(graph);
+    function valid(){
+      if(!current()||version!==serial||editor.value!==raw||pending()) return false;
+      if(rev!==revision||json(graph)!==canvas){
+        remember();
+        throw Error('The graph changed. Review the JSON draft and try again.');
+      }
+      return true;
+    }
+    async function request(op,data){
+      try{return await api(op,data);}
+      catch(error){if(valid()) throw error;}
+    }
+    return {raw,valid,request};
+  }
   click('export',async()=>{
-    const source=$('source'),raw=source.value;
-    await api('parse',{raw});
-    if(source!==$('source')||!$('modal').open||raw!==source.value) return;
+    const {raw,valid,request}=capture();
+    await request('parse',{raw});
+    if(!valid()) return;
     if(!confirm('Save this graph privately? It includes prompts and all pinned definitions. Check sharing rights and keep it out of shared folders.')) return;
     const a=document.createElement('a');
     a.href=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
     a.download=graph.name.replace(/[^a-z0-9_-]/gi,'_')+'.json';
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   });
-  if(locked) return;
-  click('import',()=>pickFile(g=>{$('source').value=json(g);}));
+  if(locked){
+    $('jsonState').textContent='Read only';
+    return;
+  }
+  editor.oninput=remember;
+  remember();
+  $('editJsonFields').hidden=!!fields||!globalThis.ValueEditor;
+  click('editJsonFields',()=>{
+    if(!current()||locked||fields) return;
+    fields=ValueEditor.mount(editor,{type:'object',label:'Graph and pinned packages'});
+    $('editJsonFields').hidden=true;
+    remember();
+  });
+  click('keepJson',()=>{remember();closeModal();});
+  click('discardJson',()=>{
+    if(!current()||locked||!confirm('Discard the JSON draft and show the current graph?')) return;
+    jsonDrafts.delete(key);
+    jsonBadge();
+    jsonModal();
+  });
+  click('import',()=>{
+    const {valid}=capture();
+    pickFile((g,raw)=>{
+      if(!valid()||locked) return;
+      if(jsonDrafts.has(key)&&!confirm('Replace the JSON draft with the selected file?')) return;
+      editor.value=raw;
+      fields?.sync();
+      remember();
+    },valid);
+  });
   click('replace',async()=>{
-    const scope=epoch,editor=$('source'),raw=editor.value;
-    const g=await api('parse',{raw});
-    await api('validate',{graph:g});
-    if(scope!==epoch||editor!==$('source')||!$('modal').open||raw!==editor.value) return;
-    closeModal();
+    if(locked||!current()) return;
+    const {raw,valid,request}=capture();
+    if(changed()&&!confirm('The graph changed after this draft started. Replace the current graph with this JSON?')) return;
+    const g=await request('parse',{raw});
+    if(!valid()||locked) return;
+    await request('validate',{graph:g});
+    if(!valid()||locked) return;
     tab='inspect';
     edit(()=>{graph=g;selection=null;});
+    jsonDrafts.delete(key);
+    jsonBadge();
+    closeModal();
     fit();
   });
 }
 async function bootstrap(){
   const data=await api('bootstrap');
+  window.StudioAppearance?.load(data.appearance,api);
   Contracts.route(data.route);
+  tutorialGraph=data.graphs.find((g,i)=>data.graphSources?.[i]?.origin==='example'&&g.name==='Clean text');
   Steps.documentNames(data.documentNames);
   GraphLibrary.receive(data.graphSources);
   providerChoice=data.provider||{};
@@ -904,7 +1261,13 @@ async function bootstrap(){
 }
 const libraryModal=()=>GraphLibrary.show();
 async function save(){
+  if(!finishInspectorEdit()) return;
+  if(typeof EmptyCanvas!=='undefined'&&EmptyCanvas.guide('save')) return;
   if(locked||$('save').disabled) return;
+  if(edition&&jsonDrafts.has(past)){
+    jsonModal();
+    throw Error('Saving this version closes its editor. Apply or discard the JSON draft first.');
+  }
   const scope=epoch,value=JSON.stringify(graph);
   saving=true;
   $('save').disabled=true;
@@ -922,7 +1285,7 @@ async function save(){
       CycleEditor.remember(graph,digest);
       window.studioSaveFailed=false;
       if(!parents.length&&!snapshot) confirmedSnapshot(digest);
-      notify('Saved locally · '+digest.slice(0,12));
+      notify(jsonDrafts.has(past)?'Saved the graph. The separate JSON draft remains in this window.':'Saved locally · '+digest.slice(0,12));
     }
   }catch(error){
     if(epoch===scope) window.studioSaveFailed=true;
@@ -930,16 +1293,18 @@ async function save(){
   }finally{saving=false;renderChrome();}
 }
 async function validate(){
+  if(!finishInspectorEdit()) return;
+  if(typeof EmptyCanvas!=='undefined'&&EmptyCanvas.guide('validate')) return;
   const rev=revision,scope=epoch;
   let result;
   try{result=await api('validate',{graph});}
   catch(error){
-    if(scope===epoch&&rev===revision) modal('Check this graph','<pre class="bad">'+esc(error.message)+'</pre>');
+    if(scope===epoch&&rev===revision&&!$('modal').open) modal('Check this graph','<pre class="bad">'+esc(error.message)+'</pre>'+CycleEditor.aliasSummary());
     return;
   }
   const {effects,digest,plan}=result;
-  if(scope!==epoch||rev!==revision) return;
-  modal('Graph is valid',planSummary(plan)+'<h3>Required grants</h3><p>'+esc(effects.join(', ')||'None')+'</p><h3>SHA-256</h3><pre>'+esc(digest)+'</pre>');
+  if(scope!==epoch||rev!==revision||$('modal').open) return;
+  modal('Graph is valid',CycleEditor.aliasSummary(plan.inputAliases,digest)+planSummary(plan)+'<h3>Required grants</h3><p>'+esc(effects.join(', ')||'None')+'</p><h3>SHA-256</h3><pre>'+esc(digest)+'</pre>');
 }
 // Compare execution consequences even when the model summary omits them.
 function effectChanges(before,after){
@@ -980,54 +1345,73 @@ function effectChanges(before,after){
     <p>${b.calls?'A new run needs permission to send data to a model. ':''}Applying only changes the editor.</p></div>`;
 }
 async function proposalLibrary(){
-  if(parents.length||snapshot||locked) return;
+  const scope=epoch,rev=revision,generation=builderEpoch;
+  const available=()=>scope===epoch&&rev===revision&&generation===builderEpoch&&!parents.length&&
+    !snapshot&&!locked&&!saving&&!preparingBuilder&&!$('send').disabled&&!inspectorDraft;
+  if(!available()) return;
   modal('Local proposals','<p id="findingProposals">Checking saved replies…</p>');
   const anchor=$('findingProposals');
-  const {items,warnings}=await api('proposals',{});
-  if(!anchor.isConnected) return;
+  const visible=el=>available()&&el.isConnected&&$('modal').open;
+  let list;
+  try{list=await api('proposals',{});}
+  catch(error){if(visible(anchor)) throw error;return;}
+  if(!visible(anchor)) return;
+  const {items,warnings}=list;
   modal('Local proposals','<p>Up to 100 recent Codex previews. Open a proposal to compare it to its original graph without calling Codex.</p>'+
     warnings.map(w=>`<p class="bad">${esc(w)}</p>`).join('')+
     (items.length?items.map((e,i)=>`<button class="ticket item" id="proposal${i}">
       <span class="grow"><strong>${esc(e.name)}</strong><span class="teaser">${esc(e.summary)}</span></span>
       <small>${esc(new Date(e.time*1000).toLocaleDateString())}<br>${esc(e.receipt.slice(0,10))}</small></button>`).join(''):
      '<p>No local proposals yet. Use Codex in the builder to create one.</p>'));
-  items.forEach((entry,i)=>click('proposal'+i,async()=>{
+  let latest=0;
+  items.forEach((entry,i)=>{
     const trigger=$('proposal'+i);
-    const data=await api('proposal',{receipt:entry.receipt});
-    if(!trigger.isConnected) return;
-    const label=same(data.source,graph)?'Preview revision':'Open original & preview';
-    modal('Review proposal',`<p class="caps">Request</p><div class="document">${esc(data.intent)}</div>
-      <p class="caps">Proposal</p><div class="document">${esc(data.summary)}</div>
-      ${data.question?`<p>${esc(data.question)}</p>`:''}
-      ${data.sameInstructions?'':'<p class="bad">Builder instructions have changed since this proposal was made.</p>'}
-      ${effectChanges(data.source,data.graph)}
-      <details><summary>Verified reply · ${esc(entry.receipt.slice(0,10))}</summary>
-        ${showData({base:data.base,request:data.request,response:data.response,provenance:data.provenance})}</details>
-      <details><summary>Exact changes</summary>${diff(data.source,data.graph)}</details>
-      <div class="row wrap">${button('backProposals','Back')}<span class="grow"></span>${button('previewSaved',label,'primary')}</div>`);
-    $('modal').classList.add('reader');
-    click('backProposals',proposalLibrary);
-    click('previewSaved',()=>{
-      if(parents.length||snapshot||locked) return;
-      const changed=!same(data.source,graph);
-      if((changed&&dirty()||proposal||$('intent').value.trim())&&
-         !confirm('Replace the current draft with the original graph and its proposal? Unsaved changes to this draft will close.')) return;
-      closeModal();
-      if(changed) loadGraph(data.source,false,false);
-      builderEpoch++;
-      messages=[['You',data.intent],['Studio',data.summary]];
-      if(data.question) messages.push(['Question',data.question,data.intent,null,data.attachment]);
-      proposal=same(graph,data.graph)?null:data.graph;
-      $('intent').value='';
-      $('mode').value='codex';updateComposer();
-      $('intent').placeholder='Describe a workflow or change…';
-      $('thread').hidden=false;thread();$('thread').scrollTop=$('thread').scrollHeight;
+    click('proposal'+i,async()=>{
+      if(!visible(trigger)) return;
+      const request=++latest;
+      let data;
+      try{data=await api('proposal',{receipt:entry.receipt});}
+      catch(error){if(request===latest&&visible(trigger)) throw error;return;}
+      if(request!==latest||!visible(trigger)) return;
+      if(data.receipt!==entry.receipt) throw Error('The saved reply changed. Open the list again.');
+      const label=same(data.source,graph)?(data.question?'Continue question':'Preview revision'):'Open original & preview';
+      modal('Review proposal',`<p class="caps">Request</p><div class="document">${esc(data.intent)}</div>
+        <p class="caps">Proposal</p><div class="document">${esc(data.summary)}</div>
+        ${data.question?`<p>${esc(data.question)}</p>`:''}
+        ${data.sameInstructions?'':'<p class="bad">Builder instructions have changed since this proposal was made.</p>'}
+        ${effectChanges(data.source,data.graph)}
+        <details><summary>Verified reply · ${esc(entry.receipt.slice(0,10))}</summary>
+          ${showData({base:data.base,request:data.request,response:data.response,provenance:data.provenance})}</details>
+        <details><summary>Exact changes</summary>${diff(data.source,data.graph)}</details>
+        <div class="row wrap">${button('backProposals','Back')}<span class="grow"></span>${button('previewSaved',label,'primary')}</div>`);
+      $('modal').classList.add('reader');
+      click('backProposals',proposalLibrary);
+      const preview=$('previewSaved');
+      click('previewSaved',()=>{
+        if(!visible(preview)) return;
+        const changed=!same(data.source,graph);
+        if((changed&&dirty()||proposal||messages.length||builderUpdate||$('intent').value)&&
+           !confirm(changed?'Close the current draft and conversation to open the original graph and its saved reply?':
+             'Replace the current conversation, proposal and request with this saved reply? The graph stays open.')) return;
+        closeModal();
+        if(changed) loadGraph(data.source,false,false);
+        builderEpoch++;
+        messages=[['You',data.intent],['Studio',data.summary]];
+        if(data.question) messages.push(['Question',data.question,data.intent,null,data.attachment,revision]);
+        builderUpdate=data.question&&data.update?copy(data.update):null;
+        proposal=data.question||same(graph,data.graph)?null:data.graph;
+        $('intent').value='';textRevision++;
+        $('mode').value='codex';updateComposer();
+        $('intent').placeholder='Describe a workflow or change…';
+        $('thread').hidden=false;thread();$('thread').scrollTop=$('thread').scrollHeight;
+      });
     });
-  }));
+  });
 }
 function updateComposer(recheck=true){
-  if(recheck) queueDraftCheck();
   const use=$('mode').value==='codex',btn=$('send');
+  if(!use&&(builderUpdate||pendingQuestion())) endContinuation();
+  if(recheck) queueDraftCheck();
   $('providerLine').hidden=$('reviewSend').hidden=!use;
   $('intent').placeholder=use?'Describe a workflow or change…':'Try “Add a human gate”';
   btn.title=use?'Send one turn to Codex':'Propose a local revision';
@@ -1035,6 +1419,7 @@ function updateComposer(recheck=true){
   $('sendScope').textContent=providerChoice.reason?explain(providerChoice.reason):
     providerChoice.credits?'Codex credits allowed after included usage':
     providerChoice.reserve?'Included usage · Keep '+providerChoice.reserve+'% available':'Included usage';
+  if(typeof EmptyCanvas!=='undefined') EmptyCanvas.render();
 }
 async function chooseProvider(choice, options={}){
   const settings=choice==='forget'?{}:{reserve:0,credits:false,...options};
@@ -1046,7 +1431,8 @@ async function chooseProvider(choice, options={}){
 }
 function providerSettings(){
   const p=providerChoice,changeable=p.canSelect||p.remembered;
-  modal('Codex settings',`<div id="providerState">
+  modal('Codex settings',`<div id="providerReview" hidden></div>
+    <div id="providerState">
     <p class="providerLead">Use your signed-in Codex account for this workspace.</p>
     ${p.reason?'<p class="bad">'+esc(explain(p.reason))+'</p>':''}
     <fieldset id="usagePolicy" ${changeable?'':'disabled'}>
@@ -1078,6 +1464,7 @@ function providerSettings(){
       <span class="grow"></span>${p.configured?button('testCodex','Check access'):''}
       ${changeable?button('chooseCodex','Save settings','primary'):''}
     </div></div>`);
+  window.ProviderHold.mount($('providerReview'));
   const status=$('providerStatus'),field=$('reserveValue'),slider=$('reserveRange'),credit=$('creditChoice');
   const saveButton=$('chooseCodex'),form=$('usagePolicy');
   function update(){
@@ -1128,33 +1515,75 @@ function providerSettings(){
   }
   connect('chooseCodex','codex');connect('forgetChoice','forget');connect('testCodex','');
 }
+function pendingQuestion(){
+  const last=messages.at(-1);
+  const question=last?.[0]==='Question'?last:last?.[3]?.question;
+  // A reply belongs to the graph revision that asked the question.
+  if(!question||question[6]==='local'||(question[5]!==undefined&&question[5]!==revision)) return null;
+  return question;
+}
+function endContinuation(){
+  builderUpdate=null;
+  messages.push(['Studio','The next request will omit the previous question and Cycle update.']);
+}
 function thread(){
-  const issue=messages.at(-1)?.[3];
+  if(typeof Recovery!=='undefined') Recovery.refresh();
+  if(typeof EmptyCanvas!=='undefined') EmptyCanvas.render();
+  const last=messages.at(-1),issue=last?.[3],question=pendingQuestion();
+  const failed=last?.[0]==='Error'||last?.[0]==='Needs a fix';
+  const selected=proposal,scope=epoch,rev=revision,generation=builderEpoch;
+  const busy=$('send').disabled;
+  const canCopy=!parents.length&&!snapshot&&!locked&&!repair;
+  const followup=!busy&&$('mode').value==='codex'&&(question||builderUpdate);
+  const heading=failed?'Earlier proposal · Your latest request failed.':question?
+    'Earlier proposal · The latest reply asks a question.':'Review the proposed changes.';
   $('thread').innerHTML='<div class="row"><h3>Revisions</h3><span class="grow"></span>'+
     (parents.length||snapshot?'':button('pastProposals','Local proposals','quiet'))+button('collapse','Hide','')+'</div>'+
-    (messages.length?messages.map(([who,msg])=>'<div class="caps">'+esc(who)+'</div><p class="messageBody '+(who==='Error'?'error':'')+'">'+esc(msg)+'</p>').join(''):'<p>Describe a change. Review the diff before applying it.</p>')+
-    (issue&&!$('send').disabled&&issue.revision===revision?
+    (messages.length?messages.map(([who,msg])=>'<div class="caps">'+esc(who)+'</div><p class="messageBody '+(who==='Error'?'error':'')+'">'+esc(msg)+'</p>').join(''):'<p>Describe a change. Review the proposal before applying it.</p>')+
+    (failed&&!busy?'<p>Nothing was applied. Edit your request or keep working on the graph.</p>':'')+
+    (issue?.category&&!busy&&issue.revision===revision&&issue.typed===textRevision?
       '<div class="row wrap">'+button('repairProposal','Ask Codex to fix this','raised')+'<small>Uses one more turn</small></div>':'')+
-    ($('send').disabled?'<p id="sendStatus" role="status">'+($('mode').value==='codex'?'Waiting for the Codex proposal…':'Preparing preview…')+'</p>':'')+
-    (proposal?'<details><summary>Exact changes</summary>'+diff(graph,proposal)+'</details>'+effectChanges(graph,proposal)+'<div class="row">'+button('apply','Apply revision','primary')+(!parents.length?button('copyProposal','Save as copy…'):'')+button('discard','Discard')+'</div>':'');
+    (followup?'<div class="row wrap"><small>'+(question?'Your next reply includes the previous request and question. ':'')+
+      (builderUpdate?'Cycle update · '+esc(builderUpdate.id)+' · '+esc(builderUpdate.pin.slice(0,12)):'')+'</small>'+
+      button('dismissQuestion','Start a separate request','quiet')+'</div>':'')+
+    (busy?'<p id="sendStatus" role="status">'+($('mode').value==='codex'?'Waiting for the Codex proposal…':'Preparing preview…')+'</p>':'')+
+    (selected?'<p><strong>'+heading+'</strong></p><details><summary>Exact changes</summary>'+diff(graph,selected)+'</details>'+
+      effectChanges(graph,selected)+'<div class="row wrap">'+button('apply','Apply to draft','primary')+
+      (canCopy?button('copyProposal','Save as new graph…'):'')+button('discard','Discard proposal')+'</div>':'');
+  const anchor=$('collapse');
+  const active=()=>anchor===$('collapse')&&scope===epoch&&rev===revision&&generation===builderEpoch&&
+    selected===proposal&&last===messages.at(-1)&&!locked&&!snapshot&&!saving&&!preparingBuilder&&!$('send').disabled;
   click('collapse',()=>$('thread').hidden=true);
   if($('pastProposals')) click('pastProposals',proposalLibrary);
+  if($('dismissQuestion')) click('dismissQuestion',()=>{
+    if(!active()) return;
+    endContinuation();queueDraftCheck();thread();
+  });
   if($('repairProposal')) click('repairProposal',e=>{
-    if(issue.revision!==revision||$('mode').value!=='codex'||$('intent').value!==issue.text)
-      throw Error('You have changed the draft. Send your current request instead.');
+    if(!active()) return;
+    if(issue.revision!==revision||issue.typed!==textRevision||$('mode').value!=='codex'||
+       $('intent').value!==issue.text||!same(issue.update,builderUpdate))
+      throw Error('The draft changed. Review your current request before sending.');
     return build(e,false,issue);
   });
-  if(!proposal) return;
-  $('apply').disabled=$('discard').disabled=$('send').disabled;
+  if(!selected) return;
+  $('apply').disabled=$('discard').disabled=busy;
   if($('copyProposal')){
-    $('copyProposal').disabled=$('send').disabled;
-    click('copyProposal',()=>GraphLibrary.duplicate(proposal,false,true));
+    $('copyProposal').disabled=busy;
+    click('copyProposal',()=>{
+      if(active()&&!parents.length&&!repair) GraphLibrary.duplicate(selected,false,true);
+    });
   }
-  click('discard',()=>{proposal=null;queueDraftCheck();thread();});
+  click('discard',()=>{
+    if(!active()) return;
+    proposal=null;builderUpdate=null;
+    messages.push(['Studio','Proposal discarded. Your graph is unchanged.']);
+    queueDraftCheck();thread();
+  });
   click('apply',()=>{
-    const g=proposal;
-    messages.push(['Studio','Applied revision']);
-    edit(()=>{graph=g;selection=null;proposal=null;});
+    if(!active()) return;
+    messages.push(['Studio','Applied to the draft. Save the graph to keep these changes.']);
+    edit(()=>{graph=selected;selection=null;proposal=null;builderUpdate=null;});
     fit();$('thread').hidden=true;
   });
 }
@@ -1206,16 +1635,16 @@ function reviewBuilderRequest(request,send){
   preview();
 }
 function builderRequest(intent,mode,retry){
-  const last=messages.at(-1);
+  const last=pendingQuestion();
   let request=retry?retry.request:intent;
-  if(!retry&&mode==='codex'&&last?.[0]==='Question'){
+  if(!retry&&mode==='codex'&&last){
     const attachment=last[4];
     request=(attachment?.instructions??last[2])+'\n'+last[1]+'\n'+intent;
     if(attachment)request+='\n'+attachment.raw;
   }
   const payload={graph:copy(proposal||graph),intent:request,mode};
   if(retry) payload.repair=retry.category;
-  if(builderUpdate&&!proposal&&mode==='codex') payload.update=builderUpdate;
+  if(builderUpdate&&!proposal&&mode==='codex') payload.update=copy(builderUpdate);
   return payload;
 }
 let draftTimer, draftSerial=0, textRevision=0;
@@ -1226,6 +1655,15 @@ function resetDraftCheck(){
   $('locateIssue').onclick=null;
   $('intent').removeAttribute('aria-invalid');
   return ++draftSerial;
+}
+function builderInput(e){
+  textRevision++;
+  if(!e.target.value.trim()&&(builderUpdate||pendingQuestion())){
+    endContinuation();thread();
+  }else if($('repairProposal')) thread();
+  queueDraftCheck();
+  e.target.style.height='auto';
+  e.target.style.height=e.target.scrollHeight+'px';
 }
 function queueDraftCheck(){
   const serial=resetDraftCheck();
@@ -1243,11 +1681,14 @@ async function checkDraft(payload,serial){
       $('mode').value!=='codex'||!same(payload.graph,proposal||graph)) return false;
   const {problem,filename,files}=result;
   const line=$('draftLine'),show=$('locateIssue');
-  line.hidden=!problem&&!files;
+  const linked=payload.update?'Updating '+payload.update.id+' · '+payload.update.pin.slice(0,12):
+    pendingQuestion()?'Replying to the previous question':'';
+  line.hidden=!problem&&!files&&!linked;
   line.classList.toggle('issue',!!problem);
   if(problem) editor.setAttribute('aria-invalid','true');
-  $('draftInfo').textContent=problem||(!files?'':files+(files===1?' ZIP file name':' ZIP file names')+
+  const detail=problem||(!files?'':files+(files===1?' ZIP file name':' ZIP file names')+
     ' checked locally. Studio will keep your exact list.');
+  $('draftInfo').textContent=[linked,detail].filter(Boolean).join(' · ');
   let start=-1,needle='';
   if(typeof filename==='string'){
     for(const key of text.matchAll(/"(?:[^"\\]|\\.)*"(?=\s*:)/g)){
@@ -1256,9 +1697,15 @@ async function checkDraft(payload,serial){
       }catch(_){/* Ignore unrelated prose. */}
     }
   }
-  show.hidden=start<0;
+  show.hidden=start<0&&!linked;
+  show.textContent=start<0&&linked?'Unlink request':'Show in draft';
   show.onclick=()=>{
-    if(start<0||serial!==draftSerial||text!==editor.value) return;
+    if(serial!==draftSerial||text!==editor.value||scope!==epoch||rev!==revision||preparingBuilder||$('send').disabled) return;
+    if(start<0){
+      if(!linked) return;
+      endContinuation();queueDraftCheck();thread();editor.focus();
+      return;
+    }
     editor.focus();
     editor.setSelectionRange(start+1,start+needle.length-1);
   };
@@ -1272,11 +1719,13 @@ async function build(e,review=false,retry=null){
   const scope=epoch,rev=revision;
   const mode=$('mode').value,generation=builderEpoch,typed=textRevision;
   const payload=builderRequest(intent,mode,retry),request=payload.intent;
+  const question=pendingQuestion();
   async function send(approved){
     if(locked||rev!==revision||scope!==epoch||generation!==builderEpoch||typed!==textRevision||
-       intent!==$('intent').value||!same(payload.graph,proposal||graph)||$('send').disabled)
+       intent!==$('intent').value||mode!==$('mode').value||!same(payload,builderRequest(intent,mode,retry))||$('send').disabled)
       throw Error('The draft changed. Review it again.');
     resetDraftCheck();
+    builderUpdate=null;
     messages.push(['You',retry?'Fix the validation issue':intent]);
     $('intent').value='';$('intent').style.height='';
     $('send').disabled=true;
@@ -1290,17 +1739,23 @@ async function build(e,review=false,retry=null){
         messages.push(['Studio','The graph changed. Review your draft before sending again.']);
         return;
       }
-      proposal=data.graph&&!same(graph,data.graph)?data.graph:null;
+      if(!data.question) proposal=data.graph&&!same(graph,data.graph)?data.graph:null;
       if(data.summary) messages.push(['Studio',data.summary]);
       if(data.receipt) messages.push(['Local proposal',data.receipt.slice(0,12)]);
-      if(data.question) messages.push(['Question',data.question,request,null,data.attachment]);
+      if(data.question){
+        messages.push(['Question',data.question,request,null,data.attachment,revision,mode]);
+        if(typed===textRevision) builderUpdate=payload.update||null;
+        else if(mode==='codex') endContinuation();
+      }else if(!proposal) messages.push(['Studio','No changes to review. Try a more specific request.']);
     }catch(error){
       if(scope===epoch&&generation===builderEpoch){
-        if(error.repair&&rev===revision){
-          const issue={revision:rev,text:intent,request,category:error.repair};
-          messages.push(['Needs a fix','Your graph is unchanged. '+error.message,null,issue]);
+        const restore=typed===textRevision&&!$('intent').value;
+        if(restore) $('intent').value=intent;
+        if(restore&&rev===revision){
+          builderUpdate=payload.update||null;
+          const issue={revision:rev,typed,text:intent,request,category:error.repair,update:builderUpdate,question};
+          messages.push([error.repair?'Needs a fix':'Error',error.message,null,issue]);
         }else messages.push(['Error',error.message]);
-        if(typed===textRevision&&!$('intent').value) $('intent').value=intent;
       }
     }finally{
       $('send').disabled=false;
@@ -1331,7 +1786,9 @@ async function build(e,review=false,retry=null){
       await action();
     }catch(error){
       if(scope===epoch&&generation===builderEpoch){
-        messages.push(['Error',error.message]);
+        // A failed preview did not consume the clarification or its file list.
+        const keep=rev===revision&&typed===textRevision&&question===pendingQuestion();
+        messages.push(['Error',error.message,null,keep?{question}:null]);
         $('thread').hidden=false;thread();$('thread').scrollTop=$('thread').scrollHeight;
       }
     }finally{preparingBuilder=false;updateComposer(false);}
@@ -1355,50 +1812,157 @@ async function build(e,review=false,retry=null){
   });
 }
 // Preserve the exact submitted text until the server has checked duplicate keys.
-function attachInputs(inputs){
-  const buttons=[$('begin'),$('step')],blocked=new Set(),fields=[];
-  if($('callLimit')) fields.push($('callLimit'),$('grant0'));
-  let submitting=false;
-  function update(){
-    buttons.forEach(b=>b.disabled=submitting||blocked.size>0);
-  }
-  inputs.forEach((entry,i)=>{
-    const picker=$('file'+i),field=$('value'+i);
-    fields.push(picker,field);
-    if($('capture'+i)) Sources.bind(i,fields,blocked,update);
-    let generation=0;
-    if($('modeInput'+i)) $('modeInput'+i).addEventListener('change',()=>{generation++;picker.value='';});
-    field.oninput=()=>{
-      generation++;blocked.delete(i);picker.value='';update();
-      if(field.isConnected) $('error').hidden=true;
+function inputFields(inputs,collections,value){
+  return inputs.map((n,i)=>Sources.controls(n,i,collections)+
+    '<div id="fileInput'+i+'">'+field('value'+i,n.label+' · '+n.out+
+      (n.out==='text'?(n.config?.required===true?' · Required':' · Optional'):''),value(n),n.out==='text'?3:2,n.out!=='text')+
+    (n.out==='text'&&n.config?.required===true?'<p id="requiredError'+i+'" class="bad" hidden></p>':'')+
+    '<label class="loadFile">Load from a local file<input id="file'+i+'" type="file" accept=".txt,.md,.json"></label>'+
+    '<p id="fileError'+i+'" role="status" hidden></p></div>').join('');
+}
+
+function attachInputs(inputs,refresh){
+  const fields=[],blocked=new Set(),required=[];
+  const missingText='Enter a value. Spaces alone do not count.';
+  let submitting=false,ready=false,firstMissing=-1;
+  const update=()=>{if(ready&&!submitting) refresh();};
+  const bindings=inputs.map((entry,i)=>{
+    const field=$('value'+i);
+    const editor=['array','object'].includes(entry.out)?
+      ValueEditor.mount(field,{type:entry.out,label:entry.label}):null;
+    const file=bindLocalFile(entry,i,fields,blocked,update,editor);
+    const source=$('capture'+i)?Sources.bind(i,fields,update,file):null;
+    const warning=entry.out==='text'&&entry.config?.required===true?$('requiredError'+i):null;
+    if(warning){
+      warning.textContent=missingText;
+      field.required=true;
+      field.setAttribute('aria-describedby','requiredError'+i);
+      required.push({field,warning,file,i});
+    }
+    const focus=()=>{
+      if(source?.active()) return source.focus();
+      if(!field.hidden) return field.focus();
+      $('fileInput'+i).querySelector('[aria-invalid=true],.ve-toolbar button:not(:disabled)')?.focus();
     };
-    picker.onchange=guard(async()=>{
-      const file=picker.files[0];
-      if(!file) return;
-      const generationAtStart=++generation;
-      blocked.add(i);update();
-      const active=()=>field.isConnected&&$('modal').open&&generation===generationAtStart;
-      try{
-        if(file.size>2000000) throw Error('Use up to 2 MB of UTF-8 text.');
-        const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
-        if(!active()) return;
-        if(!field.value||confirm('Replace the current value with this file?')) field.value=text;
-        blocked.delete(i);picker.value='';update();
-        $('error').hidden=true;
-        field.focus();
-      }catch(error){
-        if(!active()) return;
-        picker.value='';
-        throw Error('Cannot read '+entry.label+'. Choose a UTF-8 file up to 2 MB or edit the value to continue.');
-      }
-    });
+    function problem(){
+      if(source?.active()) return source.problem();
+      if(blocked.has(i)) return $('fileError'+i).textContent;
+      if(editor&&field.hidden&&editor.problem()) return editor.problem();
+      if(entry.out==='text') return i===firstMissing?missingText:'';
+      const text=file.raw();
+      if(!text.trim()) return 'Enter a '+entry.out+' value.';
+      let parsed;
+      try{ parsed=JSON.parse(text); }
+      catch{ return 'Enter valid JSON for this '+entry.out+'.'; }
+      const kind=Array.isArray(parsed)?'array':parsed===null?'null':typeof parsed;
+      if(kind!==entry.out) return 'Expected '+entry.out+' but found '+kind+'.';
+      return '';
+    }
+    return {entry,source,editor,focus,problem,raw:()=>source?.active()?source.raw():file.raw()};
   });
-  return busy=>{
-    if(busy&&(blocked.size||submitting)) throw Error('Finish loading the inputs.');
+  ready=true;
+  function markBusy(busy){
+    if(busy&&submitting) throw Error('A run is already starting.');
+    if(busy){
+      const issue=markBusy.problem();
+      if(issue) throw Error(issue.message);
+    }
     submitting=busy;
-    fields.forEach(f=>f.disabled=busy);
-    update();
+    for(const field of fields) field.disabled=busy;
+    for(const {source,editor} of bindings){
+      source?.busy(busy);
+      editor?.sync();
+    }
+  }
+  markBusy.problem=()=>{
+    // Use the same whitespace set as Python str.strip(). Preserve the submitted text.
+    firstMissing=-1;
+    for(const {field,warning,file,i} of required){
+      const invalid=firstMissing===-1&&!blocked.has(i)&&/^[\p{White_Space}\u001c-\u001f]*$/u.test(file.raw());
+      warning.hidden=!invalid;
+      field.setAttribute('aria-invalid',String(invalid));
+      if(invalid) firstMissing=i;
+    }
+    let reference=false;
+    for(const {entry,source,problem,focus} of bindings){
+      const message=problem();
+      if(message) return {message:entry.label+' · '+message,focus};
+      const grant=source?.references();
+      if(grant?.problem) return {message:entry.label+' · '+grant.problem,focus};
+      if(grant&&reference) return {message:'Use local references for only one input in this run.',focus};
+      if(grant) reference=true;
+    }
+    return null;
   };
+  markBusy.raw=()=>Object.fromEntries(bindings.map(({entry,raw})=>[entry.id,raw()]));
+  markBusy.references=()=>{
+    for(const {entry,source} of bindings){
+      const grant=source?.references();
+      if(grant&&!grant.problem)
+        return {token:grant.token,selected:grant.selected,confirmed:true,input:entry.id};
+    }
+  };
+  return markBusy;
+}
+
+const recordedText=new WeakMap();
+function bindLocalFile(entry,i,fields,blocked,update,editor){
+  const picker=$('file'+i),field=$('value'+i),message=$('fileError'+i);
+  fields.push(picker,field);
+  let generation=0,loaded=recordedText.get(field)||null;
+  recordedText.delete(field);
+  // A textarea exposes LF even when the file contains CR or CRLF.
+  function raw(){
+    return loaded&&loaded.display===field.value?loaded.text:field.value;
+  }
+  function status(text,busy=false){
+    picker.setAttribute('aria-busy',String(busy));
+    message.textContent=text;
+    message.hidden=!text;
+    if(text) blocked.add(i);
+    else blocked.delete(i);
+    update();
+  }
+  function cancel(){
+    generation++;
+    picker.value='';
+    status('');
+  }
+  field.oninput=()=>{
+    loaded=null;
+    cancel();
+    if(field.isConnected) $('error').hidden=true;
+  };
+  picker.onchange=async()=>{
+    const file=picker.files[0];
+    if(!file||picker.disabled||field.disabled) return;
+    const id=++generation;
+    const active=()=>id===generation&&field.isConnected&&$('modal').open;
+    picker.value='';
+    status('Reading file…',true);
+    let text;
+    try{
+      if(file.size>2000000) throw Error();
+      const bytes=await file.arrayBuffer();
+      if(!active()) return;
+      text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+    }catch{
+      if(active()) status('Cannot read '+entry.label+'. Choose a UTF-8 file up to 2 MB or edit the value to continue.');
+      return;
+    }
+    if((field.value||editor?.problem())&&!confirm('Replace the current value with this file?')){
+      if(active()) cancel();
+      return;
+    }
+    if(!active()) return;
+    field.value=text;
+    loaded={text,display:field.value};
+    editor?.sync();
+    $('error').hidden=true;
+    cancel();
+    if(!field.hidden) field.focus();
+  };
+  return {cancel,raw};
 }
 function explain(code){
   return ({
@@ -1410,7 +1974,7 @@ function explain(code){
     credit_risk:'Studio could not verify the account’s credit status. Check Codex access in Settings.',
     provider_changed:'Your saved provider changed. Reopen Studio before sending.',
     preference_unavailable:'Studio cannot verify the saved Codex preference. Check its private file and permissions.',
-    prior_attempt:'An earlier turn may have used allowance. Check the run and account, then open a new guarded session to reconcile it.',
+    prior_attempt:'An earlier turn may have used your allowance or credits. Check the result and Codex usage. Open Settings to review the hold.',
     trial_storage:'Studio cannot verify the guarded session record. Keep the files intact and check the private store.',
     trial_stopped:'The guarded session stopped. Reconcile your account before another session.',
     version:'The installed Codex version differs from the tested release.',
@@ -1424,16 +1988,65 @@ function explain(code){
     timeout:'The call timed out. Reconcile any possible use before deciding whether to retry.'
   })[code]||code;
 }
-function planSummary(plan){
-  const count=plan.turns;
-  return '<div class="plan">' +
-    '<strong>'+plan.expanded+' steps</strong> · '+plan.gates.length+' human gates · '+count+' model turns'+
-    (count?Contracts.runtime()+'<p>One pass through all branches, including nested Cycles. Skipped branches use fewer turns. A revision or retry can spend more of your allowance.</p>'+
-      '<details><summary>Review model calls</summary>'+plan.calls.map(c=>
-       '<p><strong>'+esc(c.node)+'</strong> · '+esc(c.kind)+' · '+c.turns+'</p>').join('')+
-       '<p>Up to '+plan.revisions+' revisions per author and '+plan.retries+' retries per step. No automatic retries.</p></details>':'')+
-    (plan.gates.length?'<details><summary>Human decisions</summary>'+plan.gates.map(g=>
-     '<p><strong>'+esc(g.node)+'</strong> · '+esc(g.mode)+' · '+esc(g.prompt)+'</p>').join('')+'</details>':'')+'</div>';
+function planSummary(plan,definition=graph){
+  const count=(n,unit,plural=unit+'s')=>esc(n)+' '+(n===1?unit:plural);
+  const modes=new Map([['approval','Artifact approval'],['manual','Your form'],
+    ['guided','Agent layout'],['adaptive','Agent questions']]);
+  const gates=new Map(plan.gates.map(g=>[g.node,g.mode]));
+  const labels=new Map(),seen=new Set(),duplicates=new Set(),returns=[];
+  const item=(name,detail)=>'<li><strong>'+esc(name)+'</strong><small>'+esc(detail)+'</small></li>';
+  const group=(title,rows)=>rows.length?'<details><summary>'+title+'</summary><ul>'+rows.join('')+'</ul></details>':'';
+
+  // Keep the server totals. Resolve only the labels of expanded steps in this graph.
+  function describe(scope,prefix,path){
+    for(const n of scope.nodes){
+      const key=prefix+n.id,name=path+(n.label||n.id);
+      if(n.kind==='agent'||n.kind==='review'||n.kind==='human'){
+        if(seen.has(name)) duplicates.add(name);
+        seen.add(name);
+        labels.set(key,name);
+      }
+      if(n.kind==='script'&&n.config.op==='identity'){
+        const link=CycleEditor.returnValue(n,scope);
+        if(link) returns.push(item(path+'Return '+n.id,
+          'Passes through the output of '+link.source.label+' unchanged. No extra model turn.'));
+      }
+      if(!pinned(n)) continue;
+      const child=scope.packages[n.config.pin];
+      if(!child) continue;
+      if(n.kind==='cycle'){
+        returns.push(item(name,'Returns the Cycle output. Multiple outputs form one object.'));
+        describe(child,key+'/',name+' › ');
+      }else{
+        const rounds=n.config.limit;
+        returns.push(item(name,rounds?count(rounds,'round')+' · Returns the last result.':
+          'Zero rounds · Passes the input through unchanged.'));
+        for(let i=1;i<=rounds;i++) describe(child,key+':'+i+'/',name+' · round '+i+' of '+rounds+' › ');
+      }
+    }
+  }
+  describe(definition,'','');
+  const label=key=>duplicates.has(labels.get(key))?labels.get(key)+' · '+key:labels.get(key)||key;
+  const calls=plan.calls.map(c=>{
+    const mode=gates.get(c.node);
+    const action=c.kind==='canvas'?(['guided','adaptive'].includes(mode)?modes.get(mode):'Agent form design'):
+      c.kind==='review'?'Review · one turn per criterion':c.kind==='agent'?'Agent':c.kind;
+    return item(label(c.node),action+' · '+c.turns+(c.turns===1?' turn':' turns'));
+  });
+  const decisions=plan.gates.map(g=>item(label(g.node)+' · '+(modes.get(g.mode)||g.mode),g.prompt));
+  const designed=plan.calls.some(c=>c.kind==='canvas');
+  const revisions=plan.calls.some(c=>c.kind==='agent')?
+    ' Up to '+count(plan.revisions,'revision')+' per target agent. A revision can rerun later steps.':'';
+  return '<section class="planSummary" aria-label="Run plan"><strong>'+
+    count(plan.expanded,'step')+' · '+count(plan.gates.length,'human decision')+' · '+count(plan.turns,'model turn')+'</strong>'+
+    (plan.turns?'<p>One pass counts all branches and repeat rounds. Skipped steps can use fewer turns. Retries and revisions can add turns.</p>'+
+      Contracts.runtime():'')+
+    group('Review model calls',calls)+
+    (designed?'<p>The agent prepares the form. You decide.</p>':'')+
+    group('Human decisions',decisions)+
+    group('Cycle returns included in the step count',returns)+
+    '<details><summary>'+(revisions?'Retries and revisions':'Retries')+'</summary><p>Up to '+count(plan.retries,'retry','retries')+
+    ' per eligible step across the run. Studio does not retry steps automatically.'+revisions+'</p></details></section>';
 }
 async function saveZip(proof,name){
   const bytes=Uint8Array.from(atob(proof.data),x=>x.charCodeAt(0));
@@ -1469,56 +2082,233 @@ async function decisionReader(id,target,token){
   Inbox.bindEvidence(decision,ticket);
   click('defer',closeModal);
 }
+// A cancelled run can still have an unresolved model attempt.
+function replayProblem(source){
+  if(!source?.frame||!['failed','cancelled','rejected','completed'].includes(source.status)||
+      source.needsBaseline||source.needsRecovery||source.workerWarning||
+      Object.values(source.states).some(s=>s.status==='running'))
+    return 'Refresh the run and resolve any unfinished work first.';
+  if(source.providerHold==='prior_attempt')
+    return 'Review the previous turn in Settings, then refresh this run.';
+  const pending=new Set();
+  for(const event of source.events){
+    if(event.status==='uncertain') return 'An earlier call may have used your allowance. Review the log and Codex usage.';
+    if(!source.trace?.[event.node]?.usesModel) continue;
+    const attempt=event.node+'#'+event.attempt;
+    if(event.event==='started') pending.add(attempt);
+    if(event.event==='inference'||(event.event==='error'&&event.status==='failed')) pending.delete(attempt);
+  }
+  if(pending.size||Object.values(source.states).some(s=>s.status==='uncertain'||s.error==='prior_attempt'))
+    return 'Check the log and Codex usage. An earlier request may still be unresolved.';
+  if(source.grants.includes('inference')&&source.providerHold!=='')
+    return 'Review Codex access in Settings and refresh the run.';
+  return '';
+}
+const sameReplay=(source,current)=>source.id===current?.id&&source.frame===current.frame&&source.digest===current.digest;
+async function runAgain(){
+  const prior=run,draft=snapshot,scope=epoch,rev=revision;
+  if(!draft||!prior||acting||$('modal').open) return;
+  const source=await api('read',{id:prior.id,display:true,replayInputs:true});
+  if(scope!==epoch||rev!==revision||draft!==snapshot||!sameReplay(prior,run)||$('modal').open) return;
+  if(!sameReplay(prior,source)) throw Error('This run changed. Refresh it before starting another run.');
+  const problem=replayProblem(source);
+  if(problem) throw Error(problem);
+  if(!source.replayInputs) throw Error('Studio could not load the recorded inputs. Refresh the run.');
+  return showRunSheet(copy(source.graph),source);
+}
 async function startDialog(){
-  const scope=epoch,rev=revision;
-  const {effects,digest,plan}=await api('validate',{graph});
-  if(scope!==epoch||rev!==revision) return;
-  const inputs=graph.nodes.filter(n=>n.kind==='input');
-  modal('Run '+graph.name,'<p>Current graph · '+esc(digest.slice(0,12))+'</p>'+
-    planSummary(plan)+inputs.map((n,i)=>'<div id="fileInput'+i+'">'+field('value'+i,n.label+' · '+n.out,'',n.out==='text'?3:2)+
-      '<label class="loadFile">Load from a local file<input id="file'+i+'" type="file" accept=".txt,.md,.json"></label></div>'+
-      Sources.controls(n,i,plan.collections)).join('')+
-    (plan.turns?'<hr>'+field('callLimit','Maximum model attempts for this run',String(plan.turns))+
-      '<p>Starts, retries and revisions count, even if a request fails before sending. Set 0 to stop before the first model step. At the limit, you can add attempts or cancel. Allowance checks still apply.</p>':'')+
-    '<hr><h3>Required grants</h3>'+
-    (effects.length?effects.map((name,i)=>`<label><input type="checkbox" id="grant${i}">Allow ${esc(name)}${providerChoice.credits?" and Codex credit use":""} for this run</label>`).join('')+
-      '<p>Send inputs, prompts, revision requests and upstream decision scopes to Codex. Approval notes stay local. Review the active route before continuing. Adapter · '+esc(adapter)+'</p>'+button('preflight','Check Codex access')+'<p id="eligibility" role="status"></p>':'<p>None</p>')+
-    '<div class="row">'+button('begin','Start run','primary')+button('step','Step once')+'</div>');
+  if(!finishInspectorEdit()) return;
+  if(typeof EmptyCanvas!=='undefined'&&EmptyCanvas.guide('run')) return;
+  return showRunSheet(graph);
+}
+async function showRunSheet(definition,prior=null){
+  const scope=epoch,rev=revision,draft=snapshot;
+  const currentSheet=()=>scope===epoch&&rev===revision&&
+    (!prior||(snapshot===draft&&sameReplay(prior,run)&&!acting));
+  const {effects,digest,plan}=await api('validate',{graph:definition});
+  if(!currentSheet()||$('modal')?.open) return;
+  if(prior&&digest!==prior.digest) throw Error('The saved graph could not be verified. No run started.');
+  const inputs=definition.nodes.filter(n=>n.kind==='input');
+  const sample=!prior&&!effects.length&&GraphLibrary.sample?.(digest);
+  const value=n=>!sample?'':n.out==='text'?sample.inputs[n.id]:JSON.stringify(sample.inputs[n.id]);
+  const copied=prior?inputs.filter(n=>!Object.hasOwn(plan.collections,n.id)&&
+    Object.hasOwn(prior.replayInputs,n.id)&&typeof prior.replayInputs[n.id]==='string'):[];
+  const omitted=inputs.filter(n=>!copied.includes(n));
+  const inference=effects.includes('inference');
+  const credits=inference&&providerChoice.credits;
+  const policy=p=>JSON.stringify([p.revision,p.canSelect,p.credits,p.reserve,p.configured,p.reason]);
+  let reviewed=policy(providerChoice);
+  const permissions=effects.map((name,i)=>({
+    id:'grant'+i,name,label:name==='inference'?'Allow Codex requests for this run':'Allow '+name+' for this run'
+  }));
+  if(credits) permissions.push({id:'grantCredits',name:'usageCredits',label:'Allow Codex credit use after included usage runs out'});
+  modal((prior?'Run again · ':'Run ')+definition.name,'<div id="runSheet"><div id="runBody">'+
+    (prior?'<section class="replayNotice"><strong>New run from '+esc(prior.id)+'</strong>'+
+      '<p>Edit the recorded inputs below. The previous run and your draft stay unchanged. Permissions and file selections do not carry over.</p>'+
+      (omitted.length?'<p>Supply again · '+esc(omitted.map(n=>n.label).join(', '))+'</p>':'')+
+      (inference?'<p>Starting again can repeat earlier Codex requests and use more allowance.</p>':'')+'</section>':'')+
+    (inputs.length?'<section class="runSection"><h3>Inputs</h3>'+
+      (sample?'<p>Offline example · '+esc(sample.summary)+' Edit these values or use them as shown.</p>':'')+
+      inputFields(inputs,plan.collections,value)+'</section>':'')+
+    '<section class="runSection">'+planSummary(plan,definition)+
+      '<small>'+(prior?'Recorded graph':'Current graph')+' · '+esc(digest.slice(0,12))+'</small></section>'+
+    (inference?'<section class="runSection">'+field('callLimit','Maximum model attempts for this run',String(plan.turns))+
+      '<p>Retries, revisions and failed attempts count. Set 0 to stop before a model step. Local steps can still run. You can add attempts later or cancel.</p></section>':'')+
+    '<section class="runSection"><h3>Permissions for this run</h3>'+
+    (inference?'<p>Codex may receive inputs, prompts, answers, review evidence, revision requests and details of earlier decisions. Approval notes stay local.</p>'+
+      '<p>'+esc(adapter)+(prior&&providerChoice.canSelect?' · Select Codex in Settings before starting a new model run.':providerChoice.canSelect?' · With a positive attempt limit, both actions check access and save Codex as this workspace’s provider.':'')+'</p>'+
+      button('preflight','Check Codex access')+'<p id="eligibility" role="status"></p><div id="runHold" hidden></div>':'')+
+    (permissions.length?permissions.map(p=>'<label class="runGrant"><input type="checkbox" id="'+p.id+'"><span>'+esc(p.label)+'</span></label>').join(''):
+      '<p>No Codex requests. Studio saves the run and inputs locally.</p>')+
+    '<p>Step once starts a real run with at most one ready step or one review criterion.</p></section></div>'+
+    '<footer class="runFooter"><p id="runStatus" role="status" aria-atomic="true"></p>'+button('runFix','Show me')+
+    '<div class="runActions">'+button('begin','Start run','primary')+button('step','Step once')+'</div></footer></div>');
+
   const occurrence=crypto.randomUUID().replaceAll('-','');
-  const markBusy=attachInputs(inputs),startButton=$('begin');
-  if($('preflight')) click('preflight',async()=>{
-    const status=$('eligibility'),button=$('preflight');
-    button.disabled=true;status.textContent='Checking sign-in and allowance without sending a prompt…';
+  const start=$('begin'),stepButton=$('step'),status=$('runStatus'),fix=$('runFix');
+  const limit=$('callLimit'),preflight=$('preflight');
+  const controls=[limit,preflight,...permissions.map(p=>$(p.id))].filter(Boolean);
+  const active=()=>$('modal').open&&$('begin')===start;
+  let checking=false,submitting=false,held='',failure='',drift=false;
+  inputs.forEach((n,i)=>{
+    if(!copied.includes(n)) return;
+    const field=$('value'+i),text=prior.replayInputs[n.id];
+    field.value=text;
+    recordedText.set(field,{text,display:field.value});
+  });
+  const markBusy=attachInputs(inputs,edited);
+  const point=(message,el)=>({message,focus:()=>{
+    el.focus();
+    el.scrollIntoView({block:'center'});
+  }});
+  function blocker(){
+    if(!currentSheet()) return point('The graph changed. Close this window and open Run again.',$('close'));
+    if(inference&&(drift||policy(providerChoice)!==reviewed))
+      return point('Codex settings changed. Close this window and open Run to review them.',$('close'));
+    const input=markBusy.problem();
+    if(input) return input;
+    let count;
+    if(limit){
+      try{count=attemptCount('callLimit',0,100000);}
+      catch(error){return point('Model attempts · '+error.message,limit);}
+    }
+    if(prior&&inference&&providerChoice.reason) return point(explain(providerChoice.reason),$('close'));
+    if(prior&&inference&&count&&providerChoice.canSelect)
+      return point('Select Codex in Settings first. Then reopen this run.',$('close'));
+    if(checking) return {message:'Checking Codex access…'};
+    if(held&&count) return point(held,$('runHold')?.querySelector?.('input:not(:disabled)')||preflight);
+    for(const p of permissions){
+      if(!$(p.id).checked) return point('Review the permission “'+p.label+'”.',$(p.id));
+    }
+    return null;
+  }
+  function refresh(){
+    if(!active()) return;
+    const issue=submitting?{message:'Starting the run…'}:blocker();
+    const ready=!inference?'Ready for a local run.':Number(limit.value)===0?
+      'Local steps can run. Model attempts are capped at zero.':'Permissions confirmed. Codex checks usage before each request.';
+    const text=issue?.message||failure||ready;
+    if(status.textContent!==text) status.textContent=text;
+    status.dataset.state=(issue&&!submitting)||failure?'attention':'ready';
+    start.disabled=stepButton.disabled=!!issue;
+    fix.hidden=!issue?.focus;
+  }
+  click('runFix',()=>{if(!submitting) blocker()?.focus?.();});
+  function edited(){failure='';refresh();}
+  if(limit) limit.oninput=edited;
+  for(const permission of permissions) $(permission.id).onchange=edited;
+  if(preflight) click('preflight',async()=>{
+    if(checking||submitting||!active()) return;
+    const info=$('eligibility');
+    checking=preflight.disabled=true;
+    failure='';
+    info.textContent='Checking sign-in and allowance without sending a prompt…';
+    refresh();
     try{
       const check=await api('status',{});
-      status.textContent=check.available?'Available · '+check.model+' · '+check.effort+' effort · '+(check.creditsAllowed?'Credits allowed':check.reservePercent?'Keep '+check.reservePercent+'% available':'Included usage')+'.':
-        'Held · '+explain(check.reason);
-    }finally{button.disabled=false;}
+      if(!active()) return;
+      held=check.available?'':'Codex unavailable. '+explain(check.reason);
+      info.textContent=held||'Available · '+check.model+' · '+check.effort+' effort · '+(check.creditsAllowed?'Credits allowed':check.reservePercent?'Keep '+check.reservePercent+'% available':'Included usage')+'.';
+      if(!prior&&check.reason==='prior_attempt'&&window.ProviderHold)
+        await window.ProviderHold.mount($('runHold'),()=>{if(active()) info.textContent='Review recorded. Check Codex access again.';});
+    }catch(error){
+      if(active()) info.textContent=held='Could not check access. '+error.message;
+    }finally{
+      checking=preflight.disabled=false;
+      refresh();
+    }
   });
   async function begin(step){
-    if(scope!==epoch||rev!==revision) throw Error('Graph changed. Open Run again.');
-    const grants=effects.filter((_,i)=>$('grant'+i).checked);
-    if(grants.length!==effects.length) throw Error('Confirm each required grant before starting.');
-    if(grants.includes('inference')&&providerChoice.credits) grants.push('usageCredits');
-    const callLimit=$('callLimit')?attemptCount('callLimit',0,100000):undefined;
-    const rawInputs=Object.fromEntries(inputs.map((n,i)=>[n.id,$('value'+i).value]));
-    markBusy(true);
-    let id;
+    if(!active()||submitting) return;
+    if(blocker()){refresh();return;}
+    const grants=permissions.map(p=>p.name);
+    const callLimit=limit?attemptCount('callLimit',0,100000):undefined;
+    const rawInputs=markBusy.raw(),references=markBusy.references();
+    const unchanged=()=>active()&&currentSheet()&&permissions.every(p=>$(p.id).checked)
+      &&(!limit||attemptCount('callLimit',0,100000)===callLimit);
+    submitting=true;
+    failure='';
+    refresh();
+    let id,busy=false;
     try{
-      if(grants.includes('inference')&&providerChoice.canSelect){
-        await chooseProvider('codex');
-        if(scope!==epoch||rev!==revision||!$('modal').open||$('begin')!==startButton)
-          throw Error('Review this run again before starting.');
+      markBusy(true);
+      busy=true;
+      controls.forEach(control=>control.disabled=true);
+      if(inference){
+        const latest=await api('provider',{});
+        if(!unchanged()) return;
+        if(policy(latest)!==reviewed||policy(providerChoice)!==reviewed){
+          drift=true;
+          return;
+        }
+        if(!same(rawInputs,markBusy.raw())||!same(references,markBusy.references())){
+          failure='Inputs changed. Review the current values before starting.';
+          return;
+        }
+        if(!prior&&callLimit&&latest.canSelect){
+          await chooseProvider('codex');
+          if(!unchanged()) return;
+          if(!!providerChoice.credits!==!!credits||providerChoice.reason){
+            drift=true;
+            return;
+          }
+          reviewed=policy(providerChoice);
+        }
       }
-      ({id}=await api('start',{graph,rawInputs,grants,step,occurrence,callLimit}));
-    }finally{markBusy(false);}
-    if(scope!==epoch||!$('modal').open||$('begin')!==startButton){notify('Started run '+id);return;}
+      if(prior){
+        const fresh=await api('read',{id:prior.id,display:true});
+        if(inference&&policy(providerChoice)!==reviewed){drift=true;return;}
+        if(!sameReplay(prior,fresh)||replayProblem(fresh))
+          throw Error('The previous run changed. Close this window and refresh the run.');
+      }
+      if(!unchanged()) return;
+      if(!same(rawInputs,markBusy.raw())||!same(references,markBusy.references())){
+        failure='Inputs changed. Review the current values before starting.';
+        return;
+      }
+      ({id}=await api('start',{graph:definition,rawInputs,grants,step,occurrence,callLimit,references}));
+    }catch(error){
+      if(active()) failure=error.message||'Could not confirm the start. Check Runs before trying again.';
+      return;
+    }finally{
+      submitting=false;
+      if(active()){
+        if(busy) markBusy(false);
+        controls.forEach(control=>control.disabled=false);
+        refresh();
+      }
+    }
+    if(!active()||!currentSheet()){notify('Started run '+id);return;}
     closeModal();
-    await openRun(id);
-    if(run?.id===id) Inbox.follow(id);
+    try{
+      await openRun(id,data=>!prior||(currentSheet()&&!$('modal').open&&data.id===id&&data.digest===digest));
+      if(run?.id===id) Inbox.follow(id);
+      else if(prior) notify('Started run '+id+'. Open Runs to check it.');
+    }catch(error){notify('Started run '+id+'. Open Runs to check it. '+error.message);}
   }
   click('begin',()=>begin(false));
   click('step',()=>begin(true));
+  refresh();
 }
 let readSequence=0,acting=false;
 function exitRun(){
@@ -1539,7 +2329,7 @@ function seekRun(path){
     const [id,round]=part.split(':');
     selection=id;
     if(!pinned(current())) break;
-    enterChild(round?Number(round):undefined);
+    enterChild(round?Number(round):undefined,true);
   }
   runNode=path;
   selection=node(parts[parts.length-1])?.id??null;
@@ -1547,10 +2337,10 @@ function seekRun(path){
   render();
   focusSelection();
 }
-async function openRun(id){
+async function openRun(id,mayOpen=()=>true){
   const seq=++readSequence;
   const data=await api('read',{id,display:true});
-  if(seq!==readSequence) return;
+  if(seq!==readSequence||!mayOpen(data)) return;
   if(!snapshot) snapshot={...context(),parents};
   run=data;
   readFailures=0;
@@ -1589,7 +2379,11 @@ async function refreshRun(){
   if(seq!==readSequence) return;
   if($('liveAlert')) $('liveAlert').textContent='';
   if(!data.unchanged&&!same(run,data)){
-    const focus=RunInspector.next(data);
+    const previous=run;
+    const surface=$(outline?'outline':'nodes');
+    const card=surface.contains(document.activeElement)?document.activeElement.closest('[data-node]'):null;
+    // A keyboard user may have tabbed to another card without activating it.
+    const focus=card&&card.dataset.node!==selection?null:RunInspector.next(data);
     run=data;
     const scroll=$('panel').scrollTop;
     const open=Array.from($('panel').querySelectorAll('details[open]'),d=>d.id);
@@ -1600,6 +2394,8 @@ async function refreshRun(){
     if(focus&&focus!==runNode&&tab==='runs') RunInspector.move(focus);
     else{
       draw();
+      if(card) Array.from(surface.querySelectorAll('[data-node]'))
+        .find(el=>el.dataset.node===card.dataset.node)?.focus({preventScroll:true});
       if(tab==='runs'){
         runPanel();
         for(const id of open) if($(id)) $(id).open=true;
@@ -1612,6 +2408,7 @@ async function refreshRun(){
           $('panel').scrollTop+=$(anchor.id).getBoundingClientRect().top-anchorTop;
       }
     }
+    if(typeof StudioMotion!=='undefined') StudioMotion.frame(previous,data,graph,qualified,!!(outline||drag||readFailures||!snapshot));
   }
   schedule();
 }
@@ -1647,7 +2444,7 @@ function commandButton(cmd){
 function actionDialog(command,atNode){
   const id=run.id,target=atNode?runNode:'',state=run.states[target];
   const token=command==='extend'?run.callHold.token:state?.token||'';
-  const expected=['step','resume','retry'].includes(command)?run.events.at(-1).seq:undefined;
+  const expected=['step','resume','retry','continue'].includes(command)?run.events.at(-1).seq:undefined;
   const confirmAction=['cancel','approve','revise','reject','retry','extend'].includes(command);
   if(command==='extend'){
     const {maximum}=run.callBudget;
@@ -1709,7 +2506,7 @@ function incomingEvidence(){
   const candidate=run.states[runNode];
   if(candidate?.status==='waiting') return '<p>'+esc(n.config.prompt)+'</p>'+
     (typeof candidate.candidate==='string'?showData(candidate.candidate):'')+
-    (candidate.expiresAt?'<p>Decision expires '+esc(new Date(candidate.expiresAt*1000).toLocaleString())+'</p>':'')+
+    (candidate.expiresAt?'<p>Decision deadline · '+esc(new Date(candidate.expiresAt*1000).toLocaleString())+'</p>':'')+
     button('readCandidate','Read artifact and checks');
   return '<p>'+esc(n.config.prompt)+'</p>'+
     (n.config.target?'<p>Revision target · '+esc(qualified(n.config.target))+'</p>':'');
@@ -1738,21 +2535,24 @@ function reportDialog(){
     closeModal();await refreshRun();
   });
 }
-function exportControls(){
-  if(run.status!=='completed') return '';
-  const downloads=(run.approvedBundles||[]).map((item,i)=>'<hr><h3>Reviewed archive</h3>'+
+function exportControls(record=run){
+  if(record.status!=='completed') return '';
+  const downloads=(record.approvedBundles||[]).map((item,i)=>'<hr><h3>Reviewed archive</h3>'+
       '<p>'+esc(item.node)+' · '+esc(item.bytes)+' bytes · Approved at '+esc(item.gate)+'</p>'+
       '<p class="mono">'+esc(item.sha256)+'</p>'+button('approvedBundle'+i,'Download reviewed ZIP','primary')).join('');
-  return downloads+'<hr><h3>Private evidence</h3><p>Includes the full journal. Keep it out of shared folders.</p>'+
-      '<div class="row wrap">'+button('deliver','Save verified copy','primary')+button('proof','Download ZIP')+'</div>'+
-      (run.deliveryWarning?'<p class="bad">'+esc(run.deliveryWarning)+'</p>':'')+
-      (run.deliveryIds||[]).map((id,i)=>button('checkReceipt'+i,'Recheck copy · '+id.slice(0,12),'item')).join('');
+  return downloads+'<hr><h3 id="runEvidenceHeading">Private evidence</h3><p>Includes the full journal. Keep it out of shared folders.</p>'+
+      '<div class="runExports" role="group" aria-labelledby="runEvidenceHeading"><div class="row wrap runExportButtons">'+button('deliver','Save verified copy','primary')+button('proof','Download ZIP')+'</div>'+
+      (record.deliveryWarning?'<p class="bad">'+esc(record.deliveryWarning)+'</p>':'')+
+      (record.deliveryIds||[]).map((id,i)=>button('checkReceipt'+i,'Recheck copy · '+id.slice(0,12),'item')).join('')+'</div>';
 }
 async function deliveryDialog(existing){
   const id=run.id,occurrence=existing||crypto.randomUUID().replaceAll('-','');
   if(!existing&&!confirm('Create a new private evidence ZIP under this Studio workspace? It includes all inputs, results, notes and earlier revisions.')) return;
-  const button=$('deliver');
-  button.disabled=true;
+  const group=$('deliver')?.closest('.runExports');
+  if(!group||group.getAttribute('aria-busy')==='true') return;
+  const buttons=Array.from(group.querySelectorAll('button:enabled'));
+  group.setAttribute('aria-busy','true');
+  for(const button of buttons) button.disabled=true;
   try{
     const result=await api(existing?'reconcile':'deliver',{id,occurrence,confirmPrivate:!existing});
     const receipt=result.receipt;
@@ -1764,7 +2564,10 @@ async function deliveryDialog(existing){
     if(run?.id===id) await refreshRun();
   }catch(error){
     notify('Check the exports folder before retrying · '+occurrence+' · '+error.message);
-  }finally{button.disabled=false;}
+  }finally{
+    group.removeAttribute('aria-busy');
+    for(const button of buttons) button.disabled=false;
+  }
 }
 
 function budgetSummary(){
@@ -1786,6 +2589,8 @@ function runPanel(){
   if(!run) return RunInspector.index();
   const info=run.trace?.[runNode];
   const state=run.states[runNode];
+  const canReplay=['failed','cancelled','rejected','completed'].includes(run.status);
+  const hold=canReplay?replayProblem(run):'';
   const draining=run.status==='paused'&&Object.values(run.states).some(s=>s.status==='running');
   const controls=run.needsBaseline||run.needsRecovery?[]:draining?['cancel']:commands(run.status);
   const actions=run.needsBaseline||run.needsRecovery||['completed','cancelled','rejected'].includes(run.status)?[]:decisions(state);
@@ -1798,6 +2603,7 @@ function runPanel(){
     ${run.hasRoadmap&&!run.needsBaseline?button('runPlanOpen','Inspect work list') : ''}
     ${run.workerWarning?'<p role="alert" class="bad">'+esc(run.workerWarning)+'</p>':''}
     <div class="row wrap runControls">${controls.map(commandButton).join('')}${button('refresh','Refresh')}</div>
+    ${canReplay?(hold?'<p class="stepHelp">'+esc(hold)+'</p>':button('runAgain','Edit inputs & run again','raised')):''}
     ${draining?'<p>Pausing after the current steps finish…</p>':run.status==='paused'&&!run.needsRecovery?'<p class="stepHelp">Step starts one ready step or one review criterion. Resume continues all ready branches.</p>':''}
     ${state?`<hr><div class="row"><h3 class="grow stepPath" id="stepPath" tabindex="-1">${esc(runNode)}</h3>${badge(visibleStatus(runNode))}</div>
       ${pinned(current())?nestedButtons():''}
@@ -1813,6 +2619,7 @@ function runPanel(){
     ${exportControls()}
     ${button('allRuns','All runs')}`;
   RunInspector.bind(info);
+  if($('runAgain')) click('runAgain',runAgain);
   if($('runPlanOpen')) click('runPlanOpen',viewRoadmap);
   if($('recover')) click('recover',async()=>{
     const {id,needsRecovery:checkpoint}=run;
@@ -1873,7 +2680,10 @@ function key(e){
   if($('modal').open||drag&&e.key!=='Escape') return;
   const cmd=e.metaKey||e.ctrlKey,k=e.key.toLowerCase();
   const input=e.target.matches('input,textarea,select');
+  if(e.target===$('revertField')&&!cmd&&['enter',' ','tab'].includes(k)) return;
+  if((!input||cmd&&['s',',','i','k'].includes(k))&&!finishInspectorEdit()){e.preventDefault();return;}
   if(cmd&&k==='s'){e.preventDefault();if(input) e.target.blur();return e.shiftKey?GraphLibrary.duplicate():save();}
+  if(cmd&&k==='k'){e.preventDefault();return openCommands();}
   if(cmd&&k===','){e.preventDefault();return providerSettings();}
   if(cmd&&k==='i'){e.preventDefault();return Inbox.show();}
   if(input) return;
@@ -1888,6 +2698,7 @@ function key(e){
   const index=e.target.closest('[data-edge]')?.dataset.edge;
   const focused=id??(index===undefined?selection:Number(index));
   const inGraph=e.target.closest('#stage,#outline');
+  if(e.target.closest('[data-return]')&&['backspace','delete','p'].includes(k)){e.preventDefault();return;}
   if(inGraph&&k==='p'&&!locked&&typeof focused==='string'){e.preventDefault();CycleEditor.begin(focused);return;}
   if(['backspace','delete'].includes(k)){
     if(!inGraph) return;
@@ -1910,28 +2721,95 @@ function key(e){
   e.preventDefault();
   const sign=['arrowup','arrowleft'].includes(k)?-1:1;
   if(outline){
+    if(Returns.browse(e,sign)) return;
     const entries=[...graph.nodes.map(n=>n.id),...graph.edges.map((_,i)=>i)];
     const start=entries.indexOf(focused);
     if(entries.length) select(entries[start<0?0:(start+sign+entries.length)%entries.length]);
+  }else if(snapshot&&graph.nodes.length){
+    const index=graph.nodes.findIndex(n=>n.id===focused);
+    select(graph.nodes[index<0?0:(index+sign+graph.nodes.length)%graph.nodes.length].id);
   }else if(!locked&&(id||current())){
     selection=id||selection;
     edit(()=>current()[['arrowup','arrowdown'].includes(k)?'y':'x']+=sign*(e.shiftKey?10:1));
   }
   focusSelection();
 }
+let tutorialGraph=null;
+function arrangeGraph(){
+  if(locked||CycleEditor.active()||!finishInspectorEdit()||graph.nodes.length<2) return;
+  const positions=Arrange.layout(graph);
+  edit(()=>graph.nodes.forEach(n=>Object.assign(n,positions.get(n.id))));
+  fit();
+}
+function blankGraph(){
+  if(locked||snapshot||parents.length||saving||preparingBuilder||$('send').disabled||!finishInspectorEdit()) return;
+  if(hasJsonDraft()){jsonModal();return;}
+  if((dirty()||proposal||$('intent').value)&&!confirm('Discard the current edits and open a blank graph?')) return;
+  loadGraph(empty(),false,false);
+}
+function welcome(){
+  const hasDraft=()=>!!(dirty()||proposal||$('intent').value||locked||snapshot||parents.length||preparingBuilder||
+    $('send').disabled||hasJsonDraft()||CycleEditor.active()||saving);
+  return StudioWelcome.show({
+    example:tutorialGraph?()=>{if(!hasDraft()) loadGraph(copy(tutorialGraph));}:undefined,
+    describe:()=>$('intent').focus(),library:libraryModal,importFile:jsonModal,blank:blankGraph,
+    resume:()=>$(outline?'outlineTab':'stage').focus(),currentName:graph.name,hasDraft
+  });
+}
+function importLegacy(){
+  window.openLegacyImport({preview:source=>api('legacy-preview',{source}),
+    create:async(source,choices)=>{
+      const saved=await api('legacy-create',{source,choices});
+      bootstrap().catch(()=>notify('Imported. Reopen Graphs to refresh the list.'));
+      return saved;
+    }});
+}
+function openCommands(){
+  if(!finishInspectorEdit()||$('modal').open) return;
+  StudioCommands.open(()=>{
+    const root=!locked&&!parents.length&&!snapshot&&!repair&&!CycleEditor.active();
+    const actions=[];
+    function add(group,label,run,disabled=false,detail='',shortcut=''){
+      actions.push({group,label,run,disabled,detail,shortcut});
+    }
+    add('Explore','Get started',welcome,!root,'Try a guided example');
+    add('Graph','Open graphs',libraryModal,$('library').disabled,'Saved versions and examples');
+    add('Graph','New graph',blankGraph,!root);
+    add('Graph','Make a copy',()=>GraphLibrary.duplicate(),$('saveAs').disabled,'Keep the original','⇧⌘S');
+    add('Explore','Cycle Library',()=>Catalog.open(),!root,'Browse and install packages');
+    add('Workspace','Schedules',showSchedules,!root,'View and manage triggers');
+    add('Workspace','Import Markdown',importLegacy,!root,'Bring an older Cycle into Studio');
+    add('Explore','Try an Agent layout',()=>LayoutTour.show(),!root,'Offline example · no model calls');
+    add('Edit','Add node',palette,locked,'','N');
+    add('Edit','Go to workflow builder',()=>$('intent').focus(),locked);
+    add('Edit','Arrange graph',arrangeGraph,$('arrange').disabled,'Align nodes by dependency');
+    add('Edit','Fit graph',fit,false,'','F');
+    add('Graph','Validate',validate);
+    add('Graph','Run',startDialog,$('start').disabled,'Review inputs and permissions');
+    add('Graph','Save',save,$('save').disabled,'','⌘S');
+    add('Workspace','Show runs',showRuns);
+    add('Workspace','Open Inbox',Inbox.show,false,'Pending decisions','⌘I');
+    add('Edit',locked?'View JSON':'Edit JSON',jsonModal);
+    add('Workspace','Appearance',()=>$('appearance').click(),!$('appearance'),'Theme, contrast and motion');
+    add('Workspace','Settings',providerSettings,!root,'Provider and usage','⌘,');
+    add('Explore','Keyboard shortcuts',shortcuts);
+    return {actions,nodes:graph.nodes,selectNode:id=>{select(id);focusSelection();}};
+  });
+}
+
 function shortcuts(){
-  modal('Keyboard shortcuts','<pre>⌘ I          Decision inbox\n⌘ S          Save graph\n⇧ ⌘ S        Save As…\n⌘ ,          Settings\n⌘ Z          Undo\n⇧ ⌘ Z        Redo\nN            Add node\nO            Canvas or outline\nF            Fit graph\n+ / −        Zoom\nArrows       Move node or browse outline\n⇧ Arrows     Move 10 pixels\nDelete       Remove selection\nEsc          Cancel or deselect</pre><p>Drag the background or scroll to pan. Pinch to zoom. Drag an output onto a node, or use Connect in the inspector. Drag the input end of a selected wire to move it.</p>');
+  modal('Keyboard shortcuts','<pre>⌘ K          Find commands and nodes\n⌘ I          Decision inbox\n⌘ S          Save graph\n⇧ ⌘ S        Save As…\n⌘ ,          Settings\n⌘ Z          Undo\n⇧ ⌘ Z        Redo\nN            Add node\nO            Canvas or outline\nF            Fit graph\n+ / −        Zoom\nArrows       Move node or browse outline\n⇧ Arrows     Move 10 pixels\nDelete       Remove selection\nEsc          Cancel or deselect</pre><p>Drag the background or scroll to pan. Pinch to zoom. Drag an output onto a node, or use Connect in the inspector. Drag the input end of a selected wire to move it.</p>');
 }
 window.studioUpdateReadiness=async()=>{
   document.activeElement?.blur();
+  if(!finishInspectorEdit()) return 'Correct or revert the inspector field before updating.';
   const {busy}=await api('update-readiness',{});
-  if(busy||preparingBuilder||pendingWrites||$('send').disabled) return 'Wait for current work to finish, or pause the run before updating.';
+  if(inspectorDraft) return 'Finish the inspector edit before updating.';
+  if(busy!==false||preparingBuilder||pendingWrites||$('send').disabled) return 'Wait for current work to finish, or pause the run before updating.';
+  if(hasJsonDraft()) return 'Return to the graph with the JSON draft. Open JSON and apply or discard it before updating.';
   if(saving||window.studioSaveFailed) return 'Confirm the save before updating.';
   if($('modal').open||Inbox.dirty()||CycleEditor.active()) return 'Finish or close the open editor first.';
-  const root=snapshot||{graph,saved,parents,locked,proposal,intent:$('intent').value};
-  if([root,...root.parents].some(c=>!c.locked&&(JSON.stringify(c.graph)!==c.saved||c.proposal||c.intent?.trim())))
-    return 'Save the graph and finish or clear any builder draft before updating.';
-  return 'ready:'+(document.body.dataset.savedDigest||'');
+  return UpdateDraft.readiness();
 };
 function init(){
   document.querySelectorAll('[data-icon]').forEach(el=>{
@@ -1939,6 +2817,7 @@ function init(){
     if(el.title) el.setAttribute('aria-label',el.title);
   });
   const handlers={
+    commands:openCommands,arrange:arrangeGraph,
     save,saveAs:()=>GraphLibrary.duplicate(),validate,library:libraryModal,start:startDialog,json:jsonModal,keys:shortcuts,fit,
     close:Inbox.dismiss,inbox:Inbox.show,
     undo:()=>travel(past,future),redo:()=>travel(future,past),add:palette,
@@ -1958,16 +2837,25 @@ function init(){
   $('ask').onsubmit=guard(build);
   click('reviewSend',e=>build(e,true));
   click('providerSettings',providerSettings);
-  $('intent').oninput=e=>{textRevision++;queueDraftCheck();e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px';};
+  $('intent').oninput=builderInput;
   $('intent').onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('ask').requestSubmit();}
   };
+  $('panel').onclick=e=>{Returns.activate(e);};
   $('outline').onclick=e=>{
+    if(Returns.activate(e)) return;
     const el=e.target.closest('button');
     if(el?.dataset.node&&CycleEditor.toggle(el.dataset.node)) return;
     if(el){select(el.dataset.node??Number(el.dataset.edge));focusSelection();}
   };
   const stage=$('stage');
+  // Assistive activation can send click without pointerdown. A pointer press
+  // already replaced the original card, so it cannot bubble from that card.
+  stage.onclick=guard(e=>{
+    if(!snapshot||drag||outline) return;
+    const id=e.target.closest('[data-node]')?.dataset.node;
+    if(id&&node(id)){select(id);focusSelection();}
+  });
   stage.onpointerdown=guard(startPointer);
   stage.onpointermove=movePointer;
   stage.onpointerup=guard(endPointer);
@@ -1980,19 +2868,22 @@ function init(){
     if(e.ctrlKey||e.metaKey) zoom(view.z*Math.exp(-e.deltaY*.01),e.clientX-r.left,e.clientY-r.top);
     else{view.x-=e.deltaX;view.y-=e.deltaY;transform();}
   },{passive:false});
+  for(const type of ['pointerdown','click','submit']) window.addEventListener(type,guardInspectorAction,true);
   window.addEventListener('keydown',guard(key));
   window.addEventListener('resize',fit);
   window.addEventListener('beforeunload',e=>{
     const root=snapshot||{graph,saved,parents};
-    if(Inbox.dirty()||[root,...root.parents].some(c=>!c.locked&&JSON.stringify(c.graph)!==c.saved)){
+    if(inspectorDraft||hasJsonDraft()||Inbox.dirty()||[root,...root.parents].some(c=>!c.locked&&JSON.stringify(c.graph)!==c.saved)){
       e.preventDefault();e.returnValue='';
     }
   });
+  Recovery.init();
   render();
   Inbox.init();CycleEditor.init();
+  ActivityController.start($('activity'));
   const rev=revision,scope=epoch;
   bootstrap().then(data=>{
-    if(scope!==epoch||rev!==revision) return;
+    if(scope!==epoch||rev!==revision||jsonDrafts.has(past)||$('intent')?.value?.trim()||proposal) return;
     loadGraph(library[0]||empty(),false,!!library.length);
     if(data.openInbox&&!$('modal').open) return Inbox.show();
   }).catch(error=>notify(error.message));

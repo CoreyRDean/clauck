@@ -6,7 +6,7 @@ const Steps=(()=>{
     filename=new RegExp('^(?:'+rules.pattern+')$');
   }
   const actions={
-    identity:['Pass through','Send one value to the next step without changing it.'],
+    identity:['Pass through','Pass one value through without changing it.'],
     join:['Join text','Combine text inputs in connection order. Choose what goes between them.','Separator'],
     template:['Write from a template','Insert any connected input where you need it.','Text template'],
     upper:['Make uppercase','Convert letters to uppercase. Other characters stay as they are.'],
@@ -29,8 +29,11 @@ const Steps=(()=>{
   };
   const advanced=['documents','fixture','program'];
   const kindsWithControls=['script','check','loop'];
-  const label=n=>n.kind==='repeat'?'loop':n.kind;
-  const action=n=>actions[n.config.op]?.[0]||'';
+  const label=n=>n.kind==='repeat'?'loop':CycleEditor.returnValue?.(n)?'Cycle output':n.kind;
+  function action(n){
+    const value=CycleEditor.returnValue?.(n);
+    return value?'Return '+value.output.id+' from '+value.source.label:actions[n.config.op]?.[0]||'';
+  }
   const incoming=n=>graph.edges.filter(e=>e.to===n.id);
   function simplePreview(op){
     return ({upper:'Fox → FOX',lower:'Fox → fox',trim:'“  A note  ” → “A note”',count:'“Note” → 4'})[op];
@@ -73,6 +76,7 @@ const Steps=(()=>{
     const {op,arg}=n.config,[title,hint,prompt]=actions[op]||[],links=incoming(n);
     const insert=(id,text)=>`<button class="raised edit" id="${id}">${esc(text)}</button>`;
     const rich=advanced.includes(op);
+    const rows=op==='template'?5:['append','contains','equals','join'].includes(op)?2:false;
     const part=op==='program'?'actions':op==='fixture'?'examples':'files';
     const chips=op==='template'?links.map((e,i)=>insert('usePort'+i,'+ '+e.port)).join(''):
       op==='join'?['Space','Comma','New line','None'].map((text,i)=>insert('useSpace'+i,text)).join(''):'';
@@ -84,30 +88,70 @@ const Steps=(()=>{
       <p>${esc(hint+help)}</p>
       ${simplePreview(op)?`<div class="sampleLine">${esc(simplePreview(op))}</div>`:''}
       ${rich?`<div class="row configAction"><strong>${esc(count(n))}</strong><span class="grow"></span>${button('editContents',(locked?'View ':'Edit ')+part+'…')}</div>`:''}
-      ${prompt?field('cfg-arg',prompt,arg,op==='template'?5:['append','contains','equals','join'].includes(op)?2:false):''}
+      ${prompt?field('cfg-arg',prompt,arg,rows,true):''}
       ${chips?`<div class="row wrap insertInputs">${chips}</div>`:''}
+      ${op==='contains'?'<p id="phraseProblem" class="bad" role="status" hidden>Enter text in Text to find. Spaces alone are not enough.</p>':''}
       ${op==='collect'&&links.length?`<div class="inputSummary">${links.map(e=>`<div>${esc(e.port)}<span>${esc(e.type)}</span></div>`).join('')}</div>`:''}
       ${n.kind==='loop'?'<p>Run up to the chosen number of passes. With a stop phrase, the step fails if the result still lacks that phrase at the limit.</p>':''}
     </div>`;
   }
+  // Inactive arguments belong only to this editing scope. They never enter
+  // the graph, history snapshots, or another graph with matching node IDs.
+  const drafts=new WeakMap();
+  function changeAction(n,next){
+    const c=n.config;
+    let state=drafts.get(n);
+    if(!state||state.scope!==epoch||state.graph!==graph||state.config!==c||state.kind!==n.kind){
+      state={scope:epoch,graph,config:c,kind:n.kind,values:new Map()};
+      drafts.set(n,state);
+    }
+    state.values.set(c.op,{arg:c.arg,out:n.out});
+    const previous=state.values.get(next);
+    c.arg=previous?.arg??initial(n,next);
+    c.op=next;
+    if(next==='program')n.out=previous?.out??'text';
+    if(next==='field'&&previous)n.out=previous.out;
+    propagate(graph);
+  }
   function mount(n){
     if(!kindsWithControls.includes(n.kind))return;
-    const conf=n.config,op=conf.op;
+    const conf=n.config,op=conf.op,scope=epoch,owner=graph;
+    const active=()=>scope===epoch&&owner===graph&&current()===n&&n.config===conf&&conf.op===op;
+    // Discard events queued by controls replaced during selection or undo.
+    function guardControl(el,event){
+      const handler=el[event];
+      el[event]=e=>{
+        if(active()&&$(el.id)===el)return handler(e);
+      };
+    }
     bind('cfg-op',next=>{
-      if(op===next)return;
-      conf.arg=initial(n,next);
-      conf.op=next;
-      if(next==='program')n.out='text';
-      propagate(graph);
+      if(op!==next)changeAction(n,next);
     },true);
-    if($('editContents'))click('editContents',()=>open(n));
-    if(!$('cfg-arg'))return;
-    live('cfg-arg',text=>conf.arg=text);
+    guardControl($('cfg-op'),'onchange');
+    if($('editContents')){
+      click('editContents',()=>open(n));
+      guardControl($('editContents'),'onclick');
+    }
+    const input=$('cfg-arg');
+    if(!input)return;
+    function showProblem(text){
+      if(op!=='contains')return;
+      // Match the runtime's Python str.strip() without changing the criterion.
+      const blank=!/[^\p{White_Space}\u001c-\u001f]/u.test(text);
+      $('phraseProblem').hidden=!blank;
+      input.setAttribute('aria-invalid',String(blank));
+      input.setAttribute('aria-describedby','phraseProblem');
+    }
+    showProblem(conf.arg);
+    live('cfg-arg',text=>{conf.arg=text;showProblem(text);});
+    guardControl(input,'oninput');
+    guardControl(input,'onblur');
     function paste(text,replace=false){
-      const el=$('cfg-arg');el.focus();
-      if(replace)el.select();
-      el.setRangeText(text,el.selectionStart,el.selectionEnd,'end');
-      el.dispatchEvent(new Event('input'));
+      if(!active()||input!==$('cfg-arg'))return;
+      input.focus();
+      if(replace)input.select();
+      input.setRangeText(text,input.selectionStart,input.selectionEnd,'end');
+      input.dispatchEvent(new Event('input'));
     }
     if(op==='join')[' ',', ','\n',''].forEach((v,i)=>click('useSpace'+i,()=>paste(v,true)));
     if(op==='template')incoming(n).forEach((e,i)=>click('usePort'+i,()=>paste('{'+e.port+'}')));
@@ -188,10 +232,10 @@ const Steps=(()=>{
         const edge=links.find(e=>e.port===port);
         const source=node(edge?.from);
         return `<div class="docLine">
-          <label>Filename<input id="fileName${i}" aria-label="File ${i+1} name" value="${esc(name)}" spellcheck="false"></label>
+          <label>Filename<input id="fileName${i}" aria-label="File ${i+1} name" value="${esc(name)}"${exactText}></label>
           <label>Input<select id="filePort${i}" aria-label="File ${i+1} input">${edge?'':'<option value="">Choose…</option>'}
           ${links.map(e=>`<option value="${esc(e.port)}" ${port===e.port?'selected':''}>${esc(e.port)} · ${esc(e.type)}</option>`).join('')}</select></label>
-          <label>${simple?'Field path':'Path after input'}<input id="fileField${i}" aria-label="File ${i+1} field path" value="${esc(part)}" placeholder="${emptyKey?'Empty key':'Entire input'}" spellcheck="false"></label>
+          <label>${simple?'Field path':'Path after input'}<input id="fileField${i}" aria-label="File ${i+1} field path" value="${esc(part)}" placeholder="${emptyKey?'Empty key':'Entire input'}"${exactText}></label>
           ${locked?'':`<button id="removeFile${i}" class="danger" aria-label="Remove file ${i+1}">${icon('close')}</button>`}
           <small id="fromFile${i}">${source?'From '+esc(clip(source.label)):'Connect an input'}</small></div>`;
       }).join('');
@@ -228,6 +272,7 @@ const Steps=(()=>{
 
   function open(n){
     const scope=epoch,rev=revision,c=n.config,op=c.op,edges=incoming(n);
+    const unchanged=()=>scope===epoch&&rev===revision&&current()===n&&n.config===c&&c.op===op;
     const ports=Object.fromEntries(edges.map(e=>[e.port,e.type]));
     let raw=c.arg,valid=true,advanced=false,checking=false;
     const title={documents:'Files in the ZIP',fixture:'Lookup examples',program:'Local actions'}[op];
@@ -275,14 +320,15 @@ const Steps=(()=>{
     click('stepSource',()=>{advanced=!advanced;publish(raw);draw();});
     click('cancelStep',closeModal);
     if(apply)click('applyStep',async()=>{
-      if(checking||!valid||locked)return;
+      if(checking||!valid||locked||!workspace.isConnected||!$('modal').open)return;
+      if(!unchanged())throw Error('The draft changed. Reopen this step.');
       checking=apply.disabled=true;
       $('stepSource').disabled=true;workspace.inert=true;
       const text=raw;
       try{
         const answer=await api('script-config',{op,arg:text,ports});
         if(!workspace.isConnected||!$('modal').open)return;
-        if(epoch!==scope||rev!==revision||n!==current()||locked||text!==raw)throw Error('The draft changed. Reopen this step.');
+        if(!unchanged()||locked||text!==raw)throw Error('The draft changed. Reopen this step.');
         closeModal();
         edit(()=>{n.config.arg=text;n.out=answer.out;propagate(graph);});
       }catch(error){

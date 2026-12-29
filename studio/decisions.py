@@ -111,15 +111,12 @@ class Inbox:
             graph.shape(draft, 'values note', 'Draft')
             graph.require(type(draft['note']) is str and len(draft['note']) <= 4000, 'Note exceeds 4,000 characters.')
             values = draft['values']
-            allowed = set()
+            graph.require(type(values) is dict and len(graph.encode(draft)) <= 1_000_000,
+                          'Invalid or oversized draft.')
             if view['isForm']:
-                allowed = {f['id'] for f in gates.fields(view['candidate'])}
-            graph.require(type(values) is dict and values.keys() <= allowed
-                          and len(graph.encode(draft)) <= 1_000_000, 'Invalid or oversized draft.')
-            for value in values.values():
-                graph.require(value is None or type(value) in (bool, str) or
-                              type(value) is list and all(type(s) is str for s in value),
-                              'Use text, choices or yes/no values for drafts.')
+                gates.validate_draft(view['candidate'], values)
+            else:
+                graph.require(not values, 'Only forms accept draft answers.')
             saved = dict(digest=view['digest'], draft=draft)
             privacy.screen(saved)
             engine._save(path, saved)

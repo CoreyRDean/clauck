@@ -1,0 +1,20 @@
+#builderDrafts{color:var(--blue);font-size:12px;margin:0 8px 5px;min-height:24px;align-self:flex-start}
+#compose:has(#builderDrafts) #ask{padding-bottom:4px}
+.draftEntry{border-top:1px solid var(--line);padding:13px 0}
+.draftEntry .grow{flex:1 1 180px;min-width:0}
+.draftEntry small{display:block;color:var(--muted);margin-top:3px}
+.draftEntry small.bad{color:#ae3434}
+#draftMessage{color:var(--muted);font-size:12px;margin-top:0}
+#draftStatus{display:flex;flex-direction:column;align-items:center}
+#draftStatus #status{margin:0}
+#returnToDraft{min-height:24px;padding:1px 5px;color:var(--warning,#894506);background:var(--warning-bg,#fff2d8);font-size:12px;font-weight:600}
+#returnToDraft:hover{text-decoration:underline}
+.draftTools{gap:0;padding-right:12px}
+#requestNote{font-size:12px;color:var(--muted);margin-bottom:5px}
+@media(max-width:850px){
+  #draftStatus:has(#returnToDraft[hidden]){display:none}
+}
+@media(max-width:560px){
+  header:has(#returnToDraft:not([hidden])){flex-wrap:wrap;justify-content:center}
+  #draftStatus:has(#returnToDraft:not([hidden])){order:1;flex-basis:100%}
+}
