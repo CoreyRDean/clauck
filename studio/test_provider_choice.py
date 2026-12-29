@@ -127,7 +127,20 @@ class Choice(unittest.TestCase):
                                 callDigest='a'*64)
         service = engine.Engine(self.folder/'sandbox',dispatch)
         restricted = service.create(source,dict(note='July'),['inference'])
-        self.assertEqual(service.advance(restricted)['status'],'uncertain')
+        held = service.advance(restricted)
+        self.assertEqual(held['status'],'uncertain')
+        with self.assertRaises(ValueError):
+            service.create_once(source,dict(note='July'),['inference','usageCredits'],restricted)
+        def included(*a,**kw):
+            result, meta = dispatch(*a,**kw)
+            return result, dict(meta, creditsAllowed=False,includedCheck=True)
+        service.invoke = included
+        service.action(restricted,'retry','tag',held['states']['tag']['token'],'Checked first attempt')
+        finished = service.advance(restricted)
+        self.assertEqual(finished['status'], 'completed')
+        with self.assertRaisesRegex(ValueError,'Unapproved credit use'):
+            packet.evidence(finished)
+        service.invoke = dispatch
         key = service.create(source,dict(note='July'),['inference','usageCredits'],call_limit=1)
         run = service.advance(key)
         self.assertEqual(run['status'],'completed')

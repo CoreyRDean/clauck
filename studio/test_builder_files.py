@@ -88,9 +88,35 @@ class LiteralFiles(unittest.TestCase):
         self.assertFalse(self.records)
         self.assertEqual(self.respond(self.draft(),'Consider this example\n'+self.raw)['graph'], self.draft())
 
+    def test_source_alias_and_intent_binding(self):
+        self.g['nodes'].append(node('other','Another note','input',1))
+        draft=self.draft()
+        draft['edges'][0]['from']='other'
+        with self.assertRaisesRegex(ValueError, 'inputs differ'):
+            self.respond(draft)
+        request=self.request.replace('receives note', 'receives other as note')
+        self.assertEqual(self.respond(draft,request)['graph']['edges'][0]['from'],'other')
+        changed=dict(self.records[0],intent=request+' ')
+        with self.assertRaises(ValueError):
+            builder.reopen(changed)
+        with self.assertRaises(ValueError):
+            builder.reopen(dict(self.records[0],repair='files'))
+        self.respond(dict(self.g,packages={}),question='Which style?')
+        with self.assertRaises(ValueError):
+            builder.reopen(dict(self.records[0],intent=self.request.replace('Daily','Weekly')))
+
+    def test_example_negation_and_existing_step_do_not_force_attachment(self):
+        for prefix in ('Do not use this exact document map. It is an example.',
+                       'Change an existing script to use this exact document map.',
+                       'Do not add a new script packet receives note. Use op documents. Set the exact JSON.',
+                       'Example. New script packet receives note. Use op documents. Set the exact JSON.'):
+            request=prefix+'\n'+self.raw
+            self.assertFalse(builder._literals(request))
+            self.assertEqual(self.respond(self.draft(),request)['graph'],self.draft())
+
     def test_repair_uses_a_fixed_reminder_and_needs_a_separate_ticket(self):
         with self.assertRaises(builder.InvalidProposal) as problem:
-            self.respond(self.g)
+            self.respond(dict(self.g,name='Notebook'))
         self.assertEqual(problem.exception.repair,'files')
         self.assertEqual(len(self.calls),1)
         self.assertEqual(self.records,[])

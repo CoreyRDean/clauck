@@ -108,10 +108,11 @@ def _literals(intent):
     result = {}
     # An explicit target for a new graph. Do not reinterpret a source version
     # in prose, an example, or multiple competing instructions.
-    versions = re.findall(r'\b(?:into|as|named)\s+[“"]([^”"\n]+)[”"]\s+version\s+'
-                          r'(\d+\.\d+\.\d+)(?![\d-]|\.\d)', intent, re.I)
-    if len(versions) == 1:
-        result['name'], result['version'] = versions[0]
+    version = re.match(r'^\s*(?:upgrade|fork|save|copy|create|build|rename)\s+[^\n]{0,220}?'
+                       r'\b(?:into|as|named)\s+[“"]([^”"\n]+)[”"]\s+version\s+'
+                       r'(\d+\.\d+\.\d+)(?![\d-]|\.\d)', intent, re.I)
+    if version and not re.search(r'\b(?:example|don.t|not|never)\b', version[0], re.I):
+        result['name'], result['version'] = version.groups()
     # A trailing literal is data only when the author asks to use it exactly.
     # Other JSON in the conversation stays in the normal editing instructions.
     literal = re.search(r'(?im)^[ \t]*(?:```(?:json)?\s*)?(\{[ \t\r\n]*"(?:documents|version)"\s*:'
@@ -119,16 +120,24 @@ def _literals(intent):
     if not literal:
         return result
     prefix = intent[:literal.start()].rstrip()
-    if not re.search(r'\bexact(?:ly)?\b', prefix[-360:], re.I) or not re.search(
-            r'\b(?:documents|document map)\b', prefix[-600:], re.I):
+    declaration = re.search(
+        r'(?:^|[.!?\n])\s*(?:\d+[.)]\s*)?new script\s+([A-Za-z][A-Za-z0-9_-]{0,47})'
+        r'\s+(?:takes|receives)\s+([^.\n]+)\.\s*Use (?:op |operation )?documents\b'
+        r'[^.\n]*\.\s*(?:Set (?:arg to )?|Use )(?:the |this )?exact (?:compact )?'
+        r'(?:JSON(?: string)?|document map)\b', prefix[-700:], re.I)
+    if declaration is None or re.search(r'\b(?:example|do not use|ignore this)\b', prefix[-700:], re.I):
         return result
-    target = re.findall(r'\bnew script\s+([A-Za-z][A-Za-z0-9_-]{0,47})\s+(?:takes|receives|with)\b',
-                        prefix[-600:], re.I)
-    if len(target) == 1:
-        result['target'] = target[0]
+    source_list = re.split(r'\s*,\s*|\s+and\s+',declaration[2])
+    wires = {}
+    for item in source_list:
+        pair = re.fullmatch(r'([\w-]+)(?:\s+(?:as|on port)\s+([\w-]+))?', item.strip(), re.I)
+        if pair is None:
+            return result
+        port = pair[2] or pair[1]
+        require(port not in wires, 'Each ZIP input needs a different name.')
+        wires[port] = pair[1]
+    result.update(target=declaration[1], wires=wires)
     raw = literal.group(1)
-    if '"documents"' not in raw:
-        return result
     config = loads(raw)
     require(type(config) is dict and type(config.get('documents')) is dict,
             'Check the list of files to include in the ZIP.')
@@ -137,15 +146,16 @@ def _literals(intent):
         parts = gates.components(source)
         require(parts, 'Each document needs an input like /notes or /notes/title.')
         ports.add(parts[0])
-    docs = packet.document_map(raw, ports)
-    result.update(raw=raw, prefix=prefix, files=len(docs), ports=sorted(ports))
+    docs = packet.document_map(raw, wires)
+    result.update(raw=raw, prefix=prefix, files=len(docs), ports=sorted(wires))
     return result
 
 
 def _attach(draft, g, retained, fixed):
     """Only proposed, editable nodes can receive a literal. Always validate afterwards."""
     details = []
-    if 'version' in fixed and draft.get('name') == fixed['name']:
+    if 'version' in fixed:
+        require(draft.get('name') == fixed['name'], 'The suggested name differs from your requested graph name.')
         if draft.get('version') != fixed['version']:
             draft['version'] = fixed['version']
             details.append('Used the requested version ' + fixed['version'] + '.')
@@ -157,6 +167,8 @@ def _attach(draft, g, retained, fixed):
                 'Ask for a single new ZIP step with the named inputs.')
         require('target' not in fixed or candidates[0]['id'] == fixed['target'],
                 'The proposed ZIP step does not match the name in your request.')
+        linked = {edge['port']:edge['from'] for edge in draft['edges'] if edge['to'] == fixed['target']}
+        require(linked == fixed['wires'], 'The proposed ZIP inputs differ from the sources you named.')
         config = candidates[0]['config']
         if config.get('arg') and config['arg'] != fixed['raw']:
             details.append('Replaced the suggested file list with your original.')
@@ -279,7 +291,8 @@ def propose(g, intent, invoke, keep=None, *, share=False, update=None, repair=No
     if keep is not None:
         # Preserve the exact graph STRING returned by the adapter, including
         # whitespace and field order, before JSON import or pin restoration.
-        result['receipt'] = keep(dict(format=2 if fixed else 1, source=g, intent=intent, reply=reply, share=share,
+        binding = digest([intent,share,repair,update])
+        result['receipt'] = keep(dict(format=2, requestBinding=binding, source=g, intent=intent, reply=reply, share=share,
                                       **({'repair':repair} if repair else {}),
                                       **({'update':update} if update else {}),
                                       request=digest([prompt, SCHEMA]), response=digest(reply),
@@ -291,6 +304,9 @@ def reopen(record):
     require(type(record.get('format')) is int and record['format'] in (1,2) and
             record['base']==digest(record['source']) and record['response']==digest(record['reply']),
             'Proposal or source changed')
+    if record['format'] == 2:
+        require(record.get('requestBinding') == digest([record['intent'],record['share'],
+                record.get('repair'),record.get('update')]), 'The original request changed')
     prompt, retained, catalog = _preview_input(record['source'],record['intent'],record.get('share',True),
                                                record.get('update'), attachments=record['format'] == 2, repair=record.get('repair'))
     fixed = _literals(record['intent']) if record['format'] == 2 else None

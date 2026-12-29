@@ -90,6 +90,8 @@ for i in range(2):
         rate["secondary"]["usedPercent"]=99 if mode=="opt_last" else 100
         if mode!="opt_last": rate["rateLimitReachedType"]="rate_limit_reached"
         if mode=="opt_spend": rate["spendControlReached"]=True
+        if mode=="opt_unconfirmed": rate["secondary"]["usedPercent"]=98
+        if mode=="opt_noflag": rate["rateLimitReachedType"]=None
     if mode == "zero_event": rate["credits"]["balance"]="0"
     if mode == "absent_policy": del rate["spendControlReached"]
     if mode == "limit": rate["limitId"] = "other"
@@ -112,7 +114,7 @@ for i in range(2):
     if mode == "inconsistent": mapped["limitId"] = "other"
     reply(rateLimits=rate, rateLimitsByLimitId={"codex":mapped},
           accountId=None if mode=="no_id" else "changed" if mode=="drift" and i else "demo",
-          ordinaryUsageAllowed={"denied":False,"numeric":1,"opt_used":False,"opt_unknown":None}.get(mode, True))
+          ordinaryUsageAllowed={"denied":False,"numeric":1,"opt_used":False,"opt_unknown":None,"opt_unconfirmed":False,"opt_noflag":False}.get(mode, True))
     if i == 0:
         p = request("thread/start")
         assert p["ephemeral"] and p["isolatedDynamicTools"] and not p["dynamicTools"]
@@ -183,6 +185,8 @@ if True:
         rate["secondary"]["usedPercent"]=99 if mode=="opt_last" else 100
         if mode!="opt_last": rate["rateLimitReachedType"]="rate_limit_reached"
         if mode=="opt_spend": rate["spendControlReached"]=True
+        if mode=="opt_unconfirmed": rate["secondary"]["usedPercent"]=98
+        if mode=="opt_noflag": rate["rateLimitReachedType"]=None
     if mode == "zero_event": rate["credits"]["balance"]="0"
     if mode == "absent_policy": del rate["spendControlReached"]
     if mode == "limit": rate["limitId"] = "other"
@@ -209,7 +213,7 @@ if True:
     if mode == "inconsistent": mapped["limitId"] = "other"
     reply(rateLimits=rate, rateLimitsByLimitId={"codex":mapped},
           accountId=None if mode=="no_id" else "changed" if mode=="drift" and i else "demo",
-          ordinaryUsageAllowed={"denied":False,"numeric":1,"opt_used":False,"opt_unknown":None}.get(mode, True))
+          ordinaryUsageAllowed={"denied":False,"numeric":1,"opt_used":False,"opt_unknown":None,"opt_unconfirmed":False,"opt_noflag":False}.get(mode, True))
 time.sleep(10)
 '''
 
@@ -363,6 +367,7 @@ class Offline(unittest.TestCase):
                     self.assertTrue(receipt["includedCheck"])
                     self.assertFalse(receipt["creditsAllowed"])
                     self.assertEqual(receipt["reservePercent"], reserve)
+                    self.assertEqual(receipt["allowanceUsedPercent"], 100)
 
     def test_only_explicit_credit_choice_handles_exhaustion_on_identical_route(self):
         import provider
@@ -378,7 +383,7 @@ class Offline(unittest.TestCase):
             self.assertTrue(receipt["creditsAllowed"])
             self.assertFalse(receipt["includedCheck"])
             self.assertNotIn("1.25", json.dumps(receipt))
-            for mode in ("opt_unknown", "opt_spend", "reserve", "denied", "reached"):
+            for mode in ("opt_unknown", "opt_spend", "reserve", "denied", "reached", "opt_noflag", "opt_unconfirmed"):
                 self.mode = mode
                 with self.assertRaisesRegex(adapter.AdapterError, "allowance") as problem:
                     approved(PROMPT, SCHEMA)

@@ -127,9 +127,12 @@ def _allowance(snapshot, plan, personal_trial=None, reserve=75, *, session=None,
             _require(balance == session.balance, "balance_changed")
             # The last included turn may have just crossed the selected stop
             # point. Keep a verified result. Admission always checks anew.
-            if after_start and (ordinary or reached is not None or used == 100):
+            if after_start and ordinary and reached is None:
                 return
-        if session.credits and has and (used == 100 or reached == "rate_limit_reached"):
+        # The service's ordinary flag concerns included usage only. A paid
+        # continuation needs the operator's opt-in, positive credits, and both
+        # explicit exhaustion signals. Never infer permission from a reset time.
+        if session.credits and has and used == 100 and reached == "rate_limit_reached":
             return
         check(ordinary and reached is None and used < 100)
         _require(used <= 100 - reserve, "reserve")
@@ -180,7 +183,9 @@ def _probe(server):
     if hasattr(server, "balance") and not (trial and trial.credits):
         _require(balance == server.balance, "balance_changed")
     server.balance = balance
-    server.used = limits["rateLimits"]["primary"]["usedPercent"]
+    server.used = max(window["usedPercent"] for snapshot in
+                      ([limits["rateLimits"], by_id["codex"]] if by_id is not None else [limits["rateLimits"]])
+                      for window in (snapshot["primary"], snapshot["secondary"]) if window is not None)
     return plan, start
 
 
@@ -455,7 +460,7 @@ def _run(prompt=None, schema=None, cancel=None, personal_trial=None):
                 configuring = bool(personal_trial and personal_trial.configuring)
                 _require(not configuring or prompt is None, "credit_risk")
                 server.start(proc, cwd, account_only=configuring)
-                metadata = dict(_ROUTE, plan=server.plan, available=True)
+                metadata = dict(_ROUTE, plan=server.plan, available=True, allowanceUsedPercent=server.used)
                 if personal_trial is not None:
                     metadata.update(reservePercent=personal_trial.reserve, guardedTrial=not personal_trial.workspace,
                                     creditsAllowed=personal_trial.credits)
