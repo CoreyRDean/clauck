@@ -17,6 +17,7 @@ import codex_adapter
 import engine
 import examples
 import graph
+import inspection
 
 WEB = Path(__file__).resolve().parent / 'web'
 HOME = Path.home() / 'Library/Application Support/Clauck Studio'
@@ -25,7 +26,7 @@ MIME = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
 
 
 class Studio:
-    def __init__(self, home, invoke=None):
+    def __init__(self, home, invoke=None, initial=None):
         home = Path(home)
         self.library = home / 'cycles'
         self.runs = home / 'runs'
@@ -33,6 +34,7 @@ class Studio:
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             if folder.is_symlink() or folder.stat().st_uid != os.getuid() or folder.stat().st_mode & 0o077:
                 raise ValueError('Select a private directory owned by you with permissions 0700')
+        self.initial = initial
         self.invoke = invoke or codex_adapter.invoke
         self.engine = engine.Engine(self.runs, self.invoke)
         self.pool = ThreadPoolExecutor(4)
@@ -66,7 +68,10 @@ class Studio:
                 runs.append(dict(id=run['id'], name=run['graph']['name'], status=run['status']))
             except (ValueError, KeyError, OSError, TypeError, RecursionError):
                 warnings.append('Cannot load run ' + path.stem)
-        return dict(graphs=examples.library() + graphs, runs=runs, warnings=warnings,
+        items = examples.library() + graphs
+        if self.initial:
+            items = [self.initial] + [g for g in items if g != self.initial]
+        return dict(graphs=items, runs=runs, warnings=warnings,
                     codex=('Guarded trial · 75% reserve · shared allowance risk' if
                            isinstance(self.invoke, codex_adapter.GuardedTrial) else 'ChatGPT · no spendable credits'))
 
@@ -80,7 +85,7 @@ class Studio:
     def request(self, op, data):
         graph.require(type(data) is dict, 'Expected a JSON object')
         if op == 'parse':
-            return graph.validate(graph.loads(data['raw']))
+            return graph.validate(inspection.safe_numbers(graph.loads(data['raw'])))
         if op == 'status':
             if isinstance(self.invoke, codex_adapter.GuardedTrial):
                 return self.invoke.status()
@@ -99,14 +104,25 @@ class Studio:
                     tmp.write_bytes(graph.encode(g))
                     os.replace(tmp, target)
             if op != 'start':
-                return dict(digest=key, effects=graph.effects(g))
+                return dict(digest=key, effects=graph.effects(g), plan=inspection.summary(g))
             graph.require(data['grants'] == graph.effects(g), 'Review required permissions')
             graph.require(type(data.get('step', False)) is bool, 'Expected Boolean step')
-            key = self.engine.create(g, data['inputs'], data['grants'])
-            self.pool.submit(self.advance, key, data.get('step', False))
-            return dict(id=key)
+            graph.require(('rawInputs' in data) != ('inputs' in data), 'Select one input format')
+            inputs = (inspection.parse_inputs(g, data['rawInputs']) if 'rawInputs' in data
+                      else inspection.safe_numbers(data['inputs']))
+            occurrence = data.get('occurrence', secrets.token_hex(16))
+            key, created = self.engine.create_once(g, inputs, data['grants'], occurrence, data.get('step', False))
+            if created:
+                self.pool.submit(self.advance, key, data.get('step', False))
+            return dict(id=key, created=created)
         key = data['id']
+        if op in ('decision', 'bundle'):
+            if op == 'bundle':
+                graph.require(data.get('confirmPrivate') is True, 'Confirm private download')
+            return inspection.decision(self.engine.read(key), data['node'], data['token'],
+                                       data['bundle'] if op == 'bundle' else None)
         if op == 'evidence':
+            graph.require(data.get('confirmPrivate') is True, 'Confirm private download')
             data = packet.evidence(self.engine.read(key))
             packet.verify(data, packet.sha(data))
             return dict(data=base64.b64encode(data).decode(), sha256=packet.sha(data))
@@ -200,6 +216,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--home', type=Path, default=HOME)
+    parser.add_argument('--open', type=Path, help='Open a graph as a draft without running it')
     parser.add_argument('--port', type=int, default=0)
     parser.add_argument('--no-open', action='store_true')
     parser.add_argument('--guarded-trial', action='store_true',
@@ -216,7 +233,15 @@ def main():
         if input('Type TRIAL to accept this session risk or press Return to stop. ') != 'TRIAL':
             return
         route = codex_adapter.GuardedTrial()
-    studio = Studio(args.home, route)
+    initial = None
+    if args.open:
+        if not args.open.is_file() or args.open.is_symlink() or args.open.stat().st_size > graph.LIMIT:
+            parser.error('Select a graph file up to 2 MB')
+        try:
+            initial = graph.validate(inspection.safe_numbers(graph.loads(args.open.read_bytes())))
+        except (ValueError, RecursionError, TypeError):
+            parser.error('Invalid graph file')
+    studio = Studio(args.home, route, initial)
     with ThreadingHTTPServer(('127.0.0.1', args.port), Handler) as server:
         server.studio = studio
         server.session = secrets.token_urlsafe(32)

@@ -25,7 +25,7 @@ const kinds = {
 };
 const ops = {
   script:'identity join upper lower trim collect bundle program field contains equals count fixture template',
-  check:'nonempty contains equals', loop:'upper lower trim append'
+  check:'nonempty contains equals sources', loop:'upper lower trim append'
 };
 const paths = {
   graph:'M3 9h6v6H3zM15 3h6v6h-6zM15 15h6v6h-6zM9 12h3V6h3m-3 6v6h3',
@@ -166,6 +166,7 @@ function guard(fn){
 }
 function click(id,fn){ $(id).onclick=guard(fn); }
 function modal(title,body){
+  $('modal').classList.remove('reader');
   $('heading').textContent=title;
   $('content').innerHTML='<p class="bad" id="error" role="alert" hidden></p>'+body;
   if(!$('modal').open) $('modal').showModal();
@@ -499,6 +500,7 @@ function enterChild(){
 function leaveChild(){
   if(!locked&&dirty()&&!confirm('Discard edits to this fork?')) return;
   restore(parents.pop());
+  focusSelection();
 }
 async function repin(){
   const scope=epoch,rev=revision;
@@ -519,6 +521,7 @@ async function repin(){
 }
 function remove(){
   if(selection===null||locked) return;
+  const at=typeof selection==='string'?graph.nodes.indexOf(current()):graph.nodes.length;
   edit(()=>{
     if(current()){
       const pin=current().config.pin;
@@ -526,8 +529,10 @@ function remove(){
       if(pin&&!graph.nodes.some(n=>n.config.pin===pin)) delete graph.packages[pin];
     }else graph.edges.splice(selection,1);
     propagate(graph);
-    selection=null;
+    selection=graph.nodes[Math.min(at,graph.nodes.length-1)]?.id??null;
   });
+  if(current()) focusSelection();
+  else $('add').focus();
 }
 // Update the preview as text changes, but group the entire edit into one undo.
 function live(id,apply){
@@ -589,8 +594,8 @@ function inspectWire(e){
 function inspectNode(n){
   const k=n.kind,c=n.config;
   const config=Object.keys(kinds[k][1]);
-  if(k==='human') config.push('target');
-  const names={op:'Operation',arg:'Argument',prompt:'Instructions',fields:'Output fields · one per line',
+  if(k==='human') config.push('target','expiresAfter');
+  const names={expiresAfter:'Approval window in seconds · optional',op:'Operation',arg:'Argument',prompt:'Instructions',fields:'Output fields · one per line',
     criteria:'Criteria · one per line',limit:'Iterations · 0–25',until:'Stop at substring',target:k==='human'?'Revision target':'Agent to review'};
   const links=graph.edges.map((e,i)=>({e,i})).filter(({e})=>[e.from,e.to].includes(n.id));
   const targets=graph.nodes.filter(a=>a!==n&&a.kind==='agent').map(a=>a.id);
@@ -611,10 +616,14 @@ function inspectNode(n){
   bind('out',v=>{n.out=v;propagate(graph);},true);
   for(const key of config){
     if(key==='pin'){click('openChild',enterChild);continue;}
-    const update=['op','target','limit'].includes(key)?bind:live;
+    const update=['op','target','limit','expiresAfter'].includes(key)?bind:live;
     update('cfg-'+key,v=>{
       if(key==='target'&&!v&&k==='human') delete c.target;
-      else if(key==='limit'){
+      else if(key==='expiresAfter'){
+        if(!v) delete c.expiresAfter;
+        else if(!/^\d+$/.test(v)||Number(v)<1||Number(v)>604800) throw Error('Choose 1 to 604800 seconds, or leave blank.');
+        else c.expiresAfter=Number(v);
+      }else if(key==='limit'){
         if(!/^\d+$/.test(v)||Number(v)>25) throw Error('Choose 0 to 25 iterations.');
         c.limit=Number(v);
       }else c[key]=Array.isArray(c[key])?v.split('\n'):v;
@@ -697,9 +706,9 @@ async function validate(){
     if(scope===epoch&&rev===revision) modal('Check this graph','<pre class="bad">'+esc(error.message)+'</pre>');
     return;
   }
-  const {effects,digest}=result;
+  const {effects,digest,plan}=result;
   if(scope!==epoch||rev!==revision) return;
-  modal('Graph is valid','<h3>Required grants</h3><p>'+esc(effects.join(', ')||'None')+'</p><h3>SHA-256</h3><pre>'+esc(digest)+'</pre>');
+  modal('Graph is valid',planSummary(plan)+'<h3>Required grants</h3><p>'+esc(effects.join(', ')||'None')+'</p><h3>SHA-256</h3><pre>'+esc(digest)+'</pre>');
 }
 function thread(){
   $('thread').innerHTML='<div class="row"><h3>Revisions</h3><span class="grow"></span>'+button('collapse','Hide','')+'</div>'+
@@ -745,39 +754,140 @@ async function build(e){
     thread();$('thread').scrollTop=$('thread').scrollHeight;
   }
 }
-function parseInput(n,value){
-  if(n.out==='text') return value;
-  let parsed;
-  try{parsed=JSON.parse(value,(_,item)=>{
-    if(typeof item==='number' && (!Number.isFinite(item)||(Number.isInteger(item)&&!Number.isSafeInteger(item))))
-      throw Error('Number outside safe range.');
-    return item;
-  });}catch{throw Error('Enter valid JSON for '+n.label);}
-  const type=Array.isArray(parsed)?'array':typeof parsed;
-  if(parsed===null||type!==n.out||(type==='number'&&!Number.isFinite(parsed))) throw Error(n.label+' requires '+n.out+'.');
-  return parsed;
+// Preserve the exact submitted text until the server has checked duplicate keys.
+function attachInputs(inputs){
+  inputs.forEach((entry,i)=>{
+    $('file'+i).onchange=guard(async e=>{
+      const file=e.target.files[0],field=$('value'+i);
+      if(!file) return;
+      if(file.size>2000000) throw Error('Use up to 2 MB of UTF-8 text.');
+      const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+      if(field.value && !confirm('Replace the current value with this file?')) return;
+      field.value=text;
+      field.focus();
+    });
+  });
+}
+function explain(code){
+  return ({
+    account:'Use an eligible personal ChatGPT sign-in.',
+    allowance:'Included capacity is low or cannot be established. Wait for a fresh allowance.',
+    credit_risk:'This route cannot verify the required credit safeguards. See the adapter guide.',
+    trial_stopped:'The guarded session stopped. Reconcile your account before another session.',
+    version:'The installed Codex version differs from the tested release.',
+    busy:'Another Codex call is in progress. Wait for it to finish.',
+    unavailable:'The tested local Codex CLI is unavailable. Check the installation path.',
+    size:'The request or reply exceeded the route limit. Reduce the supplied text.',
+    timeout:'The call timed out. Reconcile any possible use before deciding whether to retry.'
+  })[code]||code;
+}
+function planSummary(plan){
+  const count=plan.turns;
+  return '<div class="plan">' +
+    '<strong>'+plan.expanded+' steps</strong> · '+plan.gates.length+' human gates · '+count+' model turns'+
+    (count?'<p>One pass through all branches, including nested Cycles. Skipped branches use fewer turns. A revision or retry can spend more of your allowance.</p>'+
+      '<details><summary>Review model calls</summary>'+plan.calls.map(c=>
+       '<p><strong>'+esc(c.node)+'</strong> · '+esc(c.kind)+' · '+c.turns+'</p>').join('')+
+       '<p>Up to '+plan.revisions+' revisions per author and '+plan.retries+' retries per step. No automatic retries.</p></details>':'')+
+    (plan.gates.length?'<details><summary>Human decisions</summary>'+plan.gates.map(g=>
+     '<p><strong>'+esc(g.node)+'</strong> · '+esc(g.prompt)+'</p>').join('')+'</details>':'')+'</div>';
+}
+async function saveZip(proof,name){
+  const bytes=Uint8Array.from(atob(proof.data),x=>x.charCodeAt(0));
+  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+  if(digest!==proof.sha256) throw Error('Archive changed during transfer.');
+  const a=document.createElement('a');
+  a.download=name+'.zip';a.href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  return digest;
+}
+function documentView(value,depth=0){
+  if(typeof value==='string') return '<div class="document">'+esc(value)+'</div>';
+  if(!value||typeof value!=='object'||depth>7) return showData(value);
+  const entries=Object.entries(value);
+  if(!entries.length || entries.length>100) return showData(value);
+  return entries.map(([key,v])=>'<details '+(depth===0?'open':'')+'><summary>'+esc(key)+'</summary>'+
+    documentView(v,depth+1)+'</details>').join('');
+}
+function assessments(checks){
+  if(!checks.length) return '<p>This decision has no upstream assessments.</p>';
+  return '<div class="assessments">'+checks.map((c,i)=>
+    '<details><summary>'+badge(c.pass?'completed':'failed')+' '+esc(c.node)+' · '+(i+1)+' · '+esc(c.criterion)+'</summary>'+
+    '<blockquote>'+esc(c.evidence)+'</blockquote><div class="document">'+esc(c.feedback)+'</div>'+
+    '<p class="mono">Revision '+esc(c.version)+'</p></details>').join('')+'</div>';
+}
+async function decisionReader(id,target,token,command,submit){
+  const decision=await api('decision',{id,node:target,token});
+  if(id!==run?.id||run.states[target]?.token!==token||runNode!==target) return;
+  const decisionText=command?command[0].toUpperCase()+command.slice(1):'Read';
+  const fileList=decision.bundles.map((b,i)=>'<div class="archive">'+
+      '<strong>'+esc(b.node)+' · '+b.bytes+' bytes</strong><p class="mono">SHA-256 '+esc(b.sha256)+'</p>'+
+      button('bundle'+i,'Download private review copy')+'</div>').join('');
+  modal(decisionText+' · '+target,
+    '<div class="scope">'+esc(decision.prompt)+'</div>'+fileList+
+    '<div class="row wrap viewTabs">'+button('showArtifact','Artifact','active')+
+    button('showChecks','Checks · '+decision.checks.length,'')+button('showSource','Exact data','')+'</div>'+
+    '<div class="reading" tabindex="0" id="reading"></div>'+
+    '<details><summary>Candidate · '+esc(decision.digest.slice(0,12))+'</summary>'+
+    showData({sha256:decision.digest,graph:decision.graphDigest,inputs:decision.versions})+'</details>'+
+    (command?field('note',command==='revise'?'Revision instructions':'Note (optional)','',2)+
+        '<div class="row wrap">'+button('confirmAction','Confirm '+command,command==='reject'?'danger raised':'primary')+
+        button('defer','Decide later')+'</div>':button('defer','Back to run')));
+  $('modal').classList.add('reader');
+  function changeTab(selected){
+    for(const name of ['showArtifact','showChecks','showSource']){
+      $(name).classList.toggle('active',selected===name);
+      $(name).setAttribute('aria-pressed',String(name===selected));
+    }
+    $('reading').innerHTML=selected==='showArtifact'?documentView(decision.candidate):
+      selected==='showChecks'?assessments(decision.checks):showData(decision.candidate);
+    $('reading').scrollTop=0;
+  }
+  for(const name of ['showArtifact','showChecks','showSource']) click(name,()=>changeTab(name));
+  changeTab('showArtifact');
+  decision.bundles.forEach((b,i)=>click('bundle'+i,async()=>{
+    if(!confirm('Save an unapproved local copy for private review? It may contain confidential material.')) return;
+    const data=await api('bundle',{id,node:target,token,bundle:b.node,confirmPrivate:true});
+    if(data.sha256!==b.sha256) throw Error('Review copy changed.');
+    await saveZip(data,'review-'+b.sha256.slice(0,12));
+    $('bundle'+i).textContent='Verified · download again';
+  }));
+  if(command) click('confirmAction',()=>submit($('note').value));
+  click('defer',closeModal);
 }
 async function startDialog(){
   const scope=epoch,rev=revision;
-  const {effects,digest}=await api('validate',{graph});
+  const {effects,digest,plan}=await api('validate',{graph});
   if(scope!==epoch||rev!==revision) return;
   const inputs=graph.nodes.filter(n=>n.kind==='input');
   modal('Run '+graph.name,'<p>Current graph · '+esc(digest.slice(0,12))+'</p>'+
-    inputs.map((n,i)=>field('value'+i,n.label+' · '+n.out,'',n.out==='text'?3:2)).join('')+
+    planSummary(plan)+inputs.map((n,i)=>field('value'+i,n.label+' · '+n.out,'',n.out==='text'?3:2)+
+      '<label class="loadFile">Load from a local file<input id="file'+i+'" type="file" accept=".txt,.md,.json"></label>').join('')+
     '<hr><h3>Required grants</h3>'+
     (effects.length?effects.map((name,i)=>`<label><input type="checkbox" id="grant${i}">Allow ${esc(name)} for this run</label>`).join('')+
-      '<p>Send inputs and prompts to personal Codex. Use included allowance only. Review the active route before continuing. Adapter · '+esc(adapter)+'</p>':'<p>None</p>')+
+      '<p>Send inputs, prompts, revision requests and upstream decision scopes to personal Codex. Approval notes stay local. Review the active route before continuing. Adapter · '+esc(adapter)+'</p>'+button('preflight','Check Codex access')+'<p id="eligibility" role="status"></p>':'<p>None</p>')+
     '<div class="row">'+button('begin','Start run','primary')+button('step','Step once')+'</div>');
+  const occurrence=crypto.randomUUID().replaceAll('-','');
+  attachInputs(inputs);
+  if($('preflight')) click('preflight',async()=>{
+    const status=$('eligibility'),button=$('preflight');
+    button.disabled=true;status.textContent='Checking sign-in and allowance without sending a prompt…';
+    try{
+      const check=await api('status',{});
+      status.textContent=check.available?'Available · '+check.model+' · '+check.effort+' effort · '+check.reservePercent+'% reserve. Checked again for every turn.':
+        'Held · '+explain(check.reason);
+    }finally{button.disabled=false;}
+  });
   async function begin(step){
     if(scope!==epoch||rev!==revision) throw Error('Graph changed. Open Run again.');
     const grants=effects.filter((_,i)=>$('grant'+i).checked);
     if(grants.length!==effects.length) throw Error('Confirm each required grant before starting.');
-    const values=Object.fromEntries(inputs.map((n,i)=>[n.id,parseInput(n,$('value'+i).value)]));
+    const rawInputs=Object.fromEntries(inputs.map((n,i)=>[n.id,$('value'+i).value]));
     const buttons=[$('begin'),$('step')];
     buttons.forEach(b=>b.disabled=true);
     let id;
     try{
-      ({id}=await api('start',{graph,inputs:values,grants,step}));
+      ({id}=await api('start',{graph,rawInputs,grants,step,occurrence}));
     }finally{buttons.forEach(b=>b.disabled=false);}
     if(scope!==epoch||!$('modal').open||!$('begin')){notify('Started run '+id);return;}
     closeModal();
@@ -875,6 +985,7 @@ function commands(status){
 function decisions(state){
   if(!state||!current()||qualified(current().id)!==runNode) return [];
   if(state.status==='waiting'&&state.token){
+    if(state.expiresAt && Date.now()>=1000*state.expiresAt) return ['refresh','reject'];
     return current()?.config.target?['approve','revise','reject']:['approve','reject'];
   }
   if(state.denied) return ['revise'];
@@ -882,16 +993,18 @@ function decisions(state){
   return [];
 }
 function commandButton(cmd){
-  return button('cmd-'+cmd,cmd[0].toUpperCase()+cmd.slice(1),
+  return button('cmd-'+cmd,cmd==='refresh'?'Renew decision window':cmd[0].toUpperCase()+cmd.slice(1),
     ['cancel','reject'].includes(cmd)?'danger':['approve','resume'].includes(cmd)?'primary':'raised');
 }
 function actionDialog(command,atNode){
   const id=run.id,target=atNode?runNode:'',state=run.states[target],token=state?.token||'';
   const confirmAction=['cancel','approve','revise','reject','retry'].includes(command);
+  if(state?.status==='waiting' && ['approve','revise','reject'].includes(command))
+    return decisionReader(id,target,token,command,submit);
   if(confirmAction){
     modal(command[0].toUpperCase()+command.slice(1)+' '+(target||'run')+'?',
       (command==='retry'?'<p>Retrying can repeat previous effects. Check the evidence first.</p>':'')+
-      (state?incomingEvidence()+showData(state):'')+field('note',command==='revise'?'Revision instructions':'Note (optional)','',3)+
+      (state?(state.reviews?assessments(state.reviews):showData(state)):'')+field('note',command==='revise'?'Revision instructions':'Note (optional)','',3)+
       button('confirmAction','Confirm '+command,'primary'));
     click('confirmAction',()=>submit($('note').value));
     return;
@@ -921,6 +1034,11 @@ function actionDialog(command,atNode){
 function incomingEvidence(){
   const n=current();
   if(!n||n.kind!=='human'||qualified(n.id)!==runNode) return '';
+  const candidate=run.states[runNode];
+  if(candidate?.status==='waiting') return '<p>'+esc(n.config.prompt)+'</p>'+
+    (typeof candidate.candidate==='string'?showData(candidate.candidate):'')+
+    (candidate.expiresAt?'<p>Decision expires '+esc(new Date(candidate.expiresAt*1000).toLocaleString())+'</p>':'')+
+    button('readCandidate','Read artifact and checks');
   const values=graph.edges.filter(e=>e.to===n.id).map(e=>{
     const source=qualified(e.from);
     const state=run.states[source];
@@ -950,7 +1068,7 @@ function runPanel(){
     ${state?`<hr><div class="row"><h3 class="grow">${esc(runNode)}</h3>${badge(state.status)}</div>
       ${current()?.kind==='cycle'?button('nested','Open pinned graph'):''}
       ${incomingEvidence()}
-      ${state.error?'<pre class="bad">'+esc(typeof state.error==='string'?state.error:json(state.error))+'</pre>':''}
+      ${state.error?'<pre class="bad">'+esc(typeof state.error==='string'?explain(state.error):json(state.error))+'</pre>':''}
       ${Object.prototype.hasOwnProperty.call(state,'output')?showData(state.output):''}
       <div class="row wrap">${actions.map(commandButton).join('')}</div>
       <details id="stateData"><summary>Node evidence</summary>${showData(state)}</details>`:''}
@@ -960,16 +1078,12 @@ function runPanel(){
     <details id="inputs"><summary>Inputs and grants</summary>${showData({inputs:run.inputs,grants:run.grants})}</details>
     ${run.status==='completed'?button('proof','Download private evidence','raised'):''}
     ${button('allRuns','All runs')}`;
+  if($('readCandidate')) click('readCandidate',()=>decisionReader(run.id,runNode,state.token));
   if($('proof')) click('proof',async()=>{
     const id=run.id;
     if(!confirm('Download a private archive of this graph, all inputs, outputs and decision history? Keep it out of shared folders.')) return;
-    const proof=await api('evidence',{id});
-    const bytes=Uint8Array.from(atob(proof.data),x=>x.charCodeAt(0));
-    const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-    if(digest!==proof.sha256) throw Error('Archive changed during transfer.');
-    const a=document.createElement('a');
-    a.download='evidence-'+id+'.zip';a.href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));
-    a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    const proof=await api('evidence',{id,confirmPrivate:true});
+    const digest=await saveZip(proof,'evidence-'+id);
     modal('Private evidence','<p>SHA-256</p><pre>'+esc(digest)+'</pre>');
   });
   ids.forEach((id,i)=>click('state'+i,()=>seekRun(id)));

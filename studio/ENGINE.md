@@ -114,3 +114,19 @@ journal on each transaction, so storage and write costs grow with run history.
 Run `/usr/bin/python3 -ISB studio/test_engine.py -v` from the repository root.
 Tests use a synthetic graph module and adapter, including a child Python process
 that exits during a review. They do not exercise live inference or server integration.
+
+## Request identity and decision scope
+
+The browser creates a new random occurrence ID for each run dialog. The server
+calls `create_once(graph, inputs, grants, occurrence, step)`. Repeating the same
+request with the same ID returns its existing run without starting work. Changing
+the inputs, graph, grants or stepping mode with the same ID is a conflict.
+After a lost response inspect **Runs** before you create a fresh request. Keep
+the journal for the entire period in which duplicate requests are possible.
+
+A human gate can set `expiresAfter` to 1 through 604800 seconds. Expiry blocks
+approval. A `refresh` action with the current token opens another decision window
+on the unchanged artifact and invalidates the former token. This uses the Mac's
+wall clock. Approval receipts supplied to downstream agents contain the gate
+scope and candidate digest. The approval note stays local. Revision instructions
+go to the affected author and the independent assessment.

@@ -81,17 +81,100 @@ def capture(directory, inventory_path, expected_sha256):
     return units
 
 
+def check_sources(value, pin=''):
+    """Verify a portable text collection against the exact external inventory."""
+    if type(value) is not dict or not {'inventoryText', 'inventorySHA', 'units', 'ownerRequest'} <= value.keys():
+        raise ValueError('Supply inventoryText, inventorySHA, units and ownerRequest')
+    if not isinstance(value['ownerRequest'], str) or not value['ownerRequest'].strip():
+        raise ValueError('Missing owner request')
+    text = value['inventoryText']
+    if not isinstance(text, str) or len(text.encode()) > 262144:
+        raise ValueError('Invalid inventory text')
+    actual = sha(text.encode())
+    if actual != value['inventorySHA'] or (pin and actual != pin):
+        raise ValueError('Inventory does not match its digest')
+    manifest = json.loads(text, object_pairs_hook=unique)
+    units = value['units']
+    if (type(manifest) is not dict or type(units) is not list
+            or not 1 <= len(units) == len(manifest) <= 256):
+        raise ValueError('Unexpected number of sources')
+    for name, unit in zip(sorted(manifest), units):
+        if Path(name).suffix.lower() not in ('.md', '.txt'):
+            raise ValueError('Only text and Markdown files are supported')
+        if (Path(name).name != name or '\\' in name or '\x00' in name
+                or type(unit) is not dict or set(unit) != {'name', 'text', 'sha256'}
+                or unit['name'] != name or type(unit['text']) is not str
+                or not unit['text'] or '\0' in unit['text']):
+            raise ValueError('Unexpected source or empty file')
+        data = unit['text'].encode()
+        item = manifest[name]
+        if (type(item) is not dict or set(item) != {'bytes','sha256','mode'}
+                or type(item['bytes']) is not int or len(data) != item['bytes']
+                or type(item['mode']) is not str or len(item['mode']) != 4 or set(item['mode']) - set('01234567')
+                or sha(data) != item['sha256'] or item['sha256'] != unit['sha256']):
+            raise ValueError('Source changed ' + name)
+    return value
+
+
+def prepare(directory, inventory, pin, question):
+    units = capture(directory, inventory, pin)
+    result = dict(inventoryText=Path(inventory).read_bytes().decode(), inventorySHA=pin,
+                  units=units, ownerRequest=question)
+    check_sources(result, pin)
+    # The control changes bytes but retains the last line of a multi-line source.
+    from copy import deepcopy
+    corrupt = deepcopy(result)
+    unit = max(corrupt['units'], key=lambda u: len(u['text']))
+    value = unit['text']
+    last = value.rstrip('\r\n').rfind('\n')
+    index = max(0, last // 2) if last > 0 else len(value) // 2
+    unit['text'] = value[:index] + value[index + 1:]
+    try:
+        check_sources(corrupt, pin)
+    except ValueError:
+        result['control'] = dict(removedAt=index, file=unit['name'], rejected=True,
+                                 retainedLastLine=last > 0 and index < last)
+    else:
+        raise ValueError('Clipping control failed')
+    if capture(directory, inventory, pin) != units:
+        raise ValueError('Changed before writing the review copy')
+    return result
+
+
+def write_packet(directory, inventory, pin, question, output):
+    packet = prepare(directory, inventory, pin, question)
+    raw = json.dumps(packet, ensure_ascii=False, indent=2).encode()
+    if len(raw) > 2_000_000:
+        raise ValueError('Review copy exceeds 2 MB')
+    with os.fdopen(os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as handle:
+        handle.write(raw)
+    if Path(output).read_bytes() != raw:
+        raise ValueError('Review copy changed during write')
+    print('Private input SHA-256', sha(raw))
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory')
     parser.add_argument('inventory')
     parser.add_argument('--verify', metavar='SHA256')
+    parser.add_argument('--request-file', type=Path, help='UTF-8 file with the task, scope and decisions')
+    parser.add_argument('--output', type=Path, help='Write a new private JSON input including every source')
     args = parser.parse_args()
+    if (args.output is None) != (args.request_file is None) or (args.output and not args.verify):
+        parser.error('Use --request-file and --output together with --verify')
     if args.verify is not None:
         if len(args.verify) != 64 or set(args.verify) - set('0123456789abcdef'):
             parser.error('Provide a lowercase SHA-256 digest')
         units = capture(args.directory, args.inventory, args.verify)
         print("Verified", len(units), "documents against", args.verify)
+        if args.output:
+            if args.request_file.is_symlink() or not args.request_file.is_file():
+                parser.error('Select a regular request file')
+            request = args.request_file.read_bytes()
+            if len(request) > 64000:
+                parser.error('Use a request file up to 64 KB')
+            write_packet(args.directory, args.inventory, args.verify, request.decode(), args.output)
     else:
         inventory, _ = scan(args.directory)
         raw = (json.dumps(inventory, indent=2) + '\n').encode()

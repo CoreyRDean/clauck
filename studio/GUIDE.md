@@ -91,3 +91,18 @@ Select **Script**, set the operation to **program**, and choose **object** as th
 ```
 
 Each step binds a new name. Operands refer to existing names, except for `literal`, which takes a single JSON value. Other operations are `field`, `upper`, `lower`, `concat`, `add`, `equals` and `array`. Values must match their declared types. The program permits at most 32 steps and 2 MB of intermediate results. No imports, file operations or network calls are available.
+
+## Bring a source collection to a gate
+
+Check the file list and the independently stored inventory digest first. Put the exact task description and authorized scope in a separate UTF-8 file.
+
+```sh
+/usr/bin/python3 -B studio/intake.py originals inventory.json --verify "$INVENTORY_SHA" \
+  --request-file request.md --output input.json
+```
+
+This creates a private copy with the task, texts, hashes and a clipping control. Keep it outside the source directory. Connect an object input to a **Check** node. Set its operation to **sources**. Put the independent inventory digest in **Argument** to pin the expected set. An empty argument checks internal consistency only. The inventory covers the original source files. Keep the task file and the printed input digest separately.
+
+Select **Run**, then **Load from a local file** to choose the input. The editor sends the text to your local server. An agent step also sends its supplied input to the selected model when authorized. Review the model call estimate and each decision before granting inference. Branches can skip turns. A correction requires additional turns.
+
+Before a decision, repeat the source check against the original folder. If the folder or task changed, start a new run with a reviewed input. Studio cannot observe external files after you load a snapshot. At a gate, **Read artifact and checks** shows the exact candidate, upstream assessments and any private review ZIP. **Decide later** keeps the hold. An optional approval window expires after the configured number of seconds. Refresh the run, renew the window and review the candidate again.

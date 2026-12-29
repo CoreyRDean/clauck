@@ -12,12 +12,12 @@ FILES = [
     'studio/ARCHITECTURE.md', 'studio/GUIDE.md', 'studio/CHANGES.md',
     'studio/ADAPTER.md', 'studio/ENGINE.md', 'studio/REGISTRY.md',
     'studio/app.py', 'studio/examples.py', 'studio/builder.py',
-    'studio/engine.py', 'studio/graph.py', 'studio/program.py',
+    'studio/inspection.py', 'studio/engine.py', 'studio/graph.py', 'studio/program.py',
     'studio/intake.py', 'studio/legacy.py', 'studio/registry.py',
     'studio/codex_adapter.py', 'studio/packet.py',
     'studio/web/index.html', 'studio/web/studio.css', 'studio/web/studio.js',
     'studio/test_codex_adapter.py', 'studio/test_engine.py', 'studio/test_graph.py',
-    'studio/test_integration.py', 'studio/test_registry.py', 'studio/test_safety.py',
+    'studio/test_inspection.py', 'studio/test_integration.py', 'studio/test_registry.py', 'studio/test_safety.py',
 ]
 
 

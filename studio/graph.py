@@ -103,6 +103,10 @@ def validate(g):
             fields = CONFIG[kind]
             if kind == 'human' and type(c) is dict and 'target' in c:
                 fields += ' target'
+            if kind == 'human' and type(c) is dict and 'expiresAfter' in c:
+                fields += ' expiresAfter'
+                require(type(c['expiresAfter']) is int and 1 <= c['expiresAfter'] <= 604800,
+                        i + ': approval window must be 1 to 604800 seconds')
             shape(c, fields, i + ' config')
             if kind == 'cycle':
                 pin = c['pin']
@@ -182,7 +186,11 @@ def _contract(n, incoming, ancestors, nodes, children):
             check(types == ['text'] and out == 'text' and op in ('upper', 'lower', 'trim', 'append')
                   and type(c['limit']) is int and 0 <= c['limit'] <= 25 and type(c['until']) is str)
         elif k == 'check':
-            check(types == [out] and (op == 'nonempty' or (out == 'text' and op in ('contains', 'equals'))))
+            if op == 'sources':
+                check(types == ['object'] and out == 'object' and
+                      (not arg or re.fullmatch('[a-f0-9]{64}', arg)), 'expected object and optional inventory digest')
+            else:
+                check(types == [out] and (op == 'nonempty' or (out == 'text' and op in ('contains', 'equals'))))
         elif op == 'program':
             from program import validate_program
             validate_program(arg, {name: edge['type'] for name, edge in incoming.items()}, out)
@@ -227,7 +235,11 @@ def compute(node, values):
     check_aggregate(values, arg if op == 'join' else '')
     value = next(iter(values.values()))
     if node['kind'] == 'check':
-        if op == 'nonempty':
+        if op == 'sources':
+            from intake import check_sources
+            check_sources(value, arg)
+            passed = True
+        elif op == 'nonempty':
             passed = value not in ('', [], {}, None)
         else:
             passed = arg in value if op == 'contains' else value == arg

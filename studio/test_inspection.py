@@ -1,0 +1,143 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+import app
+import examples
+import graph
+import inspection
+import packet
+
+
+class InspectionTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.calls = []
+
+        def fake(prompt, schema, cancel):
+            self.calls.append(prompt)
+            if 'pass' in schema['properties']:
+                return dict(evidence='Result', feedback='Quoted title', **{'pass': True}), {'synthetic': True}
+            return {'title': 'Result'}, {'synthetic': True}
+
+        self.studio = app.Studio(Path(self.folder.name), fake)
+        self.addCleanup(self.studio.pool.shutdown)
+        n = examples.node
+        self.g = examples.cycle('Private packet', [
+            n('inbox', 'Inbox', 'input', 0, out='object'),
+            n('title', 'Title', 'agent', 1, out='object', prompt='Title', fields=['title']),
+            n('audit', 'Assess', 'review', 2, out='object', criteria=['Check title'], target='title'),
+            n('zip', 'Freeze', 'script', 3, out='object', op='bundle', arg=''),
+            n('gate', 'Consider', 'human', 4, out='object', prompt='Review', target='title')
+        ], [('inbox','title'), ('title','audit'), ('audit','zip'), ('zip','gate')])
+
+    def test_constraints_before_submission(self):
+        plan = self.studio.request('validate', {'graph': self.g})['plan']
+        self.assertEqual([v['node'] for v in plan['calls']], ['title','audit'])
+        self.assertEqual(plan['turns'], 2)
+        for text in ['{"a":0,"a":1}', '{"b":9007199254740993}', '1', 'true', '{"x":[1e999]}']:
+            with self.assertRaises(ValueError):
+                self.studio.request('start', dict(graph=self.g, rawInputs={'inbox': text}, grants=['inference']))
+        self.assertEqual([], self.calls)
+        self.assertEqual([], list(self.studio.runs.iterdir()))
+        self.assertEqual({'inbox': {'a': 1}}, inspection.parse_inputs(self.g, {'inbox': '{"a":1}'}))
+
+    def test_read_exact_candidate(self):
+        e = self.studio.engine
+        rid = e.create(self.g, {'inbox': {}}, ['inference'])
+        waiting = e.advance(rid)
+        target = waiting['states']['gate']
+        args = dict(id=rid,node='gate',token=target['token'])
+        result = self.studio.request('decision', args)
+        self.assertEqual(len(result['checks']), 1)
+        self.assertEqual(result['digest'], graph.digest(target['candidate']))
+        self.assertEqual(result['bundles'][0]['sha256'], target['candidate']['sha256'])
+        for op in ('bundle','evidence'):
+            with self.assertRaises(ValueError):
+                self.studio.request(op, dict(args, bundle='zip'))
+        with self.assertRaises(ValueError):
+            self.studio.request('bundle', dict(args, bundle='other', confirmPrivate=True))
+        body = self.studio.request('bundle', dict(args, bundle='zip', confirmPrivate=True))
+        self.assertEqual(body['sha256'],packet.sha(packet.bundle({'audit': {'title':'Result'}})[1]))
+        self.assertEqual(2, len(self.calls))
+        e.action(rid,'revise','gate',target['token'],'Check again')
+        e.advance(rid)
+        with self.assertRaisesRegex(ValueError, 'Decision has changed'):
+            self.studio.request('decision', args)
+        target['candidate'] = {'text': 'different'}
+        with self.assertRaises(ValueError):
+            inspection.decision(waiting, 'gate', target['token'])
+
+    def test_recheck_source_bytes_against_independent_pin(self):
+        import copy
+        import json
+        import intake
+        root = Path(self.folder.name)
+        originals = root/'corpus'
+        originals.mkdir()
+        (originals/'one.md').write_bytes(b'First\n\nMiddle\n\nLast\n')
+        inventory = root/'manifest'
+        inventory.write_text(json.dumps(intake.scan(originals)[0]))
+        pin = intake.sha(inventory.read_bytes())
+        request = intake.prepare(originals, inventory, pin, 'Compare the supplied notes')
+        self.assertTrue(request['control']['retainedLastLine'])
+        self.assertTrue(request['control']['rejected'])
+        check = examples.node('proof', 'Originals', 'check', 1, out='object', op='sources', arg=pin)
+        self.assertEqual(graph.compute(check, {'request': request}), request)
+        for change in ('missing', 'additional', 'edited', 'ledger'):
+            stale = copy.deepcopy(request)
+            if change == 'missing':
+                stale['units'] = []
+            elif change == 'additional':
+                stale['units'] *= 2
+            elif change == 'edited':
+                stale['units'][0]['text'] = 'First\n\nLast\n'
+            else:
+                stale['inventoryText'] += ' '
+                stale['inventorySHA'] = intake.sha(stale['inventoryText'].encode())
+            with self.assertRaises(ValueError):
+                graph.compute(check, {'request': stale})
+
+    def test_occurrence_and_concurrent_redelivery(self):
+        from concurrent.futures import ThreadPoolExecutor
+        e = self.studio.engine
+        occurrence = '1'*32
+        def submit():
+            return e.create_once(self.g, {'inbox': {}}, ['inference'], occurrence)
+        with ThreadPoolExecutor(4) as pool:
+            outcomes = [pool.submit(submit) for _ in range(8)]
+        self.assertEqual(sum(f.result()[1] for f in outcomes), 1)
+        with self.assertRaisesRegex(ValueError,'occurrence conflicts'):
+            e.create_once(self.g, {'inbox': {'changed': True}}, ['inference'], occurrence)
+        e.advance(occurrence)
+        self.assertEqual(submit(), (occurrence,False))
+        self.assertEqual(len(self.calls),2)
+
+    def test_expired_approval_and_selective_decision_context(self):
+        from unittest.mock import patch
+        e = self.studio.engine
+        n = examples.node
+        g = examples.cycle('Time limit', [
+            n('source','Start','input',0), n('gate','Permit','human',1,prompt='Private comparison only',expiresAfter=600),
+            n('next','Compare','agent',2,out='object',prompt='Answer',fields=['title']),
+            n('review','Assess','review',3,out='object',criteria=['Check'],target='next')
+        ], [('source','gate'),('gate','next'),('next','review')])
+        rid = e.create(g, {'source': 'May'}, ['inference'])
+        wait = e.advance(rid)['states']['gate']
+        with patch('engine.time.time', return_value=wait['expiresAt'] + 10):
+            with self.assertRaisesRegex(ValueError, 'expired'):
+                e.action(rid, 'approve', 'gate', wait['token'])
+            updated = e.action(rid, 'refresh', 'gate', wait['token'])
+            with self.assertRaisesRegex(ValueError, 'stale'):
+                e.action(rid, 'approve', 'gate', wait['token'])
+            e.action(rid, 'approve', 'gate', updated['states']['gate']['token'], 'Private note stays here')
+        self.assertEqual(e.advance(rid)['status'],'completed')
+        self.assertEqual(len(self.calls),2)
+        for prompt in self.calls:
+            self.assertIn('upstreamDecisions',prompt)
+            self.assertIn('Private comparison only',prompt)
+            self.assertNotIn('Private note stays here',prompt)
+        g['nodes'][1]['config']['expiresAfter'] = True
+        with self.assertRaises(ValueError):
+            graph.validate(g)

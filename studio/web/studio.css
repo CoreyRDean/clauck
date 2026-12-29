@@ -133,3 +133,18 @@ summary{cursor:pointer;padding:5px 0}
   @keyframes appear{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 }
 #mode{width:auto;border:none;background:#f1f4fa;font-size:12px;font-weight:550;cursor:pointer} #intent{min-width:0}
+.loadFile{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:-8px;font-weight:450}
+.loadFile input{flex:1;padding:4px;min-width:130px;margin:0;border:none;box-shadow:none;font-size:12px}
+.plan,.scope,.archive{background:#f5f7fc;border-radius:10px;padding:12px 14px;margin:12px 0}
+.plan details{margin:4px 0 0}
+.plan p{margin:4px 0}
+.reader{width:min(820px,94vw)}
+.scope{background:#eef3ff;font-size:14px}
+.viewTabs{border-bottom:1px solid var(--line);padding-bottom:8px}
+.viewTabs .active{color:var(--blue);background:var(--wash)}
+.reading{max-height:44vh;min-height:100px;overflow:auto;overscroll-behavior:contain;border-bottom:1px solid var(--line);padding:12px 14px 16px 2px}
+.reading pre{max-height:none}
+.reading summary,.assessments summary{font:600 13px/1.5 system-ui;letter-spacing:0;text-transform:none;color:#38465f}
+.document{white-space:pre-wrap;font:14px/1.6 system-ui;padding:6px 10px}
+.reading details details{margin-left:12px;border-left:1px solid var(--line);padding-left:10px}
+blockquote{font-size:13px;white-space:pre-wrap;background:#f6f8fc;padding:10px 16px;border-left:3px solid #789afa;margin:10px 0}
