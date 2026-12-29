@@ -75,12 +75,17 @@ for i in range(2):
         return dict(usedPercent=55, resetsAt=int(time.time())+600,
                     windowDurationMins=minutes)
     rate = dict(planType=plan, limitId="codex", primary=window(300),
+                spendControlReached=None, normalModelSlug=None, individualLimit=None,
                 secondary=window(10080), rateLimitReachedType=None,
                 credits=dict(hasCredits=False, unlimited=False, balance=None))
     if mode in ("weekly", "weekly_paid"):
         rate.update(primary=window(10080), secondary=None)
         if mode == "weekly_paid":
             rate.update(credits=dict(hasCredits=True, unlimited=False, balance="1.5"))
+    if mode.startswith("trial_"):
+        rate.update(primary=dict(window(10080), usedPercent=24), secondary=None,
+                    credits=dict(hasCredits=True, unlimited=False, balance="1.5"))
+    if mode == "absent_policy": del rate["spendControlReached"]
     if mode == "limit": rate["limitId"] = "other"
     if mode == "plan": rate["planType"] = "plus"
     if mode == "paid": rate["credits"]["hasCredits"] = True
@@ -100,6 +105,7 @@ for i in range(2):
     mapped = dict(rate)
     if mode == "inconsistent": mapped["limitId"] = "other"
     reply(rateLimits=rate, rateLimitsByLimitId={"codex":mapped},
+          accountId=None if mode=="no_id" else "changed" if mode=="drift" and i else "demo",
           ordinaryUsageAllowed={"denied":False,"numeric":1}.get(mode, True))
     if i == 0:
         p = request("thread/start")
@@ -153,12 +159,17 @@ if True:
         return dict(usedPercent=55, resetsAt=int(time.time())+600,
                     windowDurationMins=minutes)
     rate = dict(planType=plan, limitId="codex", primary=window(300),
+                spendControlReached=None, normalModelSlug=None, individualLimit=None,
                 secondary=window(10080), rateLimitReachedType=None,
                 credits=dict(hasCredits=False, unlimited=False, balance=None))
     if mode in ("weekly", "weekly_paid"):
         rate.update(primary=window(10080), secondary=None)
         if mode == "weekly_paid":
             rate.update(credits=dict(hasCredits=True, unlimited=False, balance="1.5"))
+    if mode.startswith("trial_"):
+        rate.update(primary=dict(window(10080), usedPercent=24), secondary=None,
+                    credits=dict(hasCredits=True, unlimited=False, balance="1.5"))
+    if mode == "absent_policy": del rate["spendControlReached"]
     if mode == "limit": rate["limitId"] = "other"
     if mode == "plan": rate["planType"] = "plus"
     if mode == "paid": rate["credits"]["hasCredits"] = True
@@ -175,9 +186,11 @@ if True:
     if mode == "duration": rate["primary"]["windowDurationMins"] = 15
     if mode == "reserve" or (mode == "changed" and i):
         rate["secondary"]["usedPercent"] = 56
+    if mode == "trial_spent": rate["credits"]["balance"]="1.4"
     mapped = dict(rate)
     if mode == "inconsistent": mapped["limitId"] = "other"
     reply(rateLimits=rate, rateLimitsByLimitId={"codex":mapped},
+          accountId=None if mode=="no_id" else "changed" if mode=="drift" and i else "demo",
           ordinaryUsageAllowed={"denied":False,"numeric":1}.get(mode, True))
 time.sleep(10)
 '''
@@ -268,6 +281,29 @@ class Offline(unittest.TestCase):
         self.assertEqual(adapter.invoke(PROMPT, SCHEMA)[0], ANSWER)
         self.held("weekly_paid", "credit_risk")
 
+    def test_trial_metadata_dispatch_and_irrevocable_drift(self):
+        self.mode = "trial_clean"
+        trial = adapter.GuardedTrial()
+        before = trial.status()
+        self.assertTrue(before["available"])
+        self.assertEqual(before["reservePercent"], 75)
+        output, receipt = trial(PROMPT, SCHEMA)
+        self.assertEqual(output, ANSWER)
+        self.assertTrue(receipt["guardedTrial"] and receipt["includedCheck"])
+        self.assertEqual(receipt["reservePercent"], 75)
+        self.mode = "trial_spent"
+        with self.assertRaises(adapter.AdapterError) as problem:
+            trial(PROMPT, SCHEMA)
+        self.assertTrue(problem.exception.attempted)
+        self.assertEqual(problem.exception.code, "balance_changed")
+        self.assertEqual(trial.status()["reason"], "trial_stopped")
+        self.assertEqual(trial.status()["reservePercent"], 75)
+        self.mode = "no_id"
+        first = adapter.GuardedTrial().status()
+        self.assertEqual(first["reason"], "account")
+        self.assertTrue(first["guardedTrial"])
+        self.assertEqual(first["reservePercent"], 75)
+
     def test_no_credit_path(self):
         for mode in ("paid", "balance", "unlimited"):
             with self.subTest(mode=mode):
@@ -282,6 +318,9 @@ class Offline(unittest.TestCase):
         self.held("missing", "protocol")
         self.held("api", "account")
         self.held("team", "account")
+        self.held("drift", "account")
+        self.held("no_id", "account")
+        self.held("absent_policy", "allowance")
         with patch.object(adapter, "_FRESH", 0):
             self.held("ok", "stale")
 

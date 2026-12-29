@@ -13,7 +13,7 @@
 - [ ] Find both requests waiting together in **Inbox**. Open **Compare drafts**, select the first draft and choose **Save & next**. In the other request choose **All pending**.
 - [ ] Take a break. Reopen the request and check whether the selection survived. Review the answers, use **Back** and change the selection to the second draft.
 - [ ] Before each submission, explain in your own words what you can authorize, which values will be recorded, what remains pending and what can happen next. Check **Next**. Form answers grant no approval or new permissions. The record waits for both answers.
-- [ ] Submit the corrected selection. In **Set the format**, include the title and leave line length blank. Review and submit. Verify the record shows `right`, title included and no line length field.
+- [ ] Submit the corrected selection. In **Set the format**, include the title and leave line length blank. Review and submit. Verify the record shows `right`, title included and a blank line length (`null`).
 
 ## Task 2 — Recover inside a nested workflow
 

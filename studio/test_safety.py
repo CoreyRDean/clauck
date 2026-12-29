@@ -105,6 +105,7 @@ class Boundaries(unittest.TestCase):
         import time
         rate = dict(limitId='codex',planType='pro',rateLimitReachedType=None,
                     credits=dict(hasCredits=True,unlimited=False,balance='12.5'),
+                    spendControlReached=None, normalModelSlug=None, individualLimit=None,
                     primary=dict(usedPercent=25, windowDurationMins=10080, resetsAt=int(time.time())+800),
                     secondary=None)
         with self.assertRaises(adapter.AdapterError):

@@ -86,7 +86,8 @@ def _allowance(snapshot, plan, personal_trial=None):
         _require(ok, "allowance")
 
     check(snapshot["limitId"] == "codex" and snapshot["planType"] == plan)
-    spend = snapshot.get("spendControlReached")
+    check({"spendControlReached", "normalModelSlug", "individualLimit"} <= snapshot.keys())
+    spend = snapshot["spendControlReached"]
     check(snapshot["rateLimitReachedType"] is None and
           (spend is None or spend is False) and
           snapshot.get("normalModelSlug") in (None, _MODEL) and
@@ -136,6 +137,7 @@ def _probe(server):
         _allowance(by_id["codex"], plan, balance)
     _require(time.monotonic() - start < _FRESH, "stale")
     account_id = limits.get("accountId")
+    _require(type(account_id) is str and bool(account_id.strip()), "account")
     if hasattr(server, "account_id"):
         _require(server.account_id == account_id, "account")
     server.account_id = account_id
@@ -459,14 +461,15 @@ class GuardedTrial:
         _require(account == self.account and balance == self.balance, "balance_changed")
 
     def status(self):
+        unavailable = dict(_ROUTE, reservePercent=75, guardedTrial=True, available=False)
         with self.lock:
             if self.stopped:
-                return dict(_ROUTE, available=False, reason="trial_stopped")
+                return dict(unavailable, reason="trial_stopped")
             try:
                 return _run(personal_trial=self)
             except AdapterError as exc:
                 self.stopped = True
-                return dict(_ROUTE, available=False, reason=exc.code)
+                return dict(unavailable, reason=exc.code)
 
     def __call__(self, prompt, schema, cancel=None):
         with self.lock:
