@@ -155,11 +155,19 @@ def _exact_map(intent, result):
     import re
     from graph import slug
     declarations = list(re.finditer(
-        r'(?:^|[.!?\n])\s*(?:\d+[.)]\s*)?(?:add (?:a )?)?new script\s+(\S+)'
-        r'\s+(?:that\s+)?(?:takes|receives)\s+([^.]+)\.\s*Use (?:op |operation )?documents\b'
-        r'[^.:\n]*[.:]\s*(?:Set (?:arg to )?|Use )(?:the |this )?exact (?:compact )?'
-        r'(?:JSON(?: string)?|document map)\b', intent, re.I))
+        r'(?:^|[.!?\n])\s*(?:\d+[.)]\s*)?(?:add\s+(?:a\s+)?)?new\s+script\s+(\S+)'
+        r'\s+(?:that\s+)?(?:takes|receives)\s+([^.]+)\.\s*Use\s+(?:(?:op|operation)\s+)?documents\b'
+        r'[^.:]*[.:]\s*(?:Set\s+(?:arg\s+to\s+)?|Use\s+)(?:(?:the|this)\s+)?exact\s+(?:compact\s+)?'
+        r'(?:JSON(?:\s+string)?|document\s+map)\b', intent, re.I))
     if not declarations:
+        # Do not let a near miss quietly turn an exact file map into a
+        # free-form suggestion. Other JSON requests and examples are prose.
+        marker = re.search(r'\bnew\s+script\b', intent, re.I)
+        if (marker and re.search(r'\bexact\b', intent, re.I) and re.search(r'"documents"\s*:', intent)
+                and not re.search(r'\b(?:example|do not|never|ignore this)\b[^.!?\n]*[.:]?\s*$',
+                                  intent[:marker.start()], re.I)):
+            raise ValueError('Name one new ZIP step and its sources. For example, “New script pack receives '
+                             'note. Use op documents. Set the exact JSON below.” Then paste the list.')
         return result
     declaration = declarations[0]
     if re.search(r'\b(?:example|do not use|ignore this)[.:\s]*\Z',
@@ -175,8 +183,9 @@ def _exact_map(intent, result):
         port = pair[2] or pair[1]
         require(port not in wires, 'Each ZIP input needs a different name.')
         wires[port] = pair[1]
-    start = intent.find('{', declaration.end())
-    require(start >= 0, 'Paste the exact list of ZIP files at the end of the request.')
+    literal = re.compile(r'\{\s*"(?:documents|version)"\s*:').search(intent, declaration.end())
+    require(literal, 'Paste the exact JSON list of ZIP files at the end of the request.')
+    start = literal.start()
     prefix = intent[:start].rstrip()
     raw = intent[start:].rstrip()
     fence = chr(96)*3

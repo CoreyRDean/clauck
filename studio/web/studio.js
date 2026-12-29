@@ -1213,7 +1213,7 @@ function builderRequest(intent,mode,retry){
   if(builderUpdate&&!proposal&&mode==='codex') payload.update=builderUpdate;
   return payload;
 }
-let draftTimer, draftSerial=0;
+let draftTimer, draftSerial=0, textRevision=0;
 function resetDraftCheck(){
   clearTimeout(draftTimer);
   $('draftLine').hidden=true;
@@ -1243,8 +1243,14 @@ async function checkDraft(payload,serial){
   if(problem) editor.setAttribute('aria-invalid','true');
   $('draftInfo').textContent=problem||(!files?'':files+(files===1?' ZIP file name':' ZIP file names')+
     ' checked locally. Studio will keep your exact list.');
-  const needle=typeof filename==='string'?JSON.stringify(filename):'';
-  const start=needle?text.lastIndexOf(needle):-1;
+  let start=-1,needle='';
+  if(typeof filename==='string'){
+    for(const key of text.matchAll(/"(?:[^"\\]|\\.)*"(?=\s*:)/g)){
+      try{
+        if(JSON.parse(key[0])===filename){start=key.index;needle=key[0];}
+      }catch(_){/* Ignore unrelated prose. */}
+    }
+  }
   show.hidden=start<0;
   show.onclick=()=>{
     if(start<0||serial!==draftSerial||text!==editor.value) return;
@@ -1259,10 +1265,10 @@ async function build(e,review=false,retry=null){
   const intent=$('intent').value.trim();
   if(!intent||locked||$('send').disabled) return;
   const scope=epoch,rev=revision;
-  const mode=$('mode').value,generation=builderEpoch;
+  const mode=$('mode').value,generation=builderEpoch,typed=textRevision;
   const payload=builderRequest(intent,mode,retry),request=payload.intent;
   async function send(approved){
-    if(locked||rev!==revision||scope!==epoch||generation!==builderEpoch||
+    if(locked||rev!==revision||scope!==epoch||generation!==builderEpoch||typed!==textRevision||
        intent!==$('intent').value.trim()||!same(payload.graph,proposal||graph)||$('send').disabled)
       throw Error('The draft changed. Review it again.');
     resetDraftCheck();
@@ -1289,6 +1295,7 @@ async function build(e,review=false,retry=null){
       }
     }finally{
       $('send').disabled=false;
+      queueDraftCheck();
       thread();$('thread').scrollTop=$('thread').scrollHeight;
     }
   }
@@ -1305,7 +1312,7 @@ async function build(e,review=false,retry=null){
         $('sendScope').textContent='Checking included allowance…';
         await chooseProvider('codex');
       }
-      if(locked||rev!==revision||scope!==epoch||generation!==builderEpoch||
+      if(locked||rev!==revision||scope!==epoch||generation!==builderEpoch||typed!==textRevision||
          intent!==$('intent').value.trim()||!same(payload.graph,proposal||graph))
         throw Error('The draft changed. Send the current version when ready.');
       await action();
@@ -1938,7 +1945,7 @@ function init(){
   $('ask').onsubmit=guard(build);
   click('reviewSend',e=>build(e,true));
   click('providerSettings',providerSettings);
-  $('intent').oninput=e=>{queueDraftCheck();e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px';};
+  $('intent').oninput=e=>{textRevision++;queueDraftCheck();e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px';};
   $('intent').onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('ask').requestSubmit();}
   };

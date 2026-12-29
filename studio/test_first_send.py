@@ -114,6 +114,9 @@ class FirstSend(unittest.TestCase):
                       self.prefix.replace('title, length', 'title,\nlength'),
                       self.prefix.replace('below.\n', 'below: '),
                       self.prefix.replace('object.', 'object:'),
+                      self.prefix.replace('documents, out', 'documents,\nout'),
+                      self.prefix.replace('exact compact', 'exact\ncompact'),
+                      self.prefix + 'Keep the {title} placeholder.\n',
                       'Keep the example node unchanged. ' + self.prefix]:
             with self.subTest(prefix=intro):
                 fixed = builder._literals(self.intro+intro+self.raw)
@@ -123,6 +126,21 @@ class FirstSend(unittest.TestCase):
             self.assertNotIn('raw', builder._literals(vague + self.prefix + self.raw))
         for suffix in ['+build.1', '-rc.1', '.4', 'abc']:
             self.assertNotIn('version', builder._literals(self.intro.replace('2.0.0', '2.0.0'+suffix)))
+
+    def test_wrapped_unsafe_list_and_unclear_target_never_reach_provider(self):
+        unsafe = self.intent.replace('00-START.md', '../path.md')
+        for prompt in [unsafe.replace('documents, out', 'documents,\nout'),
+                       unsafe.replace('receives', 'uses'),
+                       unsafe.replace('Set arg to', 'Please attach'),
+                       unsafe.replace('below.', 'below. Keep the {title} placeholder.')]:
+            with self.subTest(intro=prompt[:180]):
+                with self.assertRaises(ValueError):
+                    self.studio.request('build-preview', dict(self.request, intent=prompt))
+                with self.assertRaises(ValueError):
+                    builder.propose(self.source, prompt, self.model)
+        self.assertFalse(self.calls)
+        self.assertFalse(self.studio.previews)
+        self.assertFalse(list(self.studio.proposals.iterdir()))
 
     def test_numbered_archive_does_not_widen_node_id_rules(self):
         self.assertFalse(graph.slug('00-pack'))
