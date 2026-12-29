@@ -62,41 +62,52 @@ Use **Step once** to stop after one node attempt. Continue from **Runs**. Pause 
 
 A review rejection requires a revision. Select the failed reviewer and supply instructions. Changing a reviewed result invalidates dependent decisions. Unrelated branches keep their outputs. A human approval applies only to that version of the displayed candidate. It does not establish legal identity or authorize an external action.
 
-After completion, **Download reviewed ZIP** retrieves a specific approved bundle when the graph produced one. **Download ZIP** under **Private evidence** includes all inputs, notes, earlier revisions and responses. **Save verified copy** writes a private evidence ZIP inside the workspace and checks the file. **Recheck copy** repeats that check without writing another ZIP. Copy the displayed digest separately. To verify offline, substitute your filename and digest.
+After completion, **Download reviewed ZIP** retrieves a specific approved bundle when the graph produced one. **Download ZIP** under **Private evidence** includes all inputs, notes, earlier revisions and responses. **Save verified copy** writes a private evidence ZIP inside the workspace and checks the file. **Recheck copy** repeats that check without writing another ZIP. Copy the displayed digest separately. To verify offline, replace the example path with your evidence file. Replace `DIGEST` with the SHA-256 you kept separately.
 
 ```sh
-/usr/bin/python3 -B studio/packet.py evidence.zip --verify "$DIGEST"
+/usr/bin/python3 -B studio/packet.py "$HOME/Studio Review/evidence.zip" --verify DIGEST
 ```
 
 Verification checks the manifest, journal structure, typed outputs, source versions, decisions and deterministic results. It cannot authenticate a dishonest local writer, establish semantic truth or repeat remote calls. Treat the archive as sensitive.
 
 ## Inspect older jobs
 
+Use an owner-only folder outside the checkout. The examples use `Studio Review` in your home folder. Copy the selected Markdown files there first. Run the commands from the checkout or source bundle.
+
 ```sh
-/usr/bin/python3 -B studio/legacy.py sample.md
+private="$HOME/Studio Review"
+/usr/bin/python3 -B studio/legacy.py "$private/sample.md"
 ```
 
-The default output gives counts and a digest. Use `--archive private.json` to write a new private record. The disabled inspection record preserves original bytes, ordered dependency entries and trigger text. It reports unsupported fields. It cannot run or install jobs. Keep its output private. Rebuild a job as a new Cycle only after reviewing its effects. Leave live schedules alone.
+The default output gives counts and a digest. Use `--archive "$private/inspection.json"` to write a new private record. The disabled inspection record preserves original bytes, ordered dependency entries and trigger text. It reports unsupported fields. It cannot run or install jobs. Keep its output private. Rebuild a job as a new Cycle only after reviewing its effects. Leave live schedules alone.
 
-To compare the producer graph of a few jobs, copy their Markdown files into an isolated folder. Select only the root and every reachable producer. The filenames must match the job names. For example, if `summary` depends only on `notes`, run these commands from the checkout or source bundle.
+To compare a producer graph, select only the root and every reachable producer. The filenames must match the job names. For example, if `summary` depends only on `notes`, run these commands from the checkout or source bundle.
 
 ```sh
-/usr/bin/python3 -B studio/shadow.py --root summary --archive comparison.json notes.md summary.md
-/usr/bin/python3 -B studio/shadow.py --verify DIGEST comparison.json
+private="$HOME/Studio Review"
+/usr/bin/python3 -B studio/shadow.py --root summary --archive "$private/comparison.json" \
+  "$private/notes.md" "$private/summary.md"
+/usr/bin/python3 -B studio/shadow.py --verify DIGEST "$private/comparison.json"
 ```
 
 Replace `DIGEST` with the returned SHA-256. Keep the digest separately. Review `layers`, `edges`, `timeouts` and `diagnostics` in that private file. It includes the original bytes. The comparison supports bare producer names and inline entries such as `{name: notes, timeout_seconds: 60}`. It refuses partial input and ambiguous producer declarations. Trigger text and unsupported fields are for inspection only. It cannot predict execution results, convert jobs or switch schedules.
 
 ## Check source fidelity
 
-Give the source custodian a folder of nonempty UTF-8 Markdown or text files. Keep the inventory outside that folder.
+Have the source custodian place nonempty UTF-8 Markdown or text files in `originals` under the private folder. Keep the inventory outside `originals`. Run the first command and keep the printed SHA-256 independently.
 
 ```sh
-/usr/bin/python3 -B studio/intake.py originals inventory.json
-/usr/bin/python3 -B studio/intake.py originals inventory.json --verify "$INVENTORY_SHA"
+private="$HOME/Studio Review"
+/usr/bin/python3 -B studio/intake.py "$private/originals" "$private/inventory.json"
 ```
 
-Keep the first digest independently. The second command reports the verified count and digest. Reading files is a point-in-time check. Stop writers before capture. Compare again before a decision. A document missing from both the inventory and the directory remains unknown.
+Replace `DIGEST` with the independently retained SHA-256 before verifying.
+
+```sh
+/usr/bin/python3 -B studio/intake.py "$private/originals" "$private/inventory.json" --verify DIGEST
+```
+
+The verification command reports the verified count and digest. Reading files is a point-in-time check. Stop writers before capture. Compare again before a decision. A document missing from both the inventory and the directory remains unknown.
 
 ## Write a bounded transform
 
@@ -118,11 +129,12 @@ Each step binds a new name. Operands refer to existing names, except for `litera
 
 ## Bring a source collection to a gate
 
-Check the file list and the independently stored inventory digest first. Put the exact task description and authorized scope in a separate UTF-8 file.
+Check the file list and the independently stored inventory digest first. Put the exact task description and authorized scope in a separate UTF-8 file named `request.md`. Replace `DIGEST` with the SHA-256 you retained when you created the inventory.
 
 ```sh
-/usr/bin/python3 -B studio/intake.py originals inventory.json --verify "$INVENTORY_SHA" \
-  --request-file request.md --output input.json
+private="$HOME/Studio Review"
+/usr/bin/python3 -B studio/intake.py "$private/originals" "$private/inventory.json" --verify DIGEST \
+  --request-file "$private/request.md" --output "$private/input.json"
 ```
 
 This creates a private copy with the task, texts, hashes and a clipping control. Keep it outside the source directory. Connect an object input to a **Check** node. Set its operation to **sources**. Put the independent inventory digest in **Argument** to pin the expected set. An empty argument checks internal consistency only. The inventory covers the original source files. Keep the task file and the printed input digest separately.
