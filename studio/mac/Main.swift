@@ -137,7 +137,6 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         updateTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             self?.readChannel(interactive: false)
         }
-        readChannel(interactive: false)
     }
 
     private func localTool(_ arguments: [String], complete: @escaping (Data?) -> Void) {
@@ -678,6 +677,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         guard view === web, !closing else { return }
         loading = false
         window.title = guarded ? "Clauck Studio — guarded session" : "Clauck Studio"
+        readChannel(interactive: false)
     }
     #endif
     func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

@@ -121,9 +121,11 @@ class Channel:
     @contextlib.contextmanager
     def session(self, exclusive=False):
         """Hold a shared lease in each local runtime, including a detached worker."""
-        with self.lock():
-            path = self.root / 'session.lock'
-            fd = os.open(path, os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        # A status check may be verifying signatures while the editor starts.
+        # Only an exchange must exclude sessions. Never replace this lock file.
+        self.ensure_root()
+        path = self.root / 'session.lock'
+        fd = os.open(path, os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         try:
             st = os.fstat(fd)
             require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_uid == os.getuid()
@@ -133,12 +135,15 @@ class Channel:
         finally:
             os.close(fd)
 
-    @contextlib.contextmanager
-    def lock(self):
+    def ensure_root(self):
         self.root.mkdir(mode=0o700, exist_ok=True)
         meta = self.root.lstat()
         require(stat.S_ISDIR(meta.st_mode) and self.root.resolve() == self.root and
                 meta.st_uid == os.getuid() and not meta.st_mode & 0o077, 'Invalid private update directory.')
+
+    @contextlib.contextmanager
+    def lock(self):
+        self.ensure_root()
         fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

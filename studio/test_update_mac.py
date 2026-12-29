@@ -135,6 +135,17 @@ class LocalChannel(unittest.TestCase):
         self.assertEqual(self.channel.status(), dict(current=b,previous=a,update=None))
         self.assertEqual(self.channel.status()['current'], b)
 
+    def test_session_starts_during_update_check_but_not_exchange(self):
+        self.install()
+        with self.channel.lock(), self.channel.session():
+            with self.assertRaises(BlockingIOError):
+                with self.channel.session(exclusive=True):
+                    self.fail('A running helper must prevent installation')
+        with self.channel.session(exclusive=True), self.channel.lock():
+            with self.assertRaises(BlockingIOError):
+                with self.channel.session():
+                    self.fail('An exchange must prevent startup')
+
     def test_session_lease_blocks_exchange_and_detached_workers(self):
         a = self.install()
         b = self.stage(2)

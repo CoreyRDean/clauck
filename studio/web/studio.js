@@ -218,6 +218,7 @@ function guard(fn){
 }
 function click(id,fn){ $(id).onclick=guard(fn); }
 function modal(title,body){
+  lastTap=null; // A click before a dialog cannot start a subsequent double-click.
   $('modal').removeAttribute('aria-busy');
   $('modal').classList.remove('reader','designer','decisions','stacked');
   $('content').oninput=null;
