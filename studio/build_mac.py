@@ -1,0 +1,69 @@
+"""Build a local, ad hoc signed Mac window with the same reviewed source archive."""
+import argparse
+import hashlib
+from pathlib import Path
+import platform
+import plistlib
+import subprocess
+import tempfile
+import zipfile
+import io
+
+import package_mac
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def build(destination, smoke=False):
+    root = destination.resolve()
+    root.mkdir(mode=0o700)
+    app = root / 'Clauck Studio.app'
+    contents = app / 'Contents'
+    mac = contents / 'MacOS'
+    resources = contents / 'Resources'
+    resources.mkdir(parents=True)
+    mac.mkdir()
+    with zipfile.ZipFile(io.BytesIO(package_mac.build())) as reader:
+        for name in package_mac.FILES + ['SHA256SUMS']:
+            target = resources / name
+            target.parent.mkdir(exist_ok=True, parents=True)
+            target.write_bytes(reader.read('Clauck Studio/' + name))
+            if name.endswith('.command'):
+                target.chmod(0o755)
+
+    info = dict(CFBundlePackageType='APPL',CFBundleExecutable='ClauckStudio',
+                CFBundleName='Clauck Studio',CFBundleDisplayName='Clauck Studio',
+                CFBundleIdentifier='org.clauck.studio.preview',
+                CFBundleShortVersionString='0.1.0',CFBundleVersion='1',
+                NSHighResolutionCapable=True,LSMinimumSystemVersion='14.0',
+                CFBundleIconFile='Studio.icns',
+                NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True))
+    (contents/'Info.plist').write_bytes(plistlib.dumps(info))
+    with tempfile.TemporaryDirectory() as d:
+        temp = Path(d)
+        swift = ['/usr/bin/xcrun','swiftc','-swift-version','5','-O','-target',
+                 platform.machine()+'-apple-macos14.0','-module-cache-path',str(temp/'modules'),
+                 '-file-prefix-map',str(ROOT)+'=.']
+        if smoke:
+            swift += ['-D','SMOKE']
+        subprocess.run(swift+['studio/mac/Main.swift','-o',str(mac/'ClauckStudio')],cwd=ROOT,check=True)
+        subprocess.run(swift+['studio/mac/Icon.swift','-o',str(temp/'icon')],cwd=ROOT,check=True)
+        subprocess.run([temp/'icon',resources/'Studio.icns'],check=True)
+    subprocess.run(['/usr/bin/codesign','--force','--sign','-','--timestamp=none',app],check=True)
+    subprocess.run(['/usr/bin/codesign','--verify','--deep','--strict',app],check=True)
+    if not smoke:
+        zip_path = root / 'Clauck-Studio-Mac.zip'
+        subprocess.run(['/usr/bin/ditto','-c','-k','--norsrc','--keepParent',app,zip_path],check=True)
+        with zipfile.ZipFile(zip_path) as result:
+            if result.testzip() is not None:
+                raise ValueError('ZIP readback failed')
+        print(hashlib.sha256(zip_path.read_bytes()).hexdigest(), zip_path.name)
+    return app
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('destination', type=Path, help='New build directory')
+    parser.add_argument('--smoke',action='store_true',help='Build a local self-test instead of a release binary')
+    args = parser.parse_args()
+    print(build(args.destination, args.smoke))
