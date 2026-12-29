@@ -114,12 +114,28 @@ def extract(original, selected, name):
             wire['outlet'] = exit_name
     replacement = dict(id=instance, label=name, kind='cycle', x=x, y=y,
                        out=contract['type'], config=dict(pin=pin))
+    original_outputs = interface(original)[1]
     parent['nodes'] = [replacement if n is anchor else n for n in parent['nodes']
                        if n['id'] not in move or n is anchor]
+    # A sibling outgoing wire would otherwise hide a selected terminal.
+    # Retain all named exits when this parent itself has a multi-port contract.
+    if len(original_outputs) > 1:
+        for key in original_outputs:
+            if key not in move:
+                continue
+            end = nodes[key]
+            parent['nodes'].append(dict(end, kind='script', config=dict(op='identity', arg=''),
+                                        x=min(100000, max(x + 270, end['x']))))
+            wire = {'from': instance, 'to': key, 'port': 'value', 'type': end['out'], 'when':'always'}
+            if len(contract['outputs']) > 1:
+                wire['outlet'] = key
+            outer.append(wire)
     parent['packages'][pin] = child
     parent['edges'] = outer
     _dependencies(parent)
     validate(parent)
+    if len(original_outputs) > 1:
+        require(interface(parent)[1] == original_outputs, 'The branch would change exposed outputs')
     require(effects(parent) == effects(original), 'The selection changes requested permissions')
     return dict(graph=parent, base=digest(original), id=instance, pin=pin, ports=contract,
                 steps=len(move), effects=effects(child), preview=digest(parent))
@@ -153,7 +169,14 @@ def update(original, key, child):
     parent['packages'][pin] = deepcopy(child)
     _dependencies(parent)
     issues = {}
+    changes = []
     inputs = after['inputs']
+    if len(inputs) == len(before['inputs']) == 1 and inputs.keys() != before['inputs'].keys():
+        changes.append('The same wire will feed a renamed input. Confirm what that input means.')
+    if (max(len(before['outputs']), len(after['outputs'])) > 1 and before['outputs'] != after['outputs']
+            and (any(e['from'] == key and 'outlet' not in e for e in parent['edges'])
+                 or not any(e['from'] == key for e in parent['edges']))):
+        changes.append('The complete result has different fields. Check all consumers of that object.')
     for index, edge in enumerate(parent['edges']):
         if edge['from'] == key:
             expected = after['outputs'].get(edge['outlet']) if 'outlet' in edge else after['type']
@@ -179,7 +202,7 @@ def update(original, key, child):
                     issues[index] = error
     return dict(graph=parent, id=key, base=digest(original), pin=pin, previous=old, before=before,
                 after=after, fromVersion=previous['version'], toVersion=child['version'],
-                priorEffects=effects(previous), effects=effects(child), error=error,
+                priorEffects=effects(previous), effects=effects(child), error=error, changes=changes,
                 conflicts=[dict(index=index, message=msg) for index, msg in issues.items()])
 
 

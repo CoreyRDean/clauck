@@ -56,6 +56,12 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         #endif
         do {
             if let file = try pathOption("--open") { graphURL = URL(fileURLWithPath: file) }
+            if let pin = try pathOption("--snapshot") {
+                guard graphURL == nil, pin.utf8.count == 64,
+                      pin.range(of: "^[0-9a-f]{64}$", options: .regularExpression) != nil
+                    else { throw LaunchError.invalidPath }
+                savedDigest = pin
+            }
             if let space = try pathOption("--home") {
                 guard space.hasPrefix("/") else { throw LaunchError.invalidPath }
                 workspaceURL = URL(fileURLWithPath: space)
@@ -102,6 +108,13 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private let updateButton = NSButton()
     private var updateCheckRunning = false
     private var applyingBuild = false
+    private var readinessAttempt: UUID?
+    private var otherSession: Bool {
+        NSWorkspace.shared.runningApplications.contains {
+            $0.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
+            $0.bundleURL?.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
+        }
+    }
     private var updateTimer: Timer?
     private var installed: Bool { Bundle.main.bundleURL.path == "/Applications/Clauck Studio.app" }
     private var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "" }
@@ -183,11 +196,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 _ = self.ask("Studio is busy", "Wait until the current operation finishes and try again.")
                 return
             }
-            let peers = NSWorkspace.shared.runningApplications.filter {
-                $0.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
-                $0.bundleURL?.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
-            }
-            guard peers.isEmpty else {
+            guard !self.otherSession else {
                 _ = self.ask("Another copy is open", "Close the other window of the installed app before updating.")
                 return
             }
@@ -196,23 +205,29 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
             guard self.ask(title, message, rollback ? "Restore and Restart" : "Install and Restart"),
                   self.web === view, !self.closing else { return }
             self.applyingBuild = true
+            let attempt = UUID()
+            self.readinessAttempt = attempt
             self.updateButton.isEnabled = false
             let timeout = DispatchWorkItem { [weak self] in
-                guard let self = self, self.web === view, self.applyingBuild else { return }
+                guard let self = self, self.readinessAttempt == attempt else { return }
                 self.cancelUpdate("Could not verify editor readiness. Reopen the app if necessary.")
             }
             DispatchQueue.main.asyncAfter(deadline: .now()+10, execute: timeout)
-            view.callAsyncJavaScript("return await window.studioUpdateReadiness()", arguments: [:], in: nil, in: .page) { [weak self] result in
-                guard let self = self, !timeout.isCancelled, self.applyingBuild else { return }
+            view.callAsyncJavaScript("document.activeElement?.blur(); document.body.inert=true; return await window.studioUpdateReadiness()", arguments: [:], in: nil, in: .page) { [weak self] result in
+                guard let self = self, self.readinessAttempt == attempt else { return }
                 timeout.cancel()
                 guard case .success(let response) = result, let reason = response as? String,
                       self.web === view, !self.closing, self.dispatchTicket == nil, !self.checkingSave else {
                     self.cancelUpdate("Could not verify editor readiness. Try again after saving.")
                     return
                 }
-                guard reason.isEmpty else { self.cancelUpdate(reason); return }
+                guard reason.hasPrefix("ready:") else { self.cancelUpdate(reason); return }
+                guard reason == "ready:" + (self.confirmedSnapshot ?? ""), !self.otherSession else {
+                    self.cancelUpdate("Another view or save appeared. Check the graph before updating.")
+                    return
+                }
+                self.readinessAttempt = nil
                 self.savedDigest = self.confirmedSnapshot
-                self.guarded = false
                 self.nextSession = { [weak self] in
                     self?.exchangeBuild(target, current: state.current, rollback: rollback)
                 }
@@ -222,17 +237,25 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     private func cancelUpdate(_ reason: String) {
+        readinessAttempt = nil
+        web?.evaluateJavaScript("document.body.inert=false")
         updateButton.isEnabled = true
         applyingBuild = false
         _ = ask("Update paused", reason)
     }
 
     private func exchangeBuild(_ build: LocalBuild, current: LocalBuild, rollback: Bool) {
+        guard !otherSession else {
+            cancelUpdate("Another installed window opened. Close it before trying again.")
+            start()
+            return
+        }
         window.title = "Clauck Studio — verifying the local build"
         localTool([rollback ? "rollback" : "update", "--running", current.sha256, "--expected", build.sha256]) { [weak self] data in
             guard let self = self else { return }
             guard let data = data, let installed = try? JSONDecoder().decode(LocalBuild.self, from: data),
-                  installed.sha256 == build.sha256 else {
+                  installed.sha256 == build.sha256, installed.version == build.version,
+                  installed.build == build.build else {
                 self.cancelUpdate("Installation could not be confirmed. Reopen Studio from Applications. Check the build number before trying again.")
                 NSApp.terminate(nil)
                 return
@@ -308,6 +331,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 
     @objc private func saveGraph() {
+        #if !SMOKE
+        if applyingBuild { return }
+        #endif
         guard let view = web, !closing, !checkingSave, !loading else { return }
         guard dispatchTicket == nil else { return }
         let ticket = UUID()
@@ -324,16 +350,28 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
     }
     @objc private func undoGraph() {
+        #if !SMOKE
+        if applyingBuild { return }
+        #endif
         web?.evaluateJavaScript("if(document.activeElement.matches('input,textarea'))document.execCommand('undo');else if(!document.querySelector('dialog[open]'))document.getElementById('undo').click()")
     }
     @objc private func redoGraph() {
+        #if !SMOKE
+        if applyingBuild { return }
+        #endif
         web?.evaluateJavaScript("if(document.activeElement.matches('input,textarea'))document.execCommand('redo');else if(!document.querySelector('dialog[open]'))document.getElementById('redo').click()")
     }
     @objc private func openEvidence() {
+        #if !SMOKE
+        if applyingBuild { return }
+        #endif
         guard !closing, !loading, !checkingSave else { return }
         web?.evaluateJavaScript("if(!document.querySelector('dialog[open]'))ArchiveReader.open()")
     }
     @objc private func inbox() {
+        #if !SMOKE
+        if applyingBuild { return }
+        #endif
         web?.evaluateJavaScript("if(!document.querySelector('dialog[open]'))document.getElementById('inbox').click()")
     }
     @objc private func fitGraph() { web?.evaluateJavaScript("document.getElementById('fit').click()") }
@@ -396,6 +434,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
             "Save changes first. Unsaved edits will close. Active runs will pause after work already in progress.", "Continue"))
     }
     @objc private func openGraph() {
+        #if !SMOKE
+        if applyingBuild { return }
+        #endif
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url, confirmRestart() else { return }
@@ -601,6 +642,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         #endif
     }
     private func failed() {
+        #if !SMOKE
+        if readinessAttempt != nil { cancelUpdate("The editor stopped. No installation was attempted.") }
+        #endif
         #if SMOKE
         finishSmoke(false)
         #else
@@ -664,6 +708,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
     }
     private func recoverEditor(_ detail: String) {
+        #if !SMOKE
+        if readinessAttempt != nil { cancelUpdate("The editor stopped. No installation was attempted.") }
+        #endif
         if loading { startupFailure(detail); return }
         #if SMOKE
         finishSmoke(false)

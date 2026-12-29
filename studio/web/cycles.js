@@ -186,7 +186,8 @@ const CycleEditor=(()=>{
     modal('Review Cycle update',`<div class="kicker">${esc(n.id)} · only this instance</div>
       <h2>${esc(old.name)}</h2><div class="row wrap"><b>v${esc(result.fromVersion)} → v${esc(result.toVersion)}</b>
       ${chain.length>1?field('chooseVersion','Update to',pin,chain.map(v=>v.pin)):''}</div>
-      ${verdict}<div class="comparePorts"><div>Current${describe(result.before)}</div><div>Proposed${describe(result.after)}</div></div>
+      ${verdict}${result.changes.length?'<div class="broken">'+result.changes.map(x=>'<p>'+esc(x)+'</p>').join('')+
+        '<label><input type="checkbox" id="acceptPorts"> I checked how these values will be used</label></div>':''}<div class="comparePorts"><div>Current${describe(result.before)}</div><div>Proposed${describe(result.after)}</div></div>
       <p>Requested effects · ${esc(result.priorEffects.join(', ')||'none')} → ${esc(result.effects.join(', ')||'none')}</p>
       <details><summary>Inspect changes and exact pins</summary><pre>${esc(result.previous+'\n'+pin)}</pre>${diff(old,candidate)}
         <h3>Proposed definition</h3>${showData(candidate)}</details>
@@ -201,6 +202,11 @@ const CycleEditor=(()=>{
     const check=()=>{if(scope!==epoch||rev!==revision||locked||node(n.id)?.config.pin!==result.previous)
       throw Error('The parent changed. Check the update again.');};
     click('cancelUpdate',closeModal);
+    if($('acceptPorts')){
+      const confirm=$(result.error?'draftRepair':'applyUpdate');
+      confirm.disabled=true;
+      $('acceptPorts').onchange=e=>{confirm.disabled=!e.target.checked;};
+    }
     if(result.error) click('askRepair',()=>{
       check();closeModal();
       if($('intent').value.trim()&&!confirm('Replace the current unsent builder request?')) return;

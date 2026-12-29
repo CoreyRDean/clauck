@@ -63,7 +63,7 @@ class LocalChannel(unittest.TestCase):
         self.assertEqual(self.channel.status(), dict(previous=a, current=b, update=None))
         self.assertEqual(u.fingerprint(self.target), b['sha256'])
         self.channel.apply('rollback', a['sha256'], b['sha256'])
-        self.assertEqual(self.channel.status(), dict(previous=b, current=a, update=b))
+        self.assertEqual(self.channel.status(), dict(previous=None, current=a, update=b))
         self.assertEqual(u.fingerprint(self.target), a['sha256'])
 
     def test_reject_existing_target_bad_pin_and_older_build(self):
@@ -134,6 +134,37 @@ class LocalChannel(unittest.TestCase):
                 self.channel.apply('update', b['sha256'], a['sha256'])
         self.assertEqual(self.channel.status(), dict(current=b,previous=a,update=None))
         self.assertEqual(self.channel.status()['current'], b)
+
+    def test_session_lease_blocks_exchange_and_detached_workers(self):
+        a = self.install()
+        b = self.stage(2)
+        with self.channel.session(), self.channel.session():
+            self.assertEqual(self.channel.status()['current'],a)
+            with self.assertRaises(BlockingIOError):
+                self.channel.apply('update', b['sha256'], a['sha256'])
+        self.channel.apply('update', b['sha256'], a['sha256'])
+
+    def test_readback_failure_restores_or_retains_recovery(self):
+        item = self.stage(1)
+        verify = self.channel.verify
+        def fail_installed(path):
+            if path == self.target:
+                raise ValueError('test readback failure')
+        with patch.object(self.channel,'verify',side_effect=fail_installed):
+            with self.assertRaises(ValueError):
+                self.channel.apply('install',item['sha256'],None)
+        self.assertFalse(self.target.exists())
+        self.channel.apply('install', item['sha256'], None)
+        next_build = self.stage(2)
+        def fail_candidate(path):
+            if path == self.target and u.fingerprint(path) == next_build['sha256']:
+                raise ValueError('test readback failure')
+            verify(path)
+        with patch.object(self.channel, 'verify', side_effect=fail_candidate):
+            with self.assertRaises(ValueError):
+                self.channel.apply('update',next_build['sha256'],item['sha256'])
+        self.assertEqual(self.channel.status()['current'],item)
+        self.assertEqual(u.fingerprint(self.target),item['sha256'])
 
     def test_invalid_receipts_and_signatures_hold(self):
         a = self.install()

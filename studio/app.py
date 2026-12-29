@@ -666,4 +666,11 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    import update_mac
+    if Path(__file__).resolve() == update_mac.TARGET / 'Contents/Resources/studio/app.py':
+        # Keep the exact installed resources in place until this helper exits,
+        # even if its window was closed during a long-running operation.
+        with update_mac.Channel().session():
+            main()
+    else:
+        main()

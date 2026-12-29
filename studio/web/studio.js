@@ -195,7 +195,14 @@ function notify(message){
   el.hidden=false;
   noticeTimer=setTimeout(()=>el.hidden=true,6000);
 }
+let pendingWrites=0;
 async function api(op,body){
+  const write=body!==undefined&&!['inbox','read','updates','update-readiness','status','validate'].includes(op);
+  if(write) pendingWrites++;
+  try{return await requestStudio(op,body);}
+  finally{if(write) pendingWrites--;}
+}
+async function requestStudio(op,body){
   const r=await fetch('/api/'+op,body===undefined?{headers:sessionHeaders}:{
     method:'POST',headers:{...sessionHeaders,'Content-Type':'application/json','X-Clauck':'1'},body:JSON.stringify(body)
   });
@@ -383,8 +390,12 @@ function curve(a,x,y){
   const start=a.x+208,top=a.y+59,d=Math.max(32,Math.abs(x-start)*.46);
   return 'M'+start+' '+top+' C'+(start+d)+' '+top+' '+(x-d)+' '+y+' '+x+' '+y;
 }
-function connectionPath(a,b){
+function connectionPath(a,b,offset=0){
   const x=a.x+208,y=a.y+59,to=b.y+59;
+  if(offset&&b.x>x){
+    const mid=(x+b.x)/2,level=(y+to)/2+offset,gap=Math.min(40,(b.x-x)*.36);
+    return `M${x} ${y} C${x+gap} ${y} ${mid-gap/2} ${level} ${mid} ${level} S${b.x-gap} ${to} ${b.x} ${to}`;
+  }
   if(x>b.x && Math.abs(y-to)>155){
     const sign=Math.sign(to-y),mid=(y+to)/2;
     return 'M'+x+' '+y+' h12 q12 0 12 '+(12*sign)+' V'+(mid-12*sign)+
@@ -403,14 +414,18 @@ function wires(){
   $('wires').innerHTML=graph.edges.map((e,i)=>{
     const a=node(e.from),b=node(e.to);
     if(!a||!b) return '';
-    const d=connectionPath(a,b);
-    const label=[e.outlet,e.when==='always'?'':e.when].filter(Boolean).join(' · ');
+    const peers=graph.edges.filter(w=>w.from===e.from&&w.to===e.to);
+    const offset=(peers.indexOf(e)-(peers.length-1)/2)*Math.min(58,300/peers.length);
+    const d=connectionPath(a,b,offset);
+    const text=[e.outlet,e.when==='always'?'':e.when].filter(Boolean).join(' · ');
+    const width=Math.floor((b.x-a.x-212)/7);
+    const label=e.outlet&&width>=3&&text.length>width?text.slice(0,width-1)+'…':text;
     const related=selection===e.from||selection===e.to;
     const source=evidence(e.from+(e.outlet?'/'+e.outlet:''));
     const active=source?.status==='completed'&&(e.when==='always'||String(source.output)===e.when.replace(/^only-/,''));
     return `<g data-edge="${i}" class="${selection===i?'selected':related?'related':''} ${active?'traversed':''} ${CycleEditor.issuesFor(e)?'brokenWire':''}"><title>${esc(e.from+(e.outlet?'.'+e.outlet:'')+' → '+e.to+'.'+e.port+' · '+e.when)}</title>
       <path class="link" d="${d}"/><path class="hit" d="${d}"/>
-      <text text-anchor="middle" x="${(a.x+208+b.x)/2}" y="${(a.y+b.y)/2+54}">${esc(label)}</text></g>`;
+      <text text-anchor="middle" x="${(a.x+208+b.x)/2}" y="${(a.y+b.y)/2+53+offset}">${esc(label)}</text></g>`;
   }).join('')+'<path class="preview" id="preview"/>';
 }
 function draw(){
@@ -782,7 +797,7 @@ function inspectNode(n){
     ${isContract?Contracts.summary(n):''}
     ${k==='human'?Forms.summary(n):''}
     <hr><div class="caps">Connections · ${links.length}</div>
-    ${links.map(({e,i})=>button('link'+i,e.from===n.id?'→ '+e.to+' · '+e.port:'← '+e.from+' · '+e.port,'item')).join('')}
+    ${links.map(({e,i})=>button('link'+i,(e.from===n.id?'→ '+e.to:'← '+e.from)+(e.outlet?' · '+e.outlet+' → ':' · ')+e.port,CycleEditor.issuesFor(e)?'item bad':'item')).join('')}
     ${locked?'':button('extractCycle','Package branch…','item edit extractLink')}
     ${locked?'':'<div class="row wrap">'+button('connect','Connect…','raised edit')+button('remove','Delete node','danger edit')+'</div>'}`;
   CycleEditor.mount(n);
@@ -1587,6 +1602,7 @@ function mode(list){
   focusSelection();
 }
 function key(e){
+  if(document.body.inert){e.preventDefault();return;}
   if($('modal').open||drag&&e.key!=='Escape') return;
   const cmd=e.metaKey||e.ctrlKey,k=e.key.toLowerCase();
   const input=e.target.matches('input,textarea,select');
@@ -1641,13 +1657,13 @@ function shortcuts(){
 window.studioUpdateReadiness=async()=>{
   document.activeElement?.blur();
   const {busy}=await api('update-readiness',{});
-  if(busy||$('send').disabled) return 'Wait for current work to finish, or pause the run before updating.';
+  if(busy||pendingWrites||$('send').disabled) return 'Wait for current work to finish, or pause the run before updating.';
   if(saving||window.studioSaveFailed) return 'Confirm the save before updating.';
   if($('modal').open||Inbox.dirty()||CycleEditor.active()) return 'Finish or close the open editor first.';
   const root=snapshot||{graph,saved,parents,locked,proposal,intent:$('intent').value};
   if([root,...root.parents].some(c=>!c.locked&&(JSON.stringify(c.graph)!==c.saved||c.proposal||c.intent?.trim())))
     return 'Save the graph and finish or clear any builder draft before updating.';
-  return '';
+  return 'ready:'+(document.body.dataset.savedDigest||'');
 };
 function init(){
   document.querySelectorAll('[data-icon]').forEach(el=>{

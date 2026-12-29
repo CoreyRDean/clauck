@@ -70,7 +70,9 @@ def build(destination, smoke=False):
         with zipfile.ZipFile(zip_path) as result:
             if result.testzip() is not None:
                 raise ValueError('ZIP readback failed')
-        print(hashlib.sha256(zip_path.read_bytes()).hexdigest(), zip_path.name)
+        from update_mac import identity
+        print('Bundle SHA-256', identity(app)['sha256'])
+        print('Archive SHA-256', hashlib.sha256(zip_path.read_bytes()).hexdigest(), zip_path.name)
     return app
 
 

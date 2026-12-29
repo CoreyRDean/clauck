@@ -99,6 +99,33 @@ class Extract(unittest.TestCase):
         self.assertEqual(self.exercise(entire['graph'], title=' abc ')['states']['cycle']['output'],
                          self.exercise(g, title=' abc ')['states']['card']['output'])
 
+    def test_keep_partial_terminal_and_detect_aggregate_or_positional_changes(self):
+        g = cycle('Original', [node('input','Input','input',0),step('a'),step('b'),step('c')],
+                  [('input','a'),('input','b'),('b','c')])
+        part = cycles.extract(g, ['a','b'], 'Part')
+        self.assertEqual(graph.interface(part['graph']),graph.interface(g))
+        run = self.exercise(part['graph'],input='hello')
+        self.assertEqual([run['states'][k]['output'] for k in ('a','c')],['hello','hello'])
+        self.replay(run)
+        whole = cycles.extract(g,['a','b','c'],'Whole')
+        child = whole['graph']['packages'][whole['pin']]
+        consumer = cycle('All', [node('s','S','input',0),
+            node('sub','Sub','cycle',1,out='object',pin=whole['pin']),step('use',kind='object')],
+            [('s','sub'),('sub','use')],[child])
+        next_child = deepcopy(child)
+        next_child['version']='2.0.0'
+        for n in next_child['nodes']:
+            if n['id'] in ['input','a']:
+                n['id']+='New'
+        for e in next_child['edges']:
+            if e['from']=='input':
+                e['from']='inputNew'
+            if e['to']=='a':
+                e['to']='aNew'
+        proposal = cycles.update(consumer,'sub',next_child)
+        self.assertFalse(proposal['error'])
+        self.assertEqual(len(proposal['changes']),2)
+
     def test_routes_and_required_conditions_remain_on_destination(self):
         g = cycle('Conditions', [
             node('ok','Allow', 'input', 0, out='boolean'), node('body','Body','input',0),
@@ -199,6 +226,32 @@ class Extract(unittest.TestCase):
                 next(n for n in parent['nodes'] if n['id']=='b')['config']['fields']=['missing']
             with self.assertRaisesRegex(ValueError,'no such upstream field'):
                 graph.validate(parent)
+
+    def test_builder_repairs_a_named_exit_only_against_supplied_target(self):
+        made = cycles.extract(examples.library()[0], ['headline','length'], 'Kit')
+        parent = made['graph']
+        child = deepcopy(parent['packages'][made['pin']])
+        child['version'] = '2.0.0'
+        next(n for n in child['nodes'] if n['id']=='length')['id']='size'
+        next(e for e in child['edges'] if e['to']=='length')['to']='size'
+        update = dict(id=made['id'],child=child)
+        draft = cycles.update(parent, made['id'], child)['graph']
+        draft['packages'] = {}
+        card = next(n for n in draft['nodes'] if n['id']=='card')
+        card['config'] = dict(retainedConfig=graph.digest(card['config']))
+        records = []
+        def propose(prompt,schema):
+            self.assertIn('requiredUpdate',prompt)
+            self.assertIn('size',prompt)
+            return dict(graph=graph.encode(draft).decode(),summary='Rewire',question=''), dict(simulated=True)
+        with self.assertRaisesRegex(ValueError,'missing output'):
+            builder.propose(parent,'Repair',propose,update=update)
+        next(e for e in draft['edges'] if e.get('outlet')=='length')['outlet']='size'
+        result = builder.propose(parent,'Repair',propose,records.append,update=update)
+        self.assertEqual(builder.reopen(records[0])['graph'],result['graph'])
+        self.assertIn(graph.digest(child),result['graph']['packages'])
+        self.assertEqual(self.exercise(result['graph'],title=' Tea ')['states']['card']['output'],
+                         self.exercise(parent,title=' Tea ')['states']['card']['output'])
 
     def test_save_then_explicit_successor_compare_conflict_and_reopen(self):
         host = app.Studio(self.home/'studio')

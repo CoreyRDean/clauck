@@ -119,6 +119,21 @@ class Channel:
         self.manifest = root / 'channel.json'
 
     @contextlib.contextmanager
+    def session(self, exclusive=False):
+        """Hold a shared lease in each local runtime, including a detached worker."""
+        with self.lock():
+            path = self.root / 'session.lock'
+            fd = os.open(path, os.O_CREAT | os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            st = os.fstat(fd)
+            require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_uid == os.getuid()
+                    and not st.st_mode & 0o077, 'Invalid installed session record.')
+            fcntl.flock(fd, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+            yield
+        finally:
+            os.close(fd)
+
+    @contextlib.contextmanager
     def lock(self):
         self.root.mkdir(mode=0o700, exist_ok=True)
         meta = self.root.lstat()
@@ -168,7 +183,10 @@ class Channel:
             # A crash can leave the durable receipt one step behind the atomic exchange.
             if self.target.exists() and fingerprint(self.target) == state['pending']['sha256']:
                 self.check(self.target, state['pending'])
-                state.update(previous=state['installed'], installed=state['pending'])
+                prior = state['installed']
+                if prior and prior['build'] > state['pending']['build']:
+                    prior = None
+                state.update(previous=prior, installed=state['pending'])
             elif state['installed']:
                 self.check(self.target, state['installed'])
             else:
@@ -205,10 +223,14 @@ class Channel:
             current, latest = state['installed'], state['latest']
             require(current and latest, 'No local installation record.')
             newer = latest if latest['build'] > current['build'] else None
+            self.check(self.target, current)
+            for record in (current, newer, state['previous']):
+                if record is not None:
+                    self.check(self.archive(record), record)
             return dict(current=current, update=newer, previous=state['previous'])
 
     def apply(self, action, expected, running):
-        with self.lock():
+        with self.session(exclusive=True), self.lock():
             state = self.state()
             current, latest = state['installed'], state['latest']
             require(action in ('install','update','rollback'), 'Unknown local operation.')
@@ -222,30 +244,50 @@ class Channel:
             desired = state['previous'] if action == 'rollback' else latest
             require(desired and desired['sha256'] == expected, 'Review the new build again.')
             require(action != 'update' or desired['build'] > current['build'], 'No newer build is available.')
+            require(action != 'rollback' or desired['build'] < current['build'], 'No older build is available.')
             source = self.archive(desired)
             self.check(source, desired)
             parent = self.target.parent
             require(parent.is_dir() and parent.resolve() == parent, 'Use a local Applications directory.')
-            with tempfile.TemporaryDirectory(prefix='.clauck-', dir=parent) as folder:
-                staged = Path(folder) / APP
+            require(os.access(parent, os.W_OK), 'Applications is not writable by this user.')
+            folder = Path(tempfile.mkdtemp(prefix='.clauck-', dir=parent))
+            preserve = False
+            try:
+                staged = folder / APP
                 shutil.copytree(source, staged, symlinks=True)
                 self.check(staged, desired)
                 if current:
                     self.check(self.target, current)
                 state['pending'] = desired
                 self.store(state)
+                new_inode = staged.lstat().st_ino
+                preserve = True
                 self.exchange(staged, self.target, bool(current))
                 sync(parent)
                 try:
                     self.check(self.target, desired)
                 except Exception:
-                    # The previous copy is still private and intact until verification finishes.
-                    if current and fingerprint(staged) == current['sha256']:
-                        self.exchange(staged, self.target, True)
+                    # Never remove or overwrite an unexpected Applications entry.
+                    if self.target.lstat().st_ino == new_inode:
+                        if current:
+                            self.check(staged, current)
+                            self.exchange(staged, self.target, True)
+                            self.check(self.target, current)
+                        else:
+                            self.exchange(self.target, staged, False)
                         sync(parent)
+                        state['pending'] = None
+                        self.store(state)
+                        preserve = False
                     raise
-                state.update(previous=current, installed=desired, pending=None)
+                if current:
+                    self.check(staged, current)
+                state.update(previous=None if action == 'rollback' else current, installed=desired, pending=None)
                 self.store(state)
+                preserve = False
+            finally:
+                if not preserve:
+                    shutil.rmtree(folder)
             return desired
 
 
