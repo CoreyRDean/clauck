@@ -398,6 +398,12 @@ class Engine:
             _require(_typed(node["out"], inputs[key]), "incorrect input type for " + key)
         _require(len(_json(inputs).encode()) <= 2_000_000, "Inputs exceed 2 MB")
         _require(type(step) is bool, "expected Boolean step")
+        # Check explicit pins before enqueue. Parallel model work must not see
+        # an invalid root collection, even when there is no independent pin.
+        import intake
+        for name, expected in intake.collection_inputs(plan).items():
+            if expected or "inference" in required:
+                intake.check_sources(inputs[name], expected)
         if "inference" in required:
             privacy.screen([graph, inputs])
         run_id = occurrence

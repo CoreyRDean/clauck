@@ -10,6 +10,7 @@
 
 ### Run and review
 
+- Compare selected originals against a separately retained inventory and SHA-256. Root collections are checked before scheduling parallel inference.
 - Open a completed evidence ZIP without importing it. Check its digest, inspect approved documents, and search current and superseded assessments.
 
 - Define structured output schemas. Use deterministic transforms, source checks, separate assessments and revision-bound approvals.

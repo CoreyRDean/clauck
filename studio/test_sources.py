@@ -64,6 +64,69 @@ class Sources(unittest.TestCase):
         self.assertEqual('failed',bad['states']['cycle/read']['status'])
         self.assertEqual(0,bad['states']['cycle/hold']['attempts'])
 
+    def test_separate_inventory_comparison(self):
+        import json
+        sources = [file(), file('Berries.md', 'First\r\nLast\r\n')]
+        def inventory(items):
+            text = json.dumps({s['name']: dict(bytes=len(s['text'].encode()),
+                              mode='0444',sha256=s['sha256']) for s in items}, indent=2) + '\n'
+            return dict(text=text, expected=intake.sha(text.encode()))
+        external = inventory(sources)
+        args = dict(files=sources, request='Group the observations.', comparison=external)
+        measured = self.studio.request('capture',args)['value']
+        self.assertEqual(measured['inventoryText'],external['text'])
+        self.assertEqual(measured['expectedInventorySHA'],measured['inventorySHA'])
+        self.assertEqual(measured['units'], list(reversed(sources)))
+        self.assertTrue(measured['control']['rejected'])
+        self.assertIn('not observed', measured['scope'])
+        self.assertNotIn('expectedInventorySHA', intake.selected(sources,'Inspect'))
+        for change in ({'files':sources[1:]}, {'files':sources+[file('more.txt')]},
+                       {'files':[file(text='\ufeffHeader\r\nEnd\n'),sources[1]]},
+                       {'comparison':dict(inventory(sources[1:]),expected=external['expected']),
+                        'files':sources[1:]}, {'comparison':None}, {'comparison':{}},
+                       {'comparison':dict(external,text=external['text'].strip())}):
+            with self.assertRaises(ValueError):
+                self.studio.request('capture',dict(args,**change))
+        with self.assertRaises(ValueError):
+            intake.check_sources(dict(measured,expectedInventorySHA='f'*64))
+        for change in (dict(rejected=1),dict(removedAt=999),dict(file='ghost.md'),dict(extra=True)):
+            with self.assertRaises(ValueError):
+                intake.check_sources(dict(measured, control=dict(measured['control'], **change)))
+        without = dict(measured)
+        without.pop('control')
+        with self.assertRaises(ValueError):
+            intake.check_sources(without)
+        self.assertFalse(list(self.studio.runs.iterdir()))
+
+    def test_reject_pinned_or_parallel_source_failures_before_admission(self):
+        import engine
+        value = intake.selected([file()], 'Check')
+        changed = copy.deepcopy(value)
+        changed['units'][0]['text'] = 'changed'
+        service = self.studio.engine
+        for pin, invalid in [('0'*64,value),(value['inventorySHA'],changed)]:
+            with self.assertRaises(ValueError):
+                service.create(example(pin),dict(input=invalid,other='sample'),[])
+        g = example()
+        g['nodes'].append(node('reviewer','Concurrent task','agent',1,380,'object',
+                              prompt='Format this note',fields=['title']))
+        g['edges'].append(dict(port='source',type='text',when='always',**{'from':'other','to':'reviewer'}))
+        graph.validate(g)
+        self.assertEqual(intake.collection_inputs(engine._Plan(g)),{'input':''})
+        with self.assertRaises(ValueError):
+            service.create(g,dict(input=changed,other='sample'),['inference'])
+        self.assertFalse(list(self.studio.runs.iterdir()))
+        rid = service.create(example(value['inventorySHA']),dict(input=value,other='sample'),[])
+        self.assertEqual(service.advance(rid)['status'],'waiting')
+
+    def test_conflicting_inventory_pins(self):
+        a = example('a'*64)
+        a['nodes'].append(node('another','Other check','check',1,330,out='object',op='sources',arg='b'*64))
+        a['edges'].append(dict(port='start',type='object',when='always',**{'from':'input','to':'another'}))
+        graph.validate(a)
+        with self.assertRaisesRegex(ValueError,'conflicting inventory'):
+            inspection.summary(a)
+
     def test_invalid_selection(self):
         for bad in [[],[file(),file()], [file(),file('orchard.txt')], [file('../wrong.md')],
                     [file('dir/path.md')],[file('zero.txt','')],[file('bad.txt','x\0z')],

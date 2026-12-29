@@ -102,8 +102,36 @@ def capture(directory, inventory_path, expected_sha256):
     return units
 
 
+def collection_inputs(plan):
+    """Offer capture only when an unmodified source reaches an inventory check."""
+    roots = {}
+    for key, node in plan.nodes.items():
+        if node['kind'] != 'check' or node['config']['op'] != 'sources':
+            continue
+        source = plan.edges[key][0][0]
+        while '/' in source and plan.nodes[source]['kind']=='input':
+            source = plan.edges[source][0][0]
+        if '/' not in source and plan.nodes[source]['kind']=='input':
+            roots.setdefault(source,[]).append(node['config']['arg'])
+    for pins in roots.values():
+        if len(set(pins) - {''}) > 1:
+            raise ValueError('One input has conflicting inventory digests')
+    return {key:next((pin for pin in pins if pin),'') for key,pins in roots.items()}
+
+
 def check_sources(value, pin=''):
     """Verify a portable text collection against the exact external inventory."""
+    _material(value, pin)
+    if 'control' in value or 'expectedInventorySHA' in value:
+        # Replay the control. An assertion supplied by a prepared JSON file
+        # cannot replace a verified mutation of these exact original bytes.
+        expected = _probe(value, pin)
+        if json.dumps(value.get('control'), sort_keys=True) != json.dumps(expected, sort_keys=True):
+            raise ValueError('Clipping control differs from the checked sources')
+    return value
+
+
+def _material(value, pin):
     if type(value) is not dict or not {'inventoryText', 'inventorySHA', 'units', 'ownerRequest'} <= value.keys():
         raise ValueError('Supply inventoryText, inventorySHA, units and ownerRequest')
     if not isinstance(value['ownerRequest'], str) or not value['ownerRequest'].strip():
@@ -114,6 +142,8 @@ def check_sources(value, pin=''):
     actual = sha(text.encode())
     if actual != value['inventorySHA'] or (pin and actual != pin):
         raise ValueError('Inventory does not match its digest')
+    if 'expectedInventorySHA' in value and value['expectedInventorySHA'] != actual:
+        raise ValueError('The recorded inventory digest differs from the measured value')
     manifest = json.loads(text, object_pairs_hook=unique)
     units = value['units']
     if (type(manifest) is not dict or type(units) is not list
@@ -137,7 +167,7 @@ def check_sources(value, pin=''):
     return value
 
 
-def selected(files, question):
+def selected(files, question, *, comparison=None):
     """Package explicitly selected bytes. Do not infer the contents of a directory."""
     if type(files) is not list or not 1 <= len(files) <= 256:
         raise ValueError('Select 1 to 256 source files')
@@ -159,6 +189,35 @@ def selected(files, question):
     result = dict(inventoryText=inventory, inventorySHA=sha(inventory.encode()),
                   units=sorted(units,key=lambda v:v['name']),ownerRequest=question,
                   scope='Only the selected files. Mode 0600 describes the private copy.')
+    if comparison is not None:
+        if type(comparison) is not dict or comparison.keys() != {'text', 'expected'}:
+            raise ValueError('Supply the inventory file and its separately retained SHA-256')
+        text, expected = comparison['text'], comparison['expected']
+        if type(text) is not str or not 0 < len(text.encode()) <= 262144:
+            raise ValueError('Select a UTF-8 inventory up to 256 KiB')
+        if type(expected) is not str or sha(text.encode()) != expected:
+            raise ValueError('The selected inventory does not match the expected SHA-256')
+        try:
+            original = json.loads(text, object_pairs_hook=unique)
+        except (ValueError, RecursionError):
+            raise ValueError('Select a valid Studio inventory without duplicate entries') from None
+        if type(original) is not dict or not 1 <= len(original) <= 256:
+            raise ValueError('Use an inventory of 1 to 256 files')
+        _names(original)
+        differences = []
+        for name in sorted(set(original) | set(manifest)):
+            if name not in manifest:
+                differences.append('Missing ' + name)
+            elif name not in original:
+                differences.append('Unexpected ' + name)
+            elif (type(original[name]) is not dict or
+                  any(original[name].get(k) != manifest[name][k] for k in ('bytes','sha256'))):
+                differences.append('Changed ' + name)
+        if differences:
+            raise ValueError(' · '.join(differences[:5]))
+        result.update(inventoryText=text, inventorySHA=sha(text.encode()), expectedInventorySHA=expected,
+                      scope='Selected names and bytes match the supplied inventory. '
+                            'Permissions came from the inventory and were not observed.')
     _control(result)
     return result
 
@@ -173,8 +232,7 @@ def prepare(directory, inventory, pin, question):
     return result
 
 
-def _control(result, pin=''):
-    check_sources(result, pin)
+def _probe(result, pin):
     # The control changes bytes but retains the last line of a multi-line source.
     from copy import deepcopy
     corrupt = deepcopy(result)
@@ -184,12 +242,16 @@ def _control(result, pin=''):
     index = max(0, last // 2) if last > 0 else len(value) // 2
     unit['text'] = value[:index] + value[index + 1:]
     try:
-        check_sources(corrupt, pin)
+        _material(corrupt, pin)
     except ValueError:
-        result['control'] = dict(removedAt=index, file=unit['name'], rejected=True,
-                                 retainedLastLine=last > 0 and index < last)
-    else:
-        raise ValueError('Clipping control failed')
+        return dict(removedAt=index, file=unit['name'], rejected=True,
+                    retainedLastLine=last > 0 and index < last)
+    raise ValueError('Clipping control failed')
+
+
+def _control(result, pin=''):
+    _material(result, pin)
+    result['control'] = _probe(result, pin)
     check_sources(result, pin)
 
 

@@ -2,14 +2,21 @@
 const Sources=(()=>{
   function controls(n,i,collections){
     if(!Object.hasOwn(collections,n.id)) return '';
-    if(collections[n.id]) return `<p>Use the prepared input for the pinned inventory.</p><pre>${esc(collections[n.id])}</pre>`;
+    const pin=collections[n.id];
+    const modes=pin?['Check against inventory','Prepared JSON']:['Select documents','Check against inventory','Prepared JSON'];
     return `<section class="capture" id="capture${i}">
       <h3>${esc(n.label)}</h3>
-      ${field('modeInput'+i,'Input method','Select documents',['Select documents','Prepared JSON'])}
+      ${field('modeInput'+i,'Input method',modes[0],modes)}
       <div id="selectDocs${i}">
         ${field('request'+i,'What do you want to accomplish?', '',4)}
         <label>Text and Markdown files<input type="file" id="docs${i}" multiple accept=".txt,.md"></label>
-        <p>Choose all the originals together. Studio checks the selected files on this Mac. It cannot check for files left out of the selection.</p>
+        <p>Choose all the originals together. The selection alone cannot detect omitted files.</p>
+        <div id="proofBox${i}" class="archive" hidden>
+          <label>Original inventory<input type="file" id="inventory${i}" accept=".json,application/json"></label>
+          <label>${pin?'Inventory SHA-256 pinned in graph':'Expected inventory SHA-256'}
+            <input id="pin${i}" value="${esc(pin)}" ${pin?'readonly':''} spellcheck="false" autocomplete="off"></label>
+          <p>Use the full inventory digest kept separately. Studio checks names and bytes. The picker cannot check the original file permissions.</p>
+        </div>
         ${button('freeze'+i,'Check selected files')}
         <p id="result${i}" role="status"></p><div id="inspectDocs${i}"></div>
       </div></section>`;
@@ -17,40 +24,40 @@ const Sources=(()=>{
   function bind(i,fields,blocked,update){
     const mode=$('modeInput'+i),raw=$('value'+i),picker=$('docs'+i),request=$('request'+i);
     const result=$('result'+i),preview=$('inspectDocs'+i),freeze=$('freeze'+i);
-    fields.push(mode,picker,request,freeze);
+    const proof=$('proofBox'+i),inventory=$('inventory'+i),pin=$('pin'+i);
+    fields.push(mode,picker,request,freeze,inventory,pin);
     const token='files'+i;
-    let saved='',serial=0, captured='';
+    let saved='',serial=0,previous='';
     $('fileInput'+i).before($('capture'+i));
     function invalidate(){
       serial++;
-      captured='';
       result.textContent='Check the files to prepare this input.';
       preview.replaceChildren();
       freeze.disabled=false;
-      if(mode.selectedIndex===0){blocked.add(token);raw.value='';}
+      if(mode.value!=='Prepared JSON'){blocked.add(token);raw.value='';}
       update();
     }
     function toggle(){
-      const selecting=mode.selectedIndex===0;
+      const selecting=mode.value!=='Prepared JSON';
+      proof.hidden=mode.value!=='Check against inventory';
       $('fileInput'+i).hidden=selecting;
       $('selectDocs'+i).hidden=!selecting;
       serial++;
       freeze.disabled=false;
       if(selecting){
-        saved=blocked.has(i)?'':raw.value;
+        if(previous==='Prepared JSON') saved=blocked.has(i)?'':raw.value;
         blocked.delete(i);
-        raw.value=captured;
-        if(!captured) blocked.add(token);
+        invalidate();
       }else{
         raw.value=saved;
         blocked.delete(token);
       }
+      previous=mode.value;
       update();
     }
     mode.onchange=toggle;
-    request.oninput=picker.onchange=invalidate;
+    request.oninput=picker.onchange=pin.oninput=inventory.onchange=invalidate;
     toggle();
-    invalidate();
     click('freeze'+i,async()=>{
       invalidate();
       const id=serial;
@@ -74,13 +81,27 @@ const Sources=(()=>{
           if(!current()) return;
           files.push({name:f.name,text,sha256});
         }
-        const receipt=await api('capture',{request:request.value,files});
+        const input={request:request.value,files};
+        if(!proof.hidden){
+          const selectedInventory=inventory.files[0];
+          const expected=pin.value.trim().toLowerCase();
+          if(!selectedInventory||!selectedInventory.size||selectedInventory.size>262144)
+            throw Error('Choose a Studio inventory JSON file up to 256 KiB.');
+          if(!/^[0-9a-f]{64}$/.test(expected)) throw Error('Supply the full expected SHA-256.');
+          const bytes=await selectedInventory.arrayBuffer();
+          if(!current()) return;
+          let text;
+          try{text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);}
+          catch{throw Error('Use a UTF-8 inventory.');}
+          input.comparison={text,expected};
+        }
+        const receipt=await api('capture',input);
         if(!current()) return;
         preview.innerHTML=`<details><summary>Review original documents</summary><div class="reading" tabindex="0">${Evidence.documents(receipt.value)}</div></details>
           <details><summary>Review copy · ${esc(receipt.digest.slice(0,12))}</summary><pre>SHA-256 ${esc(receipt.digest)}</pre></details>
           <p>The local Codex route allows 65,536 bytes per prompt including instructions and earlier results. Larger requests will stop without truncation.</p>`;
-        result.textContent=files.length+(files.length===1?' document · ':' documents · ')+receipt.bytes.toLocaleString()+' bytes · shortened copy rejected';
-        raw.value=captured=JSON.stringify(receipt.value);
+        result.textContent=(input.comparison?'Inventory matched · ':'Selection only · ')+files.length+(files.length===1?' document · ':' documents · ')+receipt.bytes.toLocaleString()+' bytes · shortened copy rejected';
+        raw.value=JSON.stringify(receipt.value);
         blocked.delete(token);
         $('error').hidden=true;
         update();

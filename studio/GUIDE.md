@@ -119,6 +119,18 @@ Replace `DIGEST` with the independently retained SHA-256 before verifying.
 
 The verification command reports the verified count and digest. Reading files is a point-in-time check. Stop writers before capture. Compare again before a decision. A document missing from both the inventory and the directory remains unknown.
 
+### Compare the selection in Studio
+
+Connect an object input directly to a **Check** step with operation `sources`. A pinned Cycle may contain that check. Choose **Run**.
+
+1. In **Input method**, choose **Check against inventory**. Enter your request and select the original files together.
+2. Select the original inventory JSON. Paste the SHA-256 you kept separately. If the check pins that digest in **Argument**, Studio fills the field and locks it.
+3. Choose **Check selected files**. Read the comparison and originals. Confirm the expected and measured inventory digests. An edit requires a new check.
+
+The picker compares names and bytes. It cannot read the original permissions or detect an omission from both the selection and the inventory. Use the Terminal procedure to compare file modes. An expected digest in an input is a claim. A graph pin supplies a separate check.
+
+**Select documents** makes a local inventory of the selection alone. That option is unavailable for a pinned inventory. **Prepared JSON** accepts a private input assembled earlier. Before a model can start, Studio checks root collections wired directly to source checks, including those inside a child. For later transformations, connect the check upstream of each step that needs the verified data.
+
 ## Write a bounded transform
 
 Select **Script**, set the operation to **program**, and choose **object** as the output. Connect one text port named `title`. Paste this JSON into **Argument**.

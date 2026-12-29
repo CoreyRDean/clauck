@@ -201,7 +201,10 @@ class Studio:
             return archive_reader.inspect(data)
         if op == 'capture':
             import intake
-            value = intake.selected(data['files'], data['request'])
+            graph.require(data.keys() in ({'files','request'}, {'files','request','comparison'})
+                          and ('comparison' not in data or type(data['comparison']) is dict),
+                          'Supply selected files and an optional inventory comparison')
+            value = intake.selected(data['files'], data['request'], comparison=data.get('comparison'))
             return dict(value=value, bytes=len(graph.encode(value)), digest=graph.digest(value))
         if op == 'contract':
             envelope = graph.loads(data['raw'])

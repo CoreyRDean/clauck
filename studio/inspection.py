@@ -4,6 +4,7 @@ import math
 
 import engine
 import graph
+import intake
 import packet
 
 
@@ -35,20 +36,6 @@ def parse_inputs(g, raw):
     return values
 
 
-def collection_inputs(plan):
-    """Offer capture only when an unmodified source reaches an inventory check."""
-    roots = {}
-    for key, node in plan.nodes.items():
-        if node['kind'] != 'check' or node['config']['op'] != 'sources':
-            continue
-        source = plan.edges[key][0][0]
-        while '/' in source and plan.nodes[source]['kind']=='input':
-            source = plan.edges[source][0][0]
-        if '/' not in source and plan.nodes[source]['kind']=='input':
-            roots.setdefault(source,[]).append(node['config']['arg'])
-    return {key:next((pin for pin in pins if pin),'') for key,pins in roots.items()}
-
-
 def summary(g):
     plan = engine._Plan(g)
     calls = []
@@ -60,7 +47,7 @@ def summary(g):
         if node['kind'] == 'human':
             gates.append(dict(node=key, prompt=node['config']['prompt'],
                               mode=node['config'].get('form',{}).get('mode','approval')))
-    return dict(collections=collection_inputs(plan), turns=sum(x['turns'] for x in calls), calls=calls, gates=gates,
+    return dict(collections=intake.collection_inputs(plan), turns=sum(x['turns'] for x in calls), calls=calls, gates=gates,
                 expanded=len(plan.nodes), revisions=engine.MAX_REVISIONS, retries=engine.MAX_RETRIES)
 
 
@@ -76,7 +63,6 @@ def originals(run, plan, contributors):
                       'Original input changed')
         collection = False
         if type(value) is dict and 'inventoryText' in value:
-            import intake
             try:
                 intake.check_sources(value)
                 collection = True
