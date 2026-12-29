@@ -41,15 +41,22 @@ def _verify(run, models):
                   and created['request'] == request(run['graph'], run['inputs'], run['grants'],
                                                     created['step'], initial), 'Changed model attempt limit')
     used, current = 0, None
+    attempts = dict.fromkeys(models, 0)
+    issued = set()
     for e in run['events']:
         name = e['event']
         if name == 'started' and e['node'] in models:
             used += 1
+            attempts[e['node']] += 1
+            graph.require(valid(e['attempt']) and e['attempt'] == attempts[e['node']],
+                          'Invalid model attempt sequence')
             graph.require(used <= maximum and current is None, 'Model attempt over limit')
         elif name == 'limited':
             graph.require(current is None and used == maximum and e['node'] in models
                           and e['maximum'] == maximum and valid(e['maximum'])
-                          and re.fullmatch('[0-9a-f]{64}', e['hold']), 'Invalid model hold')
+                          and re.fullmatch('[0-9a-f]{64}', e['hold']) and e['hold'] not in issued,
+                          'Invalid or repeated model hold')
+            issued.add(e['hold'])
             current = (e['node'], e['hold'])
         elif name == 'extend':
             graph.require(current and current[1] == e['hold'] and not e['node']
@@ -62,7 +69,8 @@ def _verify(run, models):
             current = None
     expected = dict(initial=initial, maximum=maximum, used=used)
     graph.require(graph.encode(run['callBudget']) == graph.encode(expected) and
-                  sum(run['states'][k]['attempts'] for k in models) == used, 'Model attempt count mismatch')
+                  all(valid(run['states'][k]['attempts']) and run['states'][k]['attempts'] == n
+                      for k, n in attempts.items()), 'Model attempt count mismatch')
     if current:
         hold = run['callHold']
         graph.require(re.fullmatch('[0-9a-f]{32}', hold['token']) and

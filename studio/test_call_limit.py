@@ -107,6 +107,36 @@ class Limits(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 packet.evidence(wrong)
 
+    def test_replay_cannot_reuse_an_earlier_hold(self):
+        rid=self.create(0)
+        for _ in range(2):
+            held=self.service.advance(rid)
+            self.service.action(rid,'extend',token=held['callHold']['token'],add=1)
+        done=self.service.advance(rid)
+        packet.evidence(done)
+        holds=[e for e in done['events'] if e['event'] in ('limited','extend')]
+        self.assertEqual(len(holds),4)
+        for e in holds[2:]:
+            e['hold']=holds[0]['hold']
+        with self.assertRaisesRegex(ValueError,'hold'):
+            packet.evidence(done)
+
+    def test_caps_reconcile_each_model_before_execution(self):
+        import call_limit
+        rid=self.create(1)
+        held=self.service.advance(rid)
+        for tamper in ('swap','skip','boolean'):
+            bad=copy.deepcopy(held)
+            if tamper=='swap':
+                bad['states']['left']['attempts']=0
+                bad['states']['right']['attempts']=1
+            elif tamper=='skip':
+                next(e for e in bad['events'] if e['event']=='started' and e['node']=='left')['attempt']=2
+            else:
+                bad['states']['left']['attempts']=True
+            with self.subTest(tamper=tamper),self.assertRaisesRegex(ValueError,'attempt'):
+                call_limit.verify(bad, {'left','right'})
+
     def test_review_repair_does_not_refund_calls(self):
         g=cycle('Review', [
             node('note','Note','input',0),
