@@ -9,7 +9,7 @@ It has no default adapter or background service.
 
 1. Call `rid = engine.create(graph, inputs, grants)`. Supply exactly the root input IDs
    and their typed JSON values. Use `[]` for local computation and `["inference"]` to
-   permit agent and review calls. Creation validates grants across pinned children.
+   permit agent, review and model-designed human form calls. Creation validates grants across pinned children.
    It writes the initial snapshot and returns a 32-character lowercase hex ID.
 2. Call `engine.advance(rid, step=False)` on a worker thread. It blocks until the run
    finishes, pauses, or has no more independent work. With `step=True` it dispatches at
@@ -25,7 +25,7 @@ Snapshots contain `id`, `graph`, `digest`, `inputs`, `grants`, `status`, `states
 Each state has a status and counts for attempts, retries and revisions. Completed
 states have `output` and `version`. The `versions` map records active source versions by
 input port. Waiting states expose `candidate` and `token`. Inspect individual states
-for simultaneous holds. At rest, uncertain takes precedence over failed, then waiting.
+for simultaneous holds. At rest, uncertain takes precedence over limited, failed and waiting in that order.
 An explicit pause persists across restarts. Completed, cancelled and rejected runs
 are terminal. Invalid transitions and stale tokens raise `ValueError`. Storage errors
 propagate to the caller.
@@ -34,7 +34,9 @@ propagate to the caller.
 | --- | --- |
 | `pause` | Let dispatched work settle. Stop further dispatch. |
 | `resume` | Clear a pause. All unresolved holds still apply. |
-| `cancel` | End the run. Signal active adapters and discard late results. |
+| `cancel` | Stop new reservations. Signal active adapters and discard late results. An admitted call can still reach the provider. |
+| `extend` | Supply the current hold token and a positive integer `add`. A second grant needs a new hold. |
+| `respond` | Supply the gate token, exact `candidate` digest and validated `answers` object. This supplies data only. |
 | `approve` | Supply the waiting human node and its current token. Forward the exact candidate. |
 | `reject` | Supply the waiting human node and token. End the run. |
 | `revise` | Supply a waiting human node with a configured target, or a denied review node, and its token. A human revision needs a nonblank note. |
@@ -44,6 +46,13 @@ Notes are limited to 4,000 characters. A node has two retries per run. A target
 has two revisions per run, shared across its gates. Invalidation preserves these
 counters. A denied review requires revision. There are no automatic model retries.
 At a limit, cancel the run or inspect the failure before starting a new run.
+
+When `call_limit` is set on creation, protocol 4 records the starting limit
+and every extension. Use an integer from 0 to 100,000. Each model start
+reserves one attempt, even if preflight fails. Recovery never refunds it.
+A held run may have unrelated human decisions waiting. Resolving them can
+invalidate the hold. Refresh before extending. The verifier checks sequential
+attempts for every model step, the aggregate count and single-use tokens.
 
 ## Branches and decisions
 
@@ -73,9 +82,11 @@ The adapter owns isolation, timeouts, spending controls and cost reporting.
 Return JSON objects. The engine records valid provenance even when output validation
 fails. Keep credentials out of responses, provenance and error messages.
 
-Agent output must have exactly the configured string fields. Each review criterion
-gets a separate call with only its criterion, the artifact and its target version,
-plus evaluation instructions and a strict schema. Return exactly a boolean `pass`,
+Agent output must match the exact fields and optional versioned JSON contract.
+Each criterion gets a separate call with that criterion, the artifact, its
+target version and source context. Context can include original inputs,
+revision feedback, relevant decisions, an attached report or a derived
+supporting artifact. See [Node reference](NODES.md). Return exactly a boolean `pass`,
 a string `evidence` and a nonblank string `feedback`. Evidence must be a nonblank,
 case-sensitive substring of one artifact field value. The engine checks the literal
 quote. The reviewer judges relevance. Each assessment records its criterion,
@@ -84,7 +95,7 @@ response fails the attempt. A retry resumes at the unfinished criterion.
 
 ## Persistence and recovery
 
-Keep `<id>.json`, `<id>.lock` and `<id>.worker` together on a local filesystem.
+Keep `<id>.json`, `<id>.head`, `<id>.lock` and `<id>.worker` together on a local filesystem.
 The worker lock serializes advances. A separate short file lock protects each
 snapshot transaction so reads and actions can proceed during computation. Every
 dispatch is durable before execution. Each result commits separately. A transaction

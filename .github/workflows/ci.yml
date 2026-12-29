@@ -39,7 +39,7 @@ jobs:
       - name: Python linting (ruff)
         run: |
           pip install ruff --quiet
-          ruff check --select=E9,F lib/scheduler.py lib/dag-runner.py lib/clauck lib/sizing.py
+          ruff check --select=E9,F lib/scheduler.py lib/dag-runner.py lib/clauck lib/sizing.py studio
           echo "ruff passed"
 
       - name: Plugin + marketplace version drift check
@@ -115,7 +115,18 @@ jobs:
           /usr/bin/python3 -m unittest discover tests -v
           echo "All unit tests passed"
 
+      - name: Verify Studio and package the Mac preview locally
+        run: |
+          /bin/zsh -n Clauck.command
+          CLAUCK_TEST_LOOPBACK=1 /usr/bin/python3 -B -m unittest discover -s studio -v
+          /usr/bin/python3 -B studio/package_mac.py "$RUNNER_TEMP/studio.zip"
+          /usr/bin/ditto -x -k "$RUNNER_TEMP/studio.zip" "$RUNNER_TEMP/source"
+          cd "$RUNNER_TEMP/source/Clauck Studio"
+          /usr/bin/shasum -a 256 -c SHA256SUMS
+          /usr/bin/python3 -B studio/build_mac.py "$RUNNER_TEMP/preview"
+          /usr/bin/codesign --verify --deep --strict "$RUNNER_TEMP/preview/Clauck Studio.app"
+
       - name: Dry-run install
         run: |
-          bash install.sh --dry-run --yes 2>&1 | tail -20
+          bash install.sh --dry-run --yes
           echo "Dry-run passed"

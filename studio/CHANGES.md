@@ -1,12 +1,24 @@
 # Studio changes
 
-## Unreleased preview
+## Unreleased Mac preview
 
-- Added a local graph editor, structured outline, versioned JSON snapshots and conversational proposals.
-- Added typed routing, bounded iteration, pure transforms, nested pins, human review and independent model assessments.
-- Added resumable journals, private evidence export and offline replay.
-- Added an optional restricted local Codex adapter and an opt-in private GitHub reader.
-- Preserved the scheduler interface. Fixed the legacy installer preview so it stops before filesystem and LaunchAgent changes.
-- Updated cost test dates to stay inside the default reporting window.
+### Build a Cycle
 
-Legacy release notes remain on [GitHub Releases](https://github.com/CoreyRDean/clauck/releases).
+- Use the Mac window or launch the editor in a browser. The graph, text outline and JSON editor operate on the same definition.
+- Draft an edit from natural language. Inspect the exact Codex message, choose whether to keep the proposal and compare each revision before applying it.
+- Connect typed ports, run parallel branches, join conditional inputs and repeat a pinned child up to 25 times. Fork and repin one consumer at a time.
+
+### Run and review
+
+- Define structured output schemas. Use deterministic transforms, source checks, separate assessments and revision-bound approvals.
+- Build forms by hand or let an agent arrange or design them. Compare alternatives, edit inputs and save private drafts in the decision inbox.
+- Limit model attempts per run. Pause, cancel, reconcile interrupted work and recover unaffected results. Earlier unmarked runs require an explicit check before continuing.
+- Verify original text, selected documents and full evidence archives. Recheck local deliveries without dispatching another copy.
+
+### Access and compatibility
+
+- Added optional personal Codex inference and an opt-in private GitHub registry reader. The bundled examples and tests use no private catalog.
+- Added local screening for common credential formats. Inspect sensitive materials yourself before sharing.
+- Kept the earlier scheduler separate. Its installer preview now exits before changing files or services. Updated relative cost test dates and added an offline dependency comparison.
+
+The Mac build is locally signed. A public release, notarization and migration of existing jobs remain separate decisions. Earlier release notes are on [GitHub Releases](https://github.com/CoreyRDean/clauck/releases).

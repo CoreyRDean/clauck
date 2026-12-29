@@ -1,45 +1,67 @@
 # Clauck Studio
 
-Build and run workflows on your Mac. Connect a few steps, inspect the results, and decide where a person must take over. Each workflow is a **Cycle** you can save as a JSON file and reuse inside another Cycle.
+Build a workflow on your Mac. Describe what you want, edit the graph, and decide which steps need a person. Each saved workflow is a **Cycle**. Pin it inside another Cycle to reuse the same version.
 
-**Preview · macOS · MIT.** Studio opens in your browser and keeps run history on your Mac. You can edit graphs and run deterministic steps without an AI account. Optional agent and reviewer steps use the local Codex CLI and send their inputs to OpenAI.
+**Open-source preview for macOS · [MIT](LICENSE)**
 
-![A title flows through a pinned text cleanup Cycle, then splits into a headline and a character count before the two join into a card.](docs/studio.png)
+The editor and deterministic steps work offline. Optional Codex calls send the prompts, schemas and selected workflow data to OpenAI. The builder shows its exact message before you send it. Studio keeps local files in plaintext.
 
-## Try it in two minutes
+![A pinned Clean text Cycle feeds a headline and a character count in parallel. Compose card combines their outputs.](docs/studio.png)
 
-Use a checkout that contains `Clauck.command`. You need macOS, a modern browser and the system Python 3.9 or later from Apple’s Command Line Tools. No Python or JavaScript packages are required.
+## Start locally
+
+Use a reviewed checkout or the Studio source bundle. You need Apple’s Command Line Tools with `/usr/bin/python3` 3.9 or later. There are no Python or JavaScript packages to install.
+
+**Try it in a browser** from the folder that contains `Clauck.command`.
 
 ```sh
 ./Clauck.command
 ```
 
-1. Open **Title workshop**. Select **Clean text**, then **Open pinned graph**. Return with the breadcrumb.
-2. Enter **Add a human gate** in the Local builder. Review the changes and select **Apply revision**.
-3. Select **Run**. Enter `Herb garden` and select **Start run**.
-4. At the gate, check for `HERB GARDEN · Source length 11`. Approve or reject this local result.
-5. After approval, download the private evidence ZIP. Keep it outside shared folders.
+**Build the Mac app** on macOS 14 or later with the Apple Swift toolchain and macOS SDK. Pick a new output folder. The local build signs the app with an ad hoc signature and creates a ZIP for inspection. It has no Developer ID signature or notarization.
 
-Select **Save** to keep this definition. Select **Graphs** to open a saved version. Use **Runs** to return to a waiting run. To stop Studio, press Control-C in Terminal. A restart opens a new browser session. It never resumes work automatically.
+```sh
+/usr/bin/python3 -B studio/build_mac.py "$HOME/Clauck-Preview"
+open "$HOME/Clauck-Preview/Clauck Studio.app"
+```
 
-## Make it yours
+Both launchers use the same workspace. Neither installs a scheduler.
 
-- Drag between ports to connect nodes. Click a wire to edit the input name or condition. Use **Outline** for keyboard navigation.
-- Try **Trim text, uppercase it, then ask for approval** in Local mode. Follow with **Rename step1 to Clean**. Local mode understands a limited set of commands.
-- For free-form requests, select **Codex**. Review the data-sharing prompt. Inspect the proposed changes before applying them. A proposal cannot run a Cycle.
-- Open **Review router** to try a Boolean branch. **Field notes** demonstrates structured generation, an offline lookup, a separate review and a human decision.
-- Open a pinned graph, choose **Fork to edit**, make a change, then **Pin to parent**. Undo restores the previous pin. Save to retain the new parent.
+## Make your first Cycle
 
-## Before you enable inference
+1. In **Title workshop**, select **Clean text** and choose **Open pinned graph**. Return with the breadcrumb.
+2. Type `Add a human gate` in the **Local** builder. Check **Exact changes**, then choose **Apply revision**.
+3. Choose **Save**, then **Run**. Enter `Herb garden` and choose **Start run**.
+4. Open **Inbox** if the gate is not already visible. Check for `HERB GARDEN · Source length 11`. Approve that result or leave it waiting.
+5. Return to the run in **Runs**. After approval, choose **Save verified copy** to write and reopen a private evidence ZIP.
 
-Studio checks personal ChatGPT sign-in and remaining capacity before each turn. The default adapter stops on unknown limits, spendable credits or an unsupported CLI. It has no API-key or alternate-provider fallback. [Read the exact eligibility rules and limitations](studio/ADAPTER.md).
+## Ask people for more than approval
 
-Only use data you are allowed to send. A separate model assessment can be wrong. The person at the gate approves the displayed result only. A completed graph grants no authority to publish, spend or deploy.
+Open **Graphs → Compare two drafts**. Enter two short paragraphs and run the Cycle. Two requests can wait together. Choose a draft, add feedback, or edit settings. **Save & next** keeps a private draft while you work through the queue.
 
-## Storage and compatibility
+![A Human Gate shows two fictional bakery descriptions side by side, a feedback box and two pending requests.](docs/gates.png)
 
-Studio binds to a random loopback port. Keep its Terminal URL private. Definitions and journals are plaintext under `~/Library/Application Support/Clauck Studio/`. Back up that directory with Studio stopped. To try another workspace, run `./Clauck.command --home /path/to/private-folder` with an owner-only folder.
+Design your own form in the inspector. A model can also arrange questions or design a response form from the actual inputs. Studio validates and renders standard controls. A form answer supplies data. A separate approval binds a decision to an exact revision. See [Human Gates](studio/GATES.md).
 
-The [legacy scheduler](https://github.com/CoreyRDean/clauck/blob/main/LEGACY.md) uses Claude Code, a LaunchAgent and full user permissions. Studio does not install it, load its jobs or change its schedules. The legacy installer is unnecessary for Studio. [Inspect existing Markdown definitions without executing them](studio/GUIDE.md#inspect-older-jobs).
+## Explore the editor
 
-[User guide](studio/GUIDE.md) · [Architecture](studio/ARCHITECTURE.md) · [Engine](studio/ENGINE.md) · [Private registries](studio/REGISTRY.md) · [Changes](studio/CHANGES.md) · [Project contract](https://github.com/CoreyRDean/clauck/blob/main/INTENT.md) · [License](LICENSE)
+- Drag a wire from an output to a step. Select it to change the port name or condition. Use **Outline** to work from a keyboard.
+- In **Review router**, try the two sides of a Boolean branch. In **Field notes**, inspect a typed agent response, a deterministic lookup, a separate assessment and a final human decision.
+- Select **Codex** for free-form edits. Inspect the data, optional storage and proposed changes before applying them. You can follow up on a proposal. Applying it never starts a run.
+- Open a child, select **Fork to edit**, make a change and select **Pin to parent**. Undo restores the earlier pin. Existing runs keep their original definition.
+
+## Before you enable Codex
+
+The current adapter requires the pinned Apple Silicon Codex CLI and an eligible personal ChatGPT login. The standard route holds on unknown allowance or spendable credits. It has no API-key, paid tier or alternative provider fallback. A separate guarded trial carries a risk of spending existing credits if shared capacity runs out. **Keep live use off if you require a guarantee of zero charges.** Read [eligibility, privacy and limitations](studio/ADAPTER.md).
+
+Only use data you are allowed to send. A second model opinion can be wrong. Review the original evidence. A completed Cycle gives no authority to publish, spend or deploy.
+
+## Own your workspace
+
+Keep the loopback address private. Back up `~/Library/Application Support/Clauck Studio/` with Studio stopped, including all lock files. Use `./Clauck.command --home /path/to/private-folder` to choose another owner-only folder. Stop the browser server with Control-C. Reopen saved work in **Graphs** or **Runs**. Startup never resumes a run automatically.
+
+The [earlier scheduler guide](https://github.com/CoreyRDean/clauck/blob/ca97faed9dabc5f59b18ff95de7ed6ffc4599779/README.md) describes the separate Claude Code runtime. It uses a LaunchAgent with full user permissions. Existing jobs remain in place. Studio can [inspect selected Markdown jobs offline](studio/GUIDE.md#inspect-older-jobs).
+
+[User guide](studio/GUIDE.md) · [Node reference](studio/NODES.md) · [Architecture and builds](studio/ARCHITECTURE.md) · [Engine](studio/ENGINE.md) · [Private registries](studio/REGISTRY.md) · [Changes](studio/CHANGES.md)
+
+The repository contains a proposed Studio amendment to `INTENT.md`. The existing scheduler contract remains in force. Retain the MIT notice when redistributing Studio. Review licenses and permissions separately for every imported Cycle, source file and output.

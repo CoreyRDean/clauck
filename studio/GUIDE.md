@@ -2,7 +2,9 @@
 
 ## Launch a private workspace
 
-Run `./Clauck.command` from the repository root. Use `--no-open` to print a local address without opening the browser. Open the entire address in a private browser window on the same Mac. Keep its fragment private. Closing a tab leaves the server running. Control-C stops the server after active workers settle.
+Open the [locally built Mac app](../README.md#start-locally) or run `./Clauck.command` from the checkout or source bundle. In the app, use **File → Open Graph** to inspect a file, **Command-S** to save and **Command-I** for the inbox. Save your graph and pending forms before switching sessions or quitting. If Studio cannot confirm a save, check the last saved snapshot before continuing.
+
+For the browser launcher, add `--open /path/to/graph.json` to select a graph. Use `--no-open` to print a local address without opening the browser. Open the entire address in a private browser window on the same Mac. Keep its fragment private. Closing a tab leaves the server running. Control-C stops the server after active workers settle.
 
 Studio requires an owner-only home. If a shared directory causes an error, select a new private directory. Do not put journals in a public checkout. For backup or rollback, stop Studio, preserve the whole home, then open a separate copy with `--home`. The old scheduler has a different installation and home.
 
@@ -12,7 +14,7 @@ Start with a graph in **Graphs** or choose **New graph**. Save creates a content
 
 Drag a node to move it. Drag an output to the next node. Select a wire to give the destination port a unique name. Branch a Boolean wire by changing **Follow wire** to true or false. A join waits for every predecessor and reads the active ports. If all incoming paths skip, the join skips too. Arbitrary back edges fail validation. Use a loop for bounded repetition.
 
-Select **Outline** to reach nodes and wires without a pointer. Use **Connect** in the inspector to add a wire. Arrow keys move a selected node. Hold Shift for ten-pixel increments. Press F to fit, Command-Z to undo and Shift-Command-Z to redo. Open the keyboard menu for more controls.
+Select **Outline** to reach nodes and wires without a pointer. Use **Connect** in the inspector to add a wire. Arrow keys move a selected node. Hold Shift for ten-pixel increments. Press F to fit, Command-Z to undo and Shift-Command-Z to redo. Keep focus inside the graph or outline for graph shortcuts. Open the keyboard menu for more controls. Conditions `only-true` and `only-false` require a matching input before the step can use its other ports.
 
 **Fork to edit** creates a distinct child definition. **Pin to parent** changes only the selected instance. The parent must validate. Undo before saving or reopen a previous parent snapshot to roll back. Running instances retain their original graph.
 
@@ -24,7 +26,15 @@ The local parser supports a short sequence of text operations. Try these request
 2. `Rename step1 to Clean`
 3. `Add a human gate`
 
-Unknown commands leave the draft unchanged. Codex mode can propose more complex changes. It sends the current root graph, a package summary and your request to the selected personal route after confirmation. It does not send run history. A follow-up can edit a pending proposal. Check the full diff, especially prompts, branches, gates and inferred permissions. Discard a proposal if a question remains unresolved.
+Unknown local commands leave the draft unchanged. Select **Codex** for free-form requests. For example, ask for a text input, a trim step, a check for blank text and a human review. Then ask to count the trimmed characters in parallel.
+
+1. Choose **Exact prompt and output schema**. Review the request, root layout, labels, port names and package summaries. A clarification includes the previous question and request. Studio leaves out run history and child definitions.
+2. Enable **Include editable node settings** only to send current prompts, form definitions or rules. Settings over 1,024 bytes stay local. Hidden settings appear as digests. The model must preserve those references to keep the existing configuration.
+3. Decide separately whether to **Keep a private proposal receipt**. This saves the full original graph, request and exact reply on disk. With the option off, copy or apply the proposal before closing the session.
+4. Choose **Send one turn**. The preview expires after five minutes. Studio checks the reviewed message and consumes the confirmation once. A failure needs fresh review. Never assume a lost response was free.
+5. Check **Exact changes**, especially removed gates, routes, pins, prompts and grants. Ask a follow-up or choose **Discard** or **Apply revision**. To revisit a saved receipt, open **Graphs → Local proposals**. Reopening verifies the recorded reply without another turn.
+
+The preview applies to a single builder request. Grants and caps for a running Cycle are separate. Read [eligibility and cost](ADAPTER.md#eligibility-and-cost) first.
 
 ## Operations
 
@@ -32,22 +42,27 @@ Unknown commands leave the draft unchanged. Codex mode can propose more complex 
 | --- | --- |
 | Input | Supply a text, Boolean, number, object or array at launch. |
 | Script | Select a built-in operation. No shell, Python source or filesystem access. |
-| Check | Assert nonempty, equals or contains. Forward the value on success. |
+| Check | Assert nonempty, equals, contains, a schema or a source inventory. Forward the value on success. |
 | Loop | Choose trim, upper, lower or append. Set a maximum from 0 to 25. An optional substring stops early. Missing it at the limit fails the step. |
-| Agent | Define instructions and unique output fields. The model must return exactly those string fields in an object. |
+| Agent | Define instructions and unique output fields. Use **Set output types** for numbers, arrays, nested objects and constraints. The default fields are strings. |
 | Review | Connect the target agent directly. Enter one criterion per line. A fresh assessment must quote the reviewed output for each decision. |
-| Human | Read a candidate, approve, reject or leave it waiting. Select an upstream agent to allow revision. |
+| Human | Ask for an approval or collect a typed response. See [Human Gates](GATES.md) for the form designer, comparison cards and independent drafts. |
+| Repeat | Chain up to 25 instances of a pinned child that preserves its input type. Zero passes forward the original input. |
 | Cycle | Pin a graph with one input and one terminal node. Output types must match the child. |
 
 Use `join` with a delimiter, `collect` for a named object, `field` with a key, or `template` with placeholders such as `{headline}`. A template cannot run code. A missing placeholder stops the step, including when its source branch skips. `fixture` reads a fixed JSON map from a text key to an object. A missing key fails locally. `bundle` produces a byte count, SHA-256 and documents for a reproducible local ZIP. It writes nothing. Use `packet.bundle(documents)` to reconstruct the bytes. The journal export is a separate archive.
 
+See the [node reference](NODES.md) for validation, program examples, document maps and review context.
+
 ## Resume or review
 
-Use **Step once** to stop after one node attempt. Continue from **Runs**. Pause allows current work to settle. Cancellation discards late results. If a process stopped during inference, inspect the uncertain attempt and account usage before deciding whether a new attempt is appropriate. A lost response may have used capacity. Never treat a successful process exit as an external receipt.
+**Check Codex access** may contact OpenAI. A check starts no model turn. **Maximum model attempts for this run** defaults to one pass over the model steps. Each criterion, model-designed form, retry, revision or failed preflight uses an attempt when scheduled. Start at zero to inspect a hold. At the limit, use **Add attempts** to approve a specific increase. A run limit controls how many steps Studio starts. It cannot enforce account billing or measure provider retries.
+
+Use **Step once** to stop after one node attempt. Continue from **Runs**. Pause allows current work to settle. Cancellation stops future reservations and discards late results. Already reserved calls can still reach a provider. If a process stopped during inference, inspect the uncertain attempt and account usage before deciding whether a new attempt is appropriate. A lost response may have used capacity. Never treat a successful process exit as an external receipt.
 
 A review rejection requires a revision. Select the failed reviewer and supply instructions. Changing a reviewed result invalidates dependent decisions. Unrelated branches keep their outputs. A human approval applies only to that version of the displayed candidate. It does not establish legal identity or authorize an external action.
 
-After completion, choose **Download private evidence**. Copy the displayed digest separately. To verify offline, substitute your filename and digest.
+After completion, **Download reviewed ZIP** retrieves a specific approved bundle when the graph produced one. **Download ZIP** under **Private evidence** includes all inputs, notes, earlier revisions and responses. **Save verified copy** writes a private evidence ZIP inside the workspace and checks the file. **Recheck copy** repeats that check without writing another ZIP. Copy the displayed digest separately. To verify offline, substitute your filename and digest.
 
 ```sh
 /usr/bin/python3 -B studio/packet.py evidence.zip --verify "$DIGEST"
@@ -112,6 +127,6 @@ Check the file list and the independently stored inventory digest first. Put the
 
 This creates a private copy with the task, texts, hashes and a clipping control. Keep it outside the source directory. Connect an object input to a **Check** node. Set its operation to **sources**. Put the independent inventory digest in **Argument** to pin the expected set. An empty argument checks internal consistency only. The inventory covers the original source files. Keep the task file and the printed input digest separately.
 
-Select **Run**, then **Load from a local file** to choose the input. The editor sends the text to your local server. An agent step also sends its supplied input to the selected model when authorized. Review the model call estimate and each decision before granting inference. Branches can skip turns. A correction requires additional turns.
+For a source check without a pinned inventory, select **Run → Select documents**. Enter the task, select all files together and choose **Check selected files**. The local comparison covers only the selection. To detect omissions from the original folder, use the independently pinned inventory. For a previously prepared input, choose **Prepared JSON** if offered, then **Load from a local file**. The editor sends the text to your local server. An agent step also sends its supplied input to the selected model when authorized. Review the model call estimate and each decision before granting inference. Branches can skip turns. A correction requires additional turns.
 
-Before a decision, repeat the source check against the original folder. If the folder or task changed, start a new run with a reviewed input. Studio cannot observe external files after you load a snapshot. At a gate, **Read artifact and checks** shows the exact candidate, upstream assessments and any private review ZIP. **Decide later** keeps the hold. An optional approval window expires after the configured number of seconds. Refresh the run, renew the window and review the candidate again.
+Before a decision, repeat the source check against the original folder. If the folder or task changed, start a new run with a reviewed input. Studio cannot observe external files after you load a snapshot. At a gate, inspect the candidate, original inputs, changes and assessments. Use **Save for later** or **Save & next** to preserve an unfinished response. An optional approval window expires after the configured number of seconds. Refresh the run, renew the window and review the candidate again.

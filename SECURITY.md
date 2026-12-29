@@ -15,7 +15,15 @@ Instead, use [GitHub's private security advisory feature](https://github.com/Cor
 
 If you're unable to use GitHub advisories, email the maintainer directly (see the GitHub profile for contact info).
 
-## Threat model
+## Studio preview
+
+Use the private reporting channel above for Studio. Exclude credentials, private graphs, account details, session URLs, prompts and journals. Reproduce issues with fictional data.
+
+Studio uses a local WebKit window or browser and a session-protected loopback service. Treat the Mac, its account and the storage folder as trusted. Keep backups private. A local writer can alter a journal and its checksums together. A matching digest cannot establish authorship. Keep approval and publication separate.
+
+Imported definitions are untrusted. Review node settings, child pins and outputs before granting inference. Codex can send supplied material to OpenAI. Stored proposals and downloads may contain earlier revisions and full source text. Local credential screening catches only some formats. See the [Studio trust boundary](studio/ARCHITECTURE.md#local-trust-boundary) and [adapter limits](studio/ADAPTER.md).
+
+## Scheduler threat model
 
 clauck runs `claude -p` sessions with `--dangerously-skip-permissions` under a launchd LaunchAgent. This means:
 
@@ -41,4 +49,4 @@ clauck runs `claude -p` sessions with `--dangerously-skip-permissions` under a l
 
 ## Scope
 
-This policy covers the clauck codebase (`install.sh`, `scheduler.py`, `run-job.sh`, `trigger-job.sh`, `update-check.sh`, the skill, and the marketplace). It does not cover the Claude CLI itself, Claude's model behavior, or MCP server implementations.
+This policy covers Studio and the scheduler codebase (`install.sh`, `scheduler.py`, `run-job.sh`, `trigger-job.sh`, `update-check.sh`, the skill, and the marketplace). It does not cover the Claude CLI itself, Claude's model behavior, or MCP server implementations.

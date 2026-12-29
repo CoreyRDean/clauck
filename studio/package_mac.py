@@ -8,7 +8,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = [
-    'Clauck.command', 'LICENSE', 'README.md', 'docs/studio.png',
+    'Clauck.command', 'LICENSE', 'README.md', 'docs/studio.png', 'docs/gates.png',
     'studio/ARCHITECTURE.md', 'studio/GUIDE.md', 'studio/CHANGES.md',
     'studio/NODES.md', 'studio/test_operator_flow.py', 'studio/test_packaging.py',
     'studio/GATES.md', 'studio/ADAPTER.md', 'studio/ENGINE.md', 'studio/REGISTRY.md',

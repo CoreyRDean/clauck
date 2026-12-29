@@ -96,6 +96,25 @@ class PackagingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             package_mac.build(self.root)
 
+    def test_guides_link_only_to_packaged_paths(self):
+        import posixpath
+        import re
+        for name in package_mac.FILES:
+            if not name.endswith('.md'):
+                continue
+            page = (package_mac.ROOT/name).read_text(encoding='utf-8')
+            for ref in re.findall(r'\[[^]\n]*\]\(([^)\s]+)\)', page):
+                target, _, anchor = ref.partition('#')
+                if target.startswith('https://'):
+                    continue
+                with self.subTest(source=name, ref=ref):
+                    path = posixpath.normpath(posixpath.join(posixpath.dirname(name), target)) if target else name
+                    self.assertIn(path, package_mac.FILES)
+                    if anchor:
+                        doc = (package_mac.ROOT/path).read_text(encoding='utf-8')
+                        headings = re.findall(r'^#+ (.*)$',doc,re.M)
+                        self.assertIn(anchor, {re.sub(r'[^\w -]','',h.lower()).replace(' ','-') for h in headings})
+
     def test_documented_node_examples(self):
         import graph
         import re

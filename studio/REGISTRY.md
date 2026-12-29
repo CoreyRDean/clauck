@@ -14,6 +14,8 @@ establish personal ownership or permission. Keep the account and configuration
 stable during each operation. The reader rejects GH_TOKEN and GITHUB_TOKEN
 overrides and never invokes login, account switching or access changes.
 
+Registry operations never publish changes to GitHub. Local screening rejects some credential patterns in catalog entries and nested definitions. Review every field and obtain redistribution rights before you stage material. The project license does not grant rights to third-party content.
+
 Use a private terminal. Command history, process arguments, JSON output and lock
 files can disclose names, license notices or graph content. Keep them out of
 public repositories, logs and agent prompts. Choose a private local directory

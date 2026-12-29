@@ -20,7 +20,11 @@ PRs that change runtime behavior in ways inconsistent with the contract must eit
 
 Simple bug fixes, marketplace jobs, docs, and typo fixes do not require a citation. Architectural changes do.
 
-## Development setup
+## Contribute to Studio
+
+Use the [Studio build and test guide](studio/ARCHITECTURE.md). Work with synthetic data in a private test folder. Run the offline suites before opening a pull request. Never attach real run journals, account data or private definitions. Studio needs no scheduler installation.
+
+## Scheduler development setup
 
 ```bash
 git clone https://github.com/CoreyRDean/clauck.git
@@ -46,7 +50,7 @@ The installer uses the local `lib/`, `jobs/`, and `skill/` directories when it d
 ## Pull requests
 
 1. Fork the repo and create a feature branch from `main`.
-2. Make your changes. Run the installer from your checkout to verify.
+2. Make your changes. For Studio, use its test guide. For scheduler work, start with the installer preview in a disposable home.
 3. Run the unit suite:
    ```bash
    /usr/bin/python3 -m unittest discover tests -v
@@ -63,7 +67,7 @@ The installer uses the local `lib/`, `jobs/`, and `skill/` directories when it d
 
 ### PR checklist
 
-- [ ] `install.sh` still installs cleanly on a fresh system (test with `HOME=/tmp/test-install`)
+- [ ] Scheduler changes have a safe installer preview. Record a separate authorized full installation test if applicable.
 - [ ] Existing jobs aren't broken by the change
 - [ ] No secrets, API keys, or personal paths committed
 
