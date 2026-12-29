@@ -70,6 +70,20 @@ class Contracts(unittest.TestCase):
             packet.verify(data,packet.sha(data))
             self.assertEqual(data,packet.evidence(self.service.read(done['id'])))
 
+    def test_impossible_constraints_and_oversized_request(self):
+        for spec in [dict(type='string', enum=['A'], const='B'),
+                     dict(type='string', enum=['A'], minLength=2),
+                     dict(type='integer', minimum=1.1, maximum=1.9),
+                     dict(type='number', minimum=4, enum=[0,2])]:
+            g = dinner()
+            g['nodes'][1]['config']['contract']['schema']['properties']['place'] = spec
+            with self.assertRaisesRegex(ValueError,'schema'):
+                self.run_graph(g)
+        for mode in ('local','codex'):
+            with self.assertRaises(ValueError):
+                self.studio.request('build',dict(graph=dinner(),intent=' '*6000+'Trim',mode=mode))
+        self.assertFalse(self.calls)
+
     def test_wrong_quote(self):
         for bad in ('als','guests','1','menu'):
             self.quote=bad

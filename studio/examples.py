@@ -26,9 +26,9 @@ def library():
         node('title', 'Working title', 'input', 0),
         node('clean', 'Clean text', 'cycle', 1, pin=digest(clean)),
         node('headline', 'Make headline', 'script', 2, 60, op='upper', arg=''),
-        node('length', 'Count characters', 'script', 2, 290, 'number', op='count', arg=''),
+        node('length', 'Count trimmed text', 'script', 2, 290, 'number', op='count', arg=''),
         node('card', 'Compose card', 'script', 3, op='template',
-             arg='{headline} · {length} characters')
+             arg='{headline} · Source length {length}')
     ], [('title', 'clean'), ('clean', 'headline'), ('clean', 'length'),
         ('headline', 'card'), ('length', 'card')], [clean])
     route = cycle('Review router', [
@@ -61,6 +61,8 @@ def library():
              prompt='Check the observation. Approve only the displayed sentence.')
     ], [('note','classify'), ('classify','valid'), ('valid','season'), ('season','guide'), ('note','draft'),
         ('guide','reply'), ('reply','draft'), ('draft','critic'), ('critic','accept')])
+    card['version'] = '1.0.1'
+    mixed['version'] = '1.1.0'
     return [card, route, mixed, clean, compare()]
 
 

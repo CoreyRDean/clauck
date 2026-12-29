@@ -54,6 +54,15 @@ def validate(node, depth=0):
                       else type(n) is int and n >= 0)
         check(node.get(low, -math.inf) <= node.get(high, math.inf))
     check(node.keys() <= allowed)
+    if kind == 'integer':
+        check(math.ceil(node.get('minimum', -9007199254740991)) <=
+              math.floor(node.get('maximum', 9007199254740991)))
+    if 'const' in node:
+        check(matches(node['const'], node))
+    elif 'enum' in node:
+        bounds_only = dict(node)
+        choices = bounds_only.pop('enum')
+        check(any(matches(v, bounds_only) for v in choices))
 
 
 def matches(value, node):

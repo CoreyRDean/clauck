@@ -17,7 +17,7 @@ Use a checkout that contains `Clauck.command`. You need macOS, a modern browser 
 1. Open **Title workshop**. Select **Clean text**, then **Open pinned graph**. Return with the breadcrumb.
 2. Enter **Add a human gate** in the Local builder. Review the changes and select **Apply revision**.
 3. Select **Run**. Enter `Herb garden` and select **Start run**.
-4. At the gate, check for `HERB GARDEN · 11 characters`. Approve or reject this local result.
+4. At the gate, check for `HERB GARDEN · Source length 11`. Approve or reject this local result.
 5. After approval, download the private evidence ZIP. Keep it outside shared folders.
 
 Select **Save** to keep this definition. Select **Graphs** to open a saved version. Use **Runs** to return to a waiting run. To stop Studio, press Control-C in Terminal. A restart opens a new browser session. It never resumes work automatically.

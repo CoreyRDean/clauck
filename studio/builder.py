@@ -51,7 +51,7 @@ the host restores used pins. Do not invent a pin. Use empty string for unused ar
 
 
 def _preview_input(g, intent):
-    require(type(intent) is str and 0 < len(intent.strip()) <= 6000, 'Enter a request up to 6000 characters')
+    require(type(intent) is str and intent.strip() and len(intent) <= 6000, 'Enter a request up to 6000 characters')
     require(type(g) is dict and type(g.get('packages')) is dict, 'Expected an editable graph')
     if g.get('nodes'):
         validate(g)
@@ -138,7 +138,7 @@ def local(g, intent):
     import re
     from examples import cycle, node
 
-    require(type(intent) is str and 0 < len(intent.strip()) <= 6000, 'Enter a short request')
+    require(type(intent) is str and intent.strip() and len(intent) <= 6000, 'Enter a short request')
     phrase = intent.strip().rstrip('.')
     require(re.search(r"\w", phrase), 'Enter a change or a workflow.')
     draft = deepcopy(g)

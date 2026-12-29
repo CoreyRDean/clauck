@@ -40,7 +40,9 @@ class Integration(unittest.TestCase):
         service = engine.Engine(studio.runs, self.fake)
         service.action(key, 'resume')
         done = service.advance(key)
-        self.assertEqual(done['states']['card']['output'], 'HERB GARDEN · 11 characters')
+        self.assertEqual(done['states']['card']['output'], 'HERB GARDEN · Source length 11')
+        expanded = service.advance(service.create(card, {'title':' ß '}, []))
+        self.assertEqual(expanded['states']['card']['output'], 'SS · Source length 1')
         self.assertEqual(done['states']['title']['version'], original)
         self.assertEqual(done['states']['clean/trim']['output'], 'Herb garden')
         for value in (False, True):
@@ -121,10 +123,6 @@ class Integration(unittest.TestCase):
         self.assertEqual(pin, graph.digest(studio.bootstrap()['graphs'][-1]))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class Replay(unittest.TestCase):
     def test_replay(self):
         import packet
@@ -157,3 +155,7 @@ class Replay(unittest.TestCase):
         self.assertEqual(packet.verify(data, info['sha256'])['notes.json'],graph.encode(values['notes']))
         with self.assertRaises(ValueError):
             packet.verify(data[:-10],info['sha256'])
+
+
+if __name__ == '__main__':
+    unittest.main()
