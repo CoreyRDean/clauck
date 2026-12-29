@@ -69,7 +69,8 @@ jobs:
           echo "All three versions match"
 
   check:
-    runs-on: macos-latest
+    # Exercise Intel on PRs and Apple silicon on main. Both compile both architectures.
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -130,6 +131,9 @@ jobs:
           /usr/bin/codesign --verify --deep --strict "$RUNNER_TEMP/preview/Clauck Studio.app"
           /usr/bin/ditto -x -k "$RUNNER_TEMP/preview/Clauck-Studio-Mac.zip" "$RUNNER_TEMP/unpacked"
           /usr/bin/codesign --verify --deep --strict "$RUNNER_TEMP/unpacked/Clauck Studio.app"
+          for arch in arm64 x86_64; do
+            /usr/bin/lipo "$RUNNER_TEMP/unpacked/Clauck Studio.app/Contents/MacOS/ClauckStudio" -verify_arch "$arch"
+          done
           cd "$RUNNER_TEMP/unpacked/Clauck Studio.app/Contents/Resources"
           cmp SHA256SUMS "$RUNNER_TEMP/source/Clauck Studio/SHA256SUMS"
           /usr/bin/shasum -a 256 -c SHA256SUMS

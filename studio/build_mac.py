@@ -41,13 +41,25 @@ def build(destination, smoke=False):
     (contents/'Info.plist').write_bytes(plistlib.dumps(info))
     with tempfile.TemporaryDirectory() as d:
         temp = Path(d)
-        swift = ['/usr/bin/xcrun','swiftc','-swift-version','5','-O','-target',
-                 platform.machine()+'-apple-macos14.0','-module-cache-path',str(temp/'modules'),
-                 '-file-prefix-map',str(ROOT)+'=.']
+        def compile_swift(source, arch, target):
+            swift = ['/usr/bin/xcrun','swiftc','-swift-version','5','-O','-target',
+                     arch+'-apple-macos14.0','-module-cache-path',str(temp/'modules'),
+                     '-file-prefix-map',str(ROOT)+'=.']
+            if smoke:
+                swift += ['-D','SMOKE']
+            subprocess.run(swift+[source,'-o',str(target)],cwd=ROOT,check=True)
+
+        binary = mac/'ClauckStudio'
         if smoke:
-            swift += ['-D','SMOKE']
-        subprocess.run(swift+['studio/mac/Main.swift','-o',str(mac/'ClauckStudio')],cwd=ROOT,check=True)
-        subprocess.run(swift+['studio/mac/Icon.swift','-o',str(temp/'icon')],cwd=ROOT,check=True)
+            compile_swift('studio/mac/Main.swift', platform.machine(), binary)
+        else:
+            arches = ['arm64','x86_64']
+            for arch in arches:
+                compile_swift('studio/mac/Main.swift', arch, temp/arch)
+            subprocess.run(['/usr/bin/lipo','-create',*(temp/a for a in arches),'-output',binary],check=True)
+            for arch in arches:
+                subprocess.run(['/usr/bin/lipo',binary,'-verify_arch',arch],check=True)
+        compile_swift('studio/mac/Icon.swift', platform.machine(), temp/'icon')
         subprocess.run([temp/'icon',resources/'Studio.icns'],check=True)
     subprocess.run(['/usr/bin/codesign','--force','--sign','-','--timestamp=none',app],check=True)
     subprocess.run(['/usr/bin/codesign','--verify','--deep','--strict',app],check=True)
