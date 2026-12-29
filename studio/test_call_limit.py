@@ -166,10 +166,10 @@ class Limits(unittest.TestCase):
             rid=self.create(1)
             if mode=='interruption':
                 real=self.service._execute
-                def disappear(path,node,key,snapshot,values):
-                    if engine.uses_model(node):
+                def disappear(path,plan,key,snapshot,values):
+                    if engine.uses_model(plan.nodes[key]):
                         raise OSError('synthetic process interruption')
-                    return real(path,node,key,snapshot,values)
+                    return real(path,plan,key,snapshot,values)
                 with patch.object(self.service,'_execute',disappear):
                     with self.assertRaises(OSError):
                         self.service.advance(rid)

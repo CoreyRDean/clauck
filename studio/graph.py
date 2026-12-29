@@ -71,9 +71,20 @@ def effects(g):
     return []
 
 
+def interface(g):
+    """Public ports are stable node IDs. Labels and positions are presentation."""
+    used = {edge['from'] for edge in g['edges']}
+    return ({n['id']: n['out'] for n in g['nodes'] if n['kind'] == 'input'},
+            {n['id']: n['out'] for n in g['nodes'] if n['id'] not in used})
+
+
+def result_type(outputs):
+    return next(iter(outputs.values())) if len(outputs) == 1 else 'object'
+
+
 def validate(g):
     require(len(encode(g)) <= LIMIT, 'Graph exceeds 2 MB')
-    versions = {}
+    versions, layouts = {}, {}
     fuel = [256]
     iterations = [256]
 
@@ -139,18 +150,25 @@ def validate(g):
                 require(fuel[0] >= 0, 'More than 256 expanded nodes')
                 require(iterations[0] >= 0, 'More than 256 iterations across expanded graph')
         require(set(children) == set(packages), 'Remove unreferenced packages')
-        incoming, outgoing = defaultdict(dict), defaultdict(set)
+        incoming = defaultdict(dict)
         for e in edges:
-            shape(e, 'from to port type when', 'Edge')
+            named = type(e) is dict and 'outlet' in e
+            shape(e, 'from to port type when' + (' outlet' if named else ''), 'Edge')
             a, b, p = e['from'], e['to'], e['port']
             require(slug(a) and slug(b) and a in by_id and b in by_id, 'Unknown endpoint')
             require(slug(p) and p not in incoming[b], b + ': duplicate or invalid port ' + str(p))
-            require(e['type'] == by_id[a]['out'], a + ': wire type must match output')
+            wire_type = by_id[a]['out']
+            if named:
+                require(by_id[a]['kind'] == 'cycle' and slug(e['outlet']),
+                        a + ': only a Cycle can expose a named output')
+                outputs = children[by_id[a]['config']['pin']][1]
+                require(e['outlet'] in outputs, a + ': missing output ' + e['outlet'])
+                wire_type = outputs[e['outlet']]
+            require(e['type'] == wire_type, a + ': wire type must match output')
             require(e['when'] == 'always' or (e['type'] == 'boolean' and e['when'] in ('true', 'false', 'only-true', 'only-false')),
                     a + ': route requires a Boolean')
             incoming[b][p] = e
-            outgoing[a].add(b)
-        ancestors, declarations = {}, {}
+        ancestors = {}
         pending = list(by_id)
         while pending:
             for i in pending.copy():
@@ -161,20 +179,21 @@ def validate(g):
                     _contract(by_id[i], incoming[i], ancestors[i], by_id, children)
                     if by_id[i]['kind']=='review' and len(incoming[i])==2:
                         _support(i, incoming, by_id)
-                    declarations[i] = _declaration(by_id[i], incoming[i], declarations)
                     if by_id[i]['kind'] == 'loop':
                         iterations[0] -= by_id[i]['config']['limit']
                         require(iterations[0] >= 0, 'More than 256 iterations across expanded graph')
                     break
             else:
                 raise ValueError('Circular dependencies. Use a bounded loop node.')
-        if ancestry:
-            sources = [n for n in nodes if n['kind'] == 'input']
-            sinks = [n for n in nodes if not outgoing[n['id']]]
-            require(len(sources) == len(sinks) == 1, name + ': package needs one input and one sink')
-            return sources[0]['out'], sinks[0]['out']
+        ports = interface(graph)
+        layouts[id(graph)] = (by_id, incoming, list(ancestors), ports, packages)
+        return ports
 
     visit(g, ())
+    # Walk each definition once with unknown inputs, including zero-repeat
+    # bodies. Then specialize each executed call site within the expansion cap.
+    for child in layouts:
+        _shapes(child, layouts, {})
     return g
 
 
@@ -221,10 +240,18 @@ def _contract(n, incoming, ancestors, nodes, children):
         else:
             check(types == [out])
     elif k in ('cycle', 'repeat'):
-        source, sink = children[c['pin']]
-        check(types == [source] and out == sink)
+        sources, sinks = children[c['pin']]
+        if len(sources) == 1:
+            check(types == list(sources.values()), 'connect one ' + next(iter(sources.values())) + ' input')
+        else:
+            check({port: e['type'] for port, e in incoming.items()} == sources,
+                  'match Cycle inputs ' + ', '.join(name + ' (' + t + ')' for name, t in sources.items()))
+            check(not any(e['when'].startswith('only-') for e in incoming.values()),
+                  'put a required condition inside the Cycle on the step it gates')
+        check(out == result_type(sinks), 'Cycle output must be ' + result_type(sinks))
         if k == 'repeat':
-            check(source == sink, 'a repeated graph must preserve its type')
+            check(len(sources) == len(sinks) == 1 and types == [out],
+                  'a repeated graph must preserve its type with one input and one output')
     elif k in ('agent', 'review'):
         values = c['fields' if k == 'agent' else 'criteria']
         check(out == 'object' and type(values) is list and 1 <= len(values) <= 50
@@ -316,12 +343,41 @@ def contract(envelope, fields=None):
     return schema
 
 
-def _declaration(node, incoming, declarations):
+def _shapes(index, layouts, arguments):
+    """Propagate declarations per instance, including across named exits."""
+    nodes, incoming, order, (_, exits), packages = layouts[index]
+    declarations = {}
+    for key in order:
+        n = nodes[key]
+        values = {port: declarations[e['from'], e.get('outlet')] for port, e in incoming[key].items()}
+        if n['kind'] == 'input':
+            schema = arguments.get(key)
+        elif n['kind'] in ('cycle', 'repeat'):
+            config = n['config']
+            child = id(packages[config['pin']])
+            sources, _ = layouts[child][3]
+            schema = next(iter(values.values()))
+            for _ in range(config.get('limit', 1)):
+                args = dict.fromkeys(sources, schema) if len(sources) == 1 else values
+                outputs = _shapes(child, layouts, args)
+                for name, value in outputs.items():
+                    declarations[key, name] = value
+                if len(outputs) == 1:
+                    schema = next(iter(outputs.values()))
+                else:
+                    schema = dict(type='object', properties=outputs) if all(outputs.values()) else None
+        else:
+            schema = _declaration(n, values, declarations)
+        declarations[key, None] = schema
+    return {name: declarations[name, None] for name in exits}
+
+
+def _declaration(node, values, declarations):
     """Track known shapes through pass-through operations without guessing dynamic values."""
     c, kind = node['config'], node['kind']
-    source = declarations[next(iter(incoming.values()))['from']] if len(incoming) == 1 else None
+    source = next(iter(values.values())) if len(values) == 1 else None
     if kind == 'review':
-        return declarations[c['target']]
+        return declarations[c['target'], None]
     if kind == 'agent':
         if 'contract' in c:
             return contract(c['contract'], c['fields'])

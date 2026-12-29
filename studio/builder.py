@@ -1,6 +1,6 @@
 """Natural language to a reviewable proposal. Never save or run a proposal."""
 import privacy
-from graph import encode, loads, validate, require, effects, digest
+from graph import encode, loads, validate, require, effects, digest, interface
 
 SCHEMA = {'type': 'object', 'properties': {k: {'type': 'string'} for k in
           ('graph', 'summary', 'question')}, 'required': ['graph', 'summary', 'question'],
@@ -50,7 +50,10 @@ equals and contains text to boolean. fixture uses static JSON text mapping text 
 check {op,arg} nonempty, equals or contains asserts one text then passes it through.
 loop {op,arg,limit,until} single text in and out. op append/trim/lower/upper. limit integer 0..25.
 until optional stop substring, use empty string for exact count. No arbitrary code or APIs.
-cycle {pin} one input, references an existing package by exact pin.
+cycle {pin} references an existing package by exact pin. For multiple inputs wire each
+port by the listed input ID. One input accepts any port name. A single exit keeps its
+type. Multiple exits produce an object. Add outlet (a child exit ID) to a wire from a
+cycle to select a named output with its own type. Never use outlet on another kind.
 repeat {pin,limit} chain a child with matching input/output types exactly 0..25 times.
 For existing nodes with a retainedConfig reference, copy that reference unchanged
 as their entire config. Do not regenerate missing text. Omit package definitions,
@@ -76,6 +79,7 @@ def _preview_input(g, intent, share=False):
         sources = [n['out'] for n in child['nodes'] if n['kind'] == 'input']
         sinks = [n['out'] for n in child['nodes'] if n['id'] not in {e['from'] for e in child['edges']}]
         catalog[pin] = dict(name=child['name'], inputs=sources, outputs=sinks, effects=effects(child))
+        catalog[pin]['inputPorts'], catalog[pin]['outputPorts'] = interface(child)
     retained = {}
     nodes = []
     for n in g['nodes']:

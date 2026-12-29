@@ -84,12 +84,13 @@ def _ready():
 
 
 class _Plan:
-    """Inline pins. Each cycle is an exit that forwards its child's sink."""
+    """Inline pins. Named exits keep independent dependencies and decisions."""
     def __init__(self, graph):
         self.nodes = {}
         self.edges = {}
         self.guard = {}
         self.targets = {}
+        self.aggregates = set()
         self._add(graph, "", [], None)
         self.children = {key: set() for key in self.nodes}
         for key, edges in self.edges.items():
@@ -102,11 +103,22 @@ class _Plan:
         edges = {n["id"]: [] for n in graph["nodes"]}
         sinks = set(edges)
         for edge in graph["edges"]:
-            edges[edge["to"]].append((prefix + edge["from"], edge["port"], edge["when"]))
+            source = prefix + edge["from"]
+            if "outlet" in edge:
+                source += "/" + edge["outlet"]
+            edges[edge["to"]].append((source, edge["port"], edge["when"]))
             sinks.discard(edge["from"])
+        entry = None
         if prefix:
-            entry, = [n["id"] for n in graph["nodes"] if n["kind"] == "input"]
-            edges[entry] = incoming
+            entries = [n["id"] for n in graph["nodes"] if n["kind"] == "input"]
+            if len(entries) == 1:
+                entry = entries[0]
+                edges[entry] = incoming
+            else:
+                # Multiple starts activate independently. Validation requires
+                # every non-input node to have a data predecessor.
+                for wire in incoming:
+                    edges[wire[1]] = [wire]
         for node in graph["nodes"]:
             name = node["id"]
             key = prefix + name
@@ -114,15 +126,19 @@ class _Plan:
             config = node["config"]
             if node["kind"] in ("human", "review", "script", "check") and config.get("target"):
                 self.targets[key] = prefix + config["target"]
-            gate = prefix + entry if prefix and name != entry else guard
+            gate = prefix + entry if entry and name != entry else guard
             if gate:
                 self.guard[key] = gate
             if node["kind"] == "cycle":
                 pin = config["pin"]
                 child = graph["packages"][pin]
                 _require(spec.digest(child) == pin, "package digest mismatch")
-                sink = self._add(child, key + "/", edges[name], gate)
-                self.edges[key] = [(sink, "result", "always")]
+                exits = self._add(child, key + "/", edges[name], gate)
+                if len(exits) == 1:
+                    self.edges[key] = [(next(iter(exits.values())), "result", "always")]
+                else:
+                    self.aggregates.add(key)
+                    self.edges[key] = [(path, port, "always") for port, path in exits.items()]
             elif node["kind"] == "repeat":
                 pin = config["pin"]
                 child = graph["packages"][pin]
@@ -130,14 +146,17 @@ class _Plan:
                 current = edges[name]
                 for index in range(config["limit"]):
                     path = key + ":" + str(index + 1) + "/"
-                    sink = self._add(child, path, current, gate)
+                    sink, = self._add(child, path, current, gate).values()
                     current = [(sink, "result", "always")]
                 self.edges[key] = current
             else:
                 self.edges[key] = edges[name]
         if prefix:
-            sink, = sinks
-            return prefix + sink
+            return {name: prefix + name for name in edges if name in sinks}
+
+    def forward(self, key, values):
+        # A partially active multi-output Cycle still returns an object.
+        return values if key in self.aggregates else _one(values)
 
     def affected(self, target):
         todo = [target] + [k for k in self.nodes if k.startswith((target + "/", target + ":"))]
@@ -661,7 +680,7 @@ class Engine:
                     run["status"] = "running"
                 # Persist the entire dispatch before starting any work. Each
                 # worker commits independently even if another worker stalls.
-                futures = [pool.submit(self._execute, path, plan.nodes[k], k, run, values)
+                futures = [pool.submit(self._execute, path, plan, k, run, values)
                            for k, values in batch]
                 for future in futures:
                     future.result()
@@ -716,7 +735,8 @@ class Engine:
             _event(run, "limited", blocked, maximum=budget["maximum"], hold=spec.digest(token))
         return batch
 
-    def _execute(self, path, node, key, snapshot, values):
+    def _execute(self, path, plan, key, snapshot, values):
+        node = plan.nodes[key]
         kind = node["kind"]
         attempt = snapshot["states"][key]
         provenance = None
@@ -731,7 +751,7 @@ class Engine:
                 spec.check_aggregate(values)
             if uses_model(node):
                 _require("inference" in snapshot["grants"], "missing inference grant")
-                prompt, schema = model_request(snapshot, _Plan(snapshot["graph"]), key, values, attempt)
+                prompt, schema = model_request(snapshot, plan, key, values, attempt)
                 privacy.screen([prompt, schema])
                 if cancelled():
                     return
@@ -757,7 +777,7 @@ class Engine:
             elif kind == "human":
                 output = candidate_value(node, values)
             elif kind in {"input", "cycle", "repeat"}:
-                output = _one(values)
+                output = plan.forward(key, values)
             elif kind in {"script", "check", "loop"}:
                 output = spec.compute(node, values)
             else:

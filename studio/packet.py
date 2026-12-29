@@ -163,7 +163,7 @@ def evidence(run):
         elif kind == 'input' and '/' not in key:
             expected = run['inputs'][key]
         else:
-            expected = next(iter(values.values()))
+            expected = plan.forward(key, values)
         graph.require(graph.digest(expected) == graph.digest(out), 'Replay mismatch ' + key)
     return packet({'graph.json': graph.encode(run['graph']), 'journal.json': graph.encode(run)})
 

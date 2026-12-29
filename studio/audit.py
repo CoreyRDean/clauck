@@ -256,7 +256,7 @@ def _trace(run, plan):
                 elif kind=='review':
                     expected = engine.reviewed(values)
                 else:
-                    expected = engine._one(values)
+                    expected = plan.forward(key, values)
                 check(graph.digest(output)==graph.digest(expected),'Replay mismatch at '+key)
             if kind == 'review':
                 check(len(assessed[key]) == len(node['config']['criteria']) and

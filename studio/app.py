@@ -18,6 +18,7 @@ import tempfile
 import webbrowser
 
 import builder
+import cycles
 import decisions
 import delivery
 import codex_adapter
@@ -42,6 +43,7 @@ class Studio:
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             if folder.is_symlink() or folder.stat().st_uid != os.getuid() or folder.stat().st_mode & 0o077:
                 raise ValueError('Select a private directory owned by you with permissions 0700')
+        self.versions = cycles.Versions(self.library)
         self.delivery = delivery.Delivery(home / "exports")
         self.initial = initial
         self.open_inbox = open_inbox
@@ -207,7 +209,7 @@ class Studio:
                 graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
                 work = self.pool.submit(self._request, op, data)
             return work.result()
-        if op in ('start', 'action', 'save', 'report', 'defer', 'baseline'):
+        if op in ('start', 'action', 'save', 'report', 'defer', 'baseline', 'extract-save', 'version-save'):
             # Keep checkpoint mutation and work admission on one side of stop().
             with self.mutex:
                 graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
@@ -228,6 +230,31 @@ class Studio:
                 except (ValueError, TypeError, KeyError, OSError, RecursionError):
                     warnings.append('An earlier proposal could not be verified.')
             return dict(items=items,warnings=warnings)
+        if op in ('extract-preview', 'extract-save'):
+            write = op == 'extract-save'
+            graph.shape(data, 'graph selected name' + (' preview' if write else ''), 'Extract Cycle')
+            result = cycles.extract(data['graph'], data['selected'], data['name'])
+            if write:
+                graph.require(result['preview'] == data['preview'], 'The selection changed. Preview it again.')
+                child = result['graph']['packages'][result['pin']]
+                self._request('save', dict(graph=child))
+            return result
+        if op == 'version-save':
+            graph.shape(data, 'previous graph', 'Save version')
+            key = self.versions.record(data['previous'], data['graph'],
+                                       lambda g: self._request('save', dict(graph=g)))
+            return dict(digest=key)
+        if op == 'updates':
+            graph.shape(data, 'pins', 'Version lookup')
+            pins = data['pins']
+            graph.require(type(pins) is list and len(pins) <= 256, 'Choose up to 256 pins')
+            return dict(updates={pin: self.versions.chain(pin) for pin in pins})
+        if op == 'update-preview':
+            graph.shape(data, 'graph id pin', 'Preview update')
+            result = cycles.update(data['graph'], data['id'], self.versions.read(data['pin']))
+            graph.require(any(v['pin'] == data['pin'] for v in self.versions.chain(result['previous'])),
+                          'Choose a saved update of this exact pin')
+            return result
         if op == 'consumers':
             return self.consumers(data)
         if op == 'inspect-evidence':
