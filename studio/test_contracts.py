@@ -160,7 +160,7 @@ class Contracts(unittest.TestCase):
         del g['nodes'][1]['config']['contract']
         builder.propose(g,'Keep it',lambda prompt,schema:(
             dict(graph=graph.encode(g).decode(),summary='Kept',question=''),dict(simulated=True)),
-            self.studio.keep_proposal)
+            self.studio.keep_proposal,share=True)
         key=self.studio.request('proposals',{})['items'][0]['receipt']
         previous=builder.RULES
         try:

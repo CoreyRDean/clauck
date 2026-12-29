@@ -58,7 +58,7 @@ the host restores used pins. Do not invent a pin. Use empty string for unused ar
 """
 
 
-def _preview_input(g, intent, share=True):
+def _preview_input(g, intent, share=False):
     require(type(share) is bool, 'Choose how much of this definition to send')
     require(type(intent) is str and intent.strip() and len(intent) <= 6000, 'Enter a request up to 6000 characters')
     require(type(g) is dict and type(g.get('packages')) is dict, 'Expected an editable graph')
@@ -129,7 +129,7 @@ def preview(g, intent, share, keep):
                 retained=list(retained), packages=len(catalog))
 
 
-def propose(g, intent, invoke, keep=None, *, share=True):
+def propose(g, intent, invoke, keep=None, *, share=False):
     prompt, retained, catalog = _preview_input(g, intent, share)
     privacy.screen([g, intent, prompt, SCHEMA])
     reply, provenance = invoke(prompt, SCHEMA)

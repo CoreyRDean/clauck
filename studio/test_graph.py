@@ -81,7 +81,7 @@ class Contracts(unittest.TestCase):
             self.assertIn('Change title', prompt)
             return dict(graph=json.dumps(dict(g, packages={}, name='New')),
                         summary='rename', question=''), {}
-        self.assertEqual(builder.propose(g, 'Change title', invoke)['graph'], dict(g, name='New'))
+        self.assertEqual(builder.propose(g, 'Change title', invoke, share=True)['graph'], dict(g, name='New'))
         self.assertNotEqual(g['name'], 'New')
 
 

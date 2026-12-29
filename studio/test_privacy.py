@@ -103,6 +103,17 @@ class Material(unittest.TestCase):
         self.assertEqual(items['items'],[])
         self.assertNotIn(decoy(), str(items))
 
+    def test_direct_builder_requires_opt_in_for_small_settings(self):
+        g = examples.library()[2]
+        original = g['nodes'][1]['config']['prompt']
+        self.assertNotIn(original, builder._preview_input(g, 'Keep it')[0])
+        def echo(prompt, schema):
+            self.assertNotIn(original, prompt)
+            draft = graph.loads(prompt[len(builder.RULES):])['current']
+            self.assertIn('retainedConfig', draft['nodes'][1]['config'])
+            return dict(graph=graph.encode(draft).decode(), summary='Kept', question=''), {}
+        self.assertEqual(builder.propose(g, 'Keep it', echo)['graph'], g)
+
     def test_bound_preview_omits_settings_and_expires_after_one_use(self):
         g=examples.library()[2]
         original=g['nodes'][1]['config']['prompt']
