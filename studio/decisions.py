@@ -6,6 +6,7 @@ import engine
 import gates
 import graph
 import inspection
+import privacy
 
 
 def pending(run):
@@ -112,6 +113,7 @@ class Inbox:
                               type(value) is list and all(type(s) is str for s in value),
                               'Use text, choices or yes/no values for drafts.')
             saved = dict(digest=view['digest'], draft=draft)
+            privacy.screen(saved)
             engine._save(path, saved)
             return dict(draftVersion=graph.digest(saved))
 

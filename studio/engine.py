@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import retention
+import privacy
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -378,6 +379,8 @@ class Engine:
             _require(_typed(node["out"], inputs[key]), "incorrect input type for " + key)
         _require(len(_json(inputs).encode()) <= 2_000_000, "Inputs exceed 2 MB")
         _require(type(step) is bool, "expected Boolean step")
+        if "inference" in required:
+            privacy.screen([graph, inputs])
         run_id = occurrence
         request_digest = caps.request(graph, inputs, grants, step, call_limit)
         run = dict(protocol=4 if call_limit is not None else 3, id=run_id, graph=graph, digest=spec.digest(graph), inputs=inputs,
@@ -446,6 +449,7 @@ class Engine:
                 retention.baseline(path.with_suffix(".lock"), run["events"][0]["request"], expected)
 
     def action(self, run_id, command, node="", token="", note="", *, answers=None, candidate=None, draft_guard=None, add=None):
+        privacy.screen([note, answers])
         _require(command == "extend" or add is None, "extra attempts require an extension")
         _require(command == "respond" or answers is None and candidate is None,
                  "answers require a response action")
@@ -703,10 +707,12 @@ class Engine:
             if uses_model(node):
                 _require("inference" in snapshot["grants"], "missing inference grant")
                 prompt, schema = model_request(snapshot, _Plan(snapshot["graph"]), key, values, attempt)
+                privacy.screen([prompt, schema])
                 if cancelled():
                     return
                 invoked = True
                 output, metadata = self.invoke(prompt, json.loads(_json(schema)), cancel=cancelled)
+                privacy.screen(output)
                 _require(type(metadata) is dict, "invalid provenance")
                 provenance = _provenance(metadata)
                 model_output = output
@@ -738,7 +744,7 @@ class Engine:
             if uses_model(node):
                 code = getattr(exc, "code", "")
                 error = code if code in {
-                    "account", "allowance", "credit_risk", "stale", "busy", "cancelled", "timeout",
+                    "sensitive_material", "account", "allowance", "credit_risk", "stale", "busy", "cancelled", "timeout",
                     "isolation", "size", "unexpected_event", "service_error", "trial_stopped", "protocol", "rpc", "invalid_output",
                     "balance_changed", "unavailable", "version", "prompt", "disconnected", "tool"
                 } else "Inference or output validation failed"
@@ -747,7 +753,8 @@ class Engine:
             with self._edit(path) as run:
                 state = run["states"][key]
                 if state["status"] == "running":
-                    if invoked and getattr(exc, "attempted", True) is not False:
+                    if invoked and (isinstance(exc, privacy.Sensitive) or
+                                    getattr(exc, "attempted", True) is not False):
                         state.update(status="uncertain", error=error, token=secrets.token_hex(16))
                     else:
                         state.update(status="failed", error=error)

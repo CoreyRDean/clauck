@@ -19,6 +19,7 @@ FILES = [
     'studio/audit.py', 'studio/app.py', 'studio/examples.py', 'studio/builder.py',
     'studio/retention.py', 'studio/test_retention.py',
     'studio/delivery.py', 'studio/inspection.py', 'studio/engine.py', 'studio/graph.py', 'studio/program.py',
+    'studio/privacy.py', 'studio/test_privacy.py',
     'studio/intake.py', 'studio/legacy.py', 'studio/registry.py',
     'studio/codex_adapter.py', 'studio/packet.py',
     'studio/dependencies.py', 'studio/test_dependencies.py',

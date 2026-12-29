@@ -16,6 +16,7 @@ import sys
 import tempfile
 
 import graph as model
+import privacy
 
 
 LIMIT = 1_000_000
@@ -72,10 +73,19 @@ def graph(raw, expected):
     return raw
 
 
+def screen(value):
+    try:
+        privacy.screen(value)
+    except privacy.Sensitive:
+        raise RegistryError("Possible credential in catalog material") from None
+
+
 def compatible(raw, version):
     """Inspect only the Studio definition and its transitive embedded pins."""
     try:
-        definition = model.validate(model.loads(raw))
+        definition = model.loads(raw)
+        screen(definition)
+        model.validate(definition)
     except (TypeError, KeyError, OverflowError, ValueError, RecursionError):
         # A validator diagnostic can echo untrusted private content.
         raise RegistryError("Unsupported graph or dependency") from None
@@ -85,6 +95,7 @@ def compatible(raw, version):
 
 def materialize(args, raw, item, record, source, head):
     """Export a previously reviewed standalone definition with its provenance."""
+    screen([args.namespace, args.consumer, source, record, head, item])
     definition = compatible(raw, item["version"])
     require(args.commit == item["commit"] and args.sha256 == item["sha256"],
             "Select the reviewed pin")
@@ -104,6 +115,7 @@ def materialize(args, raw, item, record, source, head):
 
 
 def entry(item, staged=False):
+    screen(item)
     require(isinstance(item, dict) and set(item) == (ENTRY - {"commit"} if staged else ENTRY))
     match(NAME, item["name"])
     match(VERSION, item["version"])

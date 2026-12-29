@@ -9,6 +9,7 @@ import engine
 import graph
 import packet
 import retention
+import privacy
 
 
 def private_dir(path):
@@ -67,7 +68,8 @@ class Delivery:
         for name in targets:
             target(name)
         graph.require(len(set(targets)) == len(targets), 'Duplicate local copy')
-        packet.verify(raw, packet.sha(raw))
+        contents = packet.verify(raw, packet.sha(raw))
+        privacy.screen({name:data.decode("utf-8") for name, data in contents.items()})
         with engine._lock(self.root / (key + '.lock')):
             if os.path.lexists(folder):
                 receipt = self._read(key)

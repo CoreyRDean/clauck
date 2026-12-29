@@ -3,6 +3,7 @@ import argparse
 import base64
 import secrets
 import packet
+import privacy
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -55,6 +56,7 @@ class Studio:
         self.stopping = False
 
     def infer(self, prompt, schema, cancel=None):
+        privacy.screen([prompt, schema])
         if self.invoke is not codex_adapter.invoke:
             return self.invoke(prompt, schema, cancel=cancel)
         with self.route_lock:
@@ -105,6 +107,7 @@ class Studio:
     def keep_proposal(self, record):
         inspection.safe_numbers(record['source'])
         record['provenance'] = engine._provenance(record['provenance'])
+        privacy.screen(record)
         key = graph.digest(record)
         engine._save(self.proposals / (key+'.json'), record)
         return key
@@ -116,6 +119,7 @@ class Studio:
                       'Missing or oversized proposal')
         record = graph.loads(path.read_bytes())
         graph.require(record.pop('checksum',None)==key==graph.digest(record), 'Proposal receipt changed')
+        privacy.screen(record)
         return dict(builder.reopen(record), receipt=key)
 
     def schedule(self, key, step):
@@ -199,7 +203,9 @@ class Studio:
             graph.contract(envelope)
             return envelope
         if op == 'parse':
-            return graph.validate(inspection.safe_numbers(graph.loads(data['raw'])))
+            material = inspection.safe_numbers(graph.loads(data['raw']))
+            privacy.screen(material)
+            return graph.validate(material)
         if op == 'status':
             if isinstance(self.invoke, codex_adapter.GuardedTrial):
                 return self.invoke.status()
@@ -222,6 +228,7 @@ class Studio:
             g = graph.validate(data['graph'])
             key = graph.digest(g)
             if op == 'save':
+                privacy.screen(g)
                 with self.mutex:
                     target = self.library / (key + '.json')
                     with tempfile.NamedTemporaryFile(dir=self.library, delete=False) as output:
@@ -316,6 +323,7 @@ class Studio:
             self.inbox.cache.clear()
             return dict(id=key)
         if op == 'report':
+            privacy.screen(data['text'])
             self.engine.attach(key, data['node'], data['version'], data['text'])
             return dict(id=key)
         if op == 'action':

@@ -762,9 +762,13 @@ function jsonModal(){
     '<div class="row">'+button('export','Download JSON')+(locked?'':button('import','Import file')+button('replace','Apply JSON','primary'))+'</div>');
   $('source').className='mono';
   $('source').readOnly=locked;
-  click('export',()=>{
+  click('export',async()=>{
+    const source=$('source'),raw=source.value;
+    await api('parse',{raw});
+    if(source!==$('source')||!$('modal').open||raw!==source.value) return;
+    if(!confirm('Save this graph privately? It includes prompts and all pinned definitions. Check sharing rights and keep it out of shared folders.')) return;
     const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([$('source').value],{type:'application/json'}));
+    a.href=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
     a.download=graph.name.replace(/[^a-z0-9_-]/gi,'_')+'.json';
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   });
@@ -1010,6 +1014,7 @@ function attachInputs(inputs){
 }
 function explain(code){
   return ({
+    sensitive_material:'Possible credential. Remove sensitive values and inspect the run before continuing.',
     account:'Use an eligible personal ChatGPT sign-in.',
     allowance:'Included capacity is low or cannot be established. Wait for a fresh allowance.',
     credit_risk:'This route cannot verify the required credit safeguards. See the adapter guide.',

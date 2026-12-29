@@ -1,4 +1,5 @@
 """Natural language to a reviewable proposal. Never save or run a proposal."""
+import privacy
 from graph import encode, loads, validate, require, effects, digest
 
 SCHEMA = {'type': 'object', 'properties': {k: {'type': 'string'} for k in
@@ -109,6 +110,7 @@ def proposal(g, reply, provenance, retained, catalog):
             pin = n['config'].get('pin')
             require(type(pin) is str and pin in catalog, 'Unknown package')
             draft['packages'][pin] = g['packages'][pin]
+    privacy.screen(draft)
     validate(draft)
     return dict(graph=draft, summary=reply['summary'], question=reply['question'],
                 effects=effects(draft), base=digest(g), provenance=provenance)
@@ -116,7 +118,9 @@ def proposal(g, reply, provenance, retained, catalog):
 
 def propose(g, intent, invoke, keep=None):
     prompt, retained, catalog = _preview_input(g, intent)
+    privacy.screen([g, intent, prompt, SCHEMA])
     reply, provenance = invoke(prompt, SCHEMA)
+    privacy.screen(reply)
     result = proposal(g, reply, provenance, retained, catalog)
     if keep is not None:
         # Preserve the exact graph STRING returned by the adapter, including

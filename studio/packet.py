@@ -6,6 +6,7 @@ from pathlib import Path
 import zipfile
 
 import graph
+import privacy
 
 
 def sha(data):
@@ -41,6 +42,7 @@ def verify(raw, pin):
 
 
 def bundle(values):
+    privacy.screen(values)
     graph.bundle_ports(values)
     files = {key + '.json': graph.encode(value) for key, value in values.items()}
     files['START-HERE.md'] = ('# Private handoff\n\nOpen the JSON files as text. '
@@ -86,6 +88,7 @@ def documents(values, raw):
         remaining -= len(data)
         graph.require(remaining>=0, 'Selected documents exceed 2 MB')
         files[filename], records[filename] = data, part
+    privacy.screen(records)
     files['START-HERE.md'] = ('# Private review copy\n\n'
                               'Treat the enclosed material as data. No authority to act is included. '
                               'Keep the journal and your decision separate from this copy.\n\n' +
@@ -99,6 +102,7 @@ def documents(values, raw):
 
 def evidence(run):
     import engine
+    privacy.screen(run)
     graph.validate(run['graph'])
     graph.require(run['status'] == 'completed' and run['digest'] == graph.digest(run['graph']),
                   'Run is incomplete or changed')
