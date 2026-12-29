@@ -129,13 +129,13 @@ const Steps=(()=>{
 
   function documents(root,raw,links,publish){
     const data=ProgramEditor.parse(raw);
-    if(data?.version?.token!=='1'||!data.documents||Array.isArray(data.documents)||typeof data.documents!=='object'||
+    if(ProgramEditor.kind(data?.version)!=='number'||data.version.token!=='1'||ProgramEditor.kind(data.documents)!=='object'||
        Object.keys(data).length!==2)throw Error('Check the document list in Advanced.');
     const list=Object.entries(data.documents).map(([name,path])=>{
       if(typeof path!=='string'||!path.startsWith('/')) throw Error('Invalid file source. Check Advanced.');
       const [port,...fields]=path.slice(1).split('/');
       const simple=fields.every(k=>/^[\w-]+$/.test(k));
-      return {name,port,field:fields.join(simple?'.':'/'),simple};
+      return {name,port,field:fields.join(simple?'.':'/'),simple,emptyKey:!simple&&fields.length===1&&!fields[0]};
     });
     root.innerHTML=`<div class="row fileHead"><p class="grow">Choose the name and source for each file. Studio adds a guide and a manifest.</p>
       ${locked?'':button('addFile','Add file','raised')}</div>
@@ -146,7 +146,7 @@ const Steps=(()=>{
       const docs=Object.create(null);
       let problem='';
       for(const item of list){
-        const {name,port,field,simple}=item;
+        const {name,port,field,simple,emptyKey}=item;
         if(!/^[A-Za-z][A-Za-z0-9_-]{0,63}\.(txt|md|json)$/.test(name)){
           problem='Use a filename such as Notes.md, Plan.txt or Data.json. Start with a letter. Avoid spaces.';break;
         }
@@ -162,31 +162,33 @@ const Steps=(()=>{
         if(field&&!['object','array'].includes(edge.type)){
           problem=port+' is '+edge.type+'. Clear its field path to include the whole value.';break;
         }
-        if(!field&&simple&&!name.endsWith('.json')&&edge.type!=='text'){
+        if(!field&&!emptyKey&&!name.endsWith('.json')&&edge.type!=='text'){
           problem='Choose a text field for '+name+' or save the entire input as .json.';break;
         }
-        docs[name]='/'+port+(simple?(field?'/'+field.replaceAll('.','/'):''):'/'+field);
+        docs[name]='/'+port+(!field&&!emptyKey?'':'/'+(simple?field.replaceAll('.','/'):field));
       }
       if(!list.length)problem='Add at least one file.';
+      if(list.length>128)problem='Keep up to 128 files in one ZIP.';
       $('fileError').textContent=problem;
       publish(problem?null:initial?raw:JSON.stringify({version:1,documents:docs}));
+      if(problem&&initial)$('stepSource').disabled=false;
     }
     function draw(){
-      $('fileList').innerHTML=list.map(({name,port,field:part,simple},i)=>{
+      $('fileList').innerHTML=list.map(({name,port,field:part,simple,emptyKey},i)=>{
         const edge=links.find(e=>e.port===port);
         const source=node(edge?.from);
         return `<div class="docLine">
           <label>Filename<input id="fileName${i}" aria-label="File ${i+1} name" value="${esc(name)}" spellcheck="false"></label>
           <label>Input<select id="filePort${i}" aria-label="File ${i+1} input">${edge?'':'<option value="">Choose…</option>'}
           ${links.map(e=>`<option value="${esc(e.port)}" ${port===e.port?'selected':''}>${esc(e.port)} · ${esc(e.type)}</option>`).join('')}</select></label>
-          <label>${simple?'Field path':'Path after input'}<input id="fileField${i}" aria-label="File ${i+1} field path" value="${esc(part)}" placeholder="Entire input" spellcheck="false"></label>
+          <label>${simple?'Field path':'Path after input'}<input id="fileField${i}" aria-label="File ${i+1} field path" value="${esc(part)}" placeholder="${emptyKey?'Empty key':'Entire input'}" spellcheck="false"></label>
           ${locked?'':`<button id="removeFile${i}" class="danger" aria-label="Remove file ${i+1}">${icon('close')}</button>`}
           <small id="fromFile${i}">${source?'From '+esc(clip(source.label)):'Connect an input'}</small></div>`;
       }).join('');
       list.forEach((item,i)=>{
         if(locked)return;
         $('fileName'+i).oninput=e=>{item.name=e.target.value;write();};
-        $('fileField'+i).oninput=e=>{item.field=e.target.value;write();};
+        $('fileField'+i).oninput=e=>{item.field=e.target.value;item.emptyKey=false;e.target.placeholder='Entire input';write();};
         $('filePort'+i).onchange=e=>{
           item.port=e.target.value;
           const source=node(links.find(l=>l.port===item.port)?.from);
@@ -228,7 +230,7 @@ const Steps=(()=>{
     $('modal').classList.add('stepsDialog');
     const workspace=$('stepWorkspace'),apply=$('applyStep'),message=$('stepIssue');
     function publish(value){
-      valid=value!==null;
+      valid=value!==null&&!workspace.querySelector('[data-incomplete]');
       if(valid)raw=value;
       if(apply)apply.disabled=!valid||checking;
       $('stepSource').disabled=!valid||checking;
@@ -251,8 +253,7 @@ const Steps=(()=>{
         }
         if(op==='fixture'){
           const data=ProgramEditor.parse(raw);
-          if(!data||typeof data!=='object'||Array.isArray(data)||
-             Object.values(data).some(v=>!v||typeof v!=='object'||Array.isArray(v)))
+          if(ProgramEditor.kind(data)!=='object'||Object.values(data).some(v=>ProgramEditor.kind(v)!=='object'))
             throw Error('Each example needs an input and an object result.');
           ProgramEditor.fields(workspace,data,()=>publish(ProgramEditor.encode(data)),locked,true);
         }

@@ -95,6 +95,37 @@ const ProgramEditor=(()=>{
   const defaults = t => ({ text: '', number: new Numeric('0'), boolean: false, object: Object.create(null), array: [] })[t];
   // A fixed value is edited by field, one nested level at a time. Numeric
   // tokens never pass through a floating-point conversion when saved.
+  function checkEntry(input, reason, original) {
+    // Navigation redraws nested forms. While a field is incomplete, keep
+    // its text in view and offer an explicit way back to its last value.
+    const workspace=input.closest('#stepWorkspace');
+    if(!workspace)return;
+    if(reason){
+      if(!input.hasAttribute('data-incomplete')){
+        input.dataset.incomplete='';
+        input.setAttribute('aria-invalid','true');
+        for(const el of workspace.querySelectorAll('button,input,select,textarea')){
+          if(el!==input&&!el.disabled){el.dataset.held='';el.disabled=true;}
+        }
+        const issue=element(input.parentNode,'span');
+        issue.className='entryWarning bad';
+        issue.setAttribute('role','alert');
+        element(issue,'span',reason);
+        button(issue,'Revert field',()=>{
+          input.value=original;
+          input.dispatchEvent(new Event('input'));
+          input.focus();
+        });
+      }
+    }else if(input.hasAttribute('data-incomplete')){
+      delete input.dataset.incomplete;
+      input.removeAttribute('aria-invalid');
+      for(const el of workspace.querySelectorAll('[data-held]')){
+        delete el.dataset.held;el.disabled=false;
+      }
+      input.parentNode.querySelector('.entryWarning')?.remove();
+    }
+  }
   function fields(root, data, onChange, readOnly=false, table=false) {
     const trail=[];
     const form=document.createElement('div');
@@ -129,8 +160,6 @@ const ProgramEditor=(()=>{
         if(el){el.focus();el.select();}
       });
       if(readOnly) add.remove();
-      const status=element(form,'div');
-      status.className='bad';status.setAttribute('role','status');
       const list=element(form,'div');
       if(!keys.length) element(list,'p',array?'No items yet.':'No fields yet.');
       const set=(key,next)=>{
@@ -144,15 +173,13 @@ const ProgramEditor=(()=>{
         else{
           const name=field(heading,mapping?'When the text is':'Field','input');
           name.value=k;name.readOnly=readOnly;
-          name.addEventListener('change',()=>{
+          name.addEventListener('input',()=>{
             const next=name.value;
-            if(k===next)return;
-            if(!next.trim()||Object.hasOwn(value,next)){
-              name.value=k;status.textContent='That name is empty or already taken. The old name is still in use.';return;
-            }
+            const invalid=k!==next&&(!next.trim()||Object.hasOwn(value,next));
+            checkEntry(name,invalid?'Enter a unique name.':'',k);
+            if(invalid||k===next){onChange();return;}
             const old=value[k];delete value[k];k=next;
             set(next,old);
-            status.textContent='';
           });
         }
         const type=kind(value[k])||'empty';
@@ -186,15 +213,12 @@ const ProgramEditor=(()=>{
           if(type==='text'){
             input.rows=entry.length>120?5:2;
             input.oninput=()=>set(k,input.value);
-          }else input.onchange=()=>{
-            try{
-              const v=parse(input.value);
-              if(!(v instanceof Numeric))throw Error();
-              set(k,v);status.textContent='';
-            }catch(_){
-              status.textContent='Enter a valid number. The previous value is still in use.';
-              input.value=value[k].token;
-            }
+          }else input.oninput=()=>{
+            let v;
+            try{v=parse(input.value);}catch(_){}
+            const valid=v instanceof Numeric;
+            checkEntry(input,valid?'':'Enter a valid number.',value[k].token);
+            if(valid)set(k,v);else onChange();
           };
         }
       });
@@ -339,6 +363,7 @@ const ProgramEditor=(()=>{
       const env = new Map(inputs);
       element(panel, 'p', 'Sources: ' + (Array.from(inputs, ([k, t]) => k + ' (' + t + ')').join(', ') || 'no input ports'));
       program.steps.forEach((s, i) => {
+        const earlier=()=>new Map([...inputs,...program.steps.slice(0,i).map(p=>[p.let,p.type])]);
         const available = new Map(env);
         const box = element(panel, 'fieldset');
         element(box, 'legend', 'Step ' + (i + 1));
@@ -346,25 +371,29 @@ const ProgramEditor=(()=>{
         name.value = s.let;
         name.maxLength = 48;
         name.dataset.focus = 'name' + i;
-        name.addEventListener('change', () => {
+        name.addEventListener('input', () => {
           const next = name.value;
-          if (!slug(next) || inputs.has(next) || program.steps.some(other => other !== s && other.let === next)) {
-            name.value = s.let;
-            status.textContent = 'Label unchanged. Use a unique name starting with a letter, followed by letters, digits, _ or - (48 characters maximum). Reserved names are not allowed.';
-            return;
-          }
+          const invalid=!slug(next) || inputs.has(next) || program.steps.some(other => other !== s && other.let === next);
+          checkEntry(name,invalid?'Use a unique label starting with a letter. Then use letters, digits, _ or -.':'',s.let);
+          if(invalid||s.let===next){publish();return;}
           const old = s.let;
           s.let = next;
           for (const later of program.steps.slice(i + 1)) {
             if (later.op !== 'literal') later.args = later.args.map(a => a === old ? next : a);
           }
           if (program.result === old) program.result = next;
-          refresh('name' + i);
+          for(const option of panel.querySelectorAll('select[data-focus^=arg] option,select[data-focus=result] option')){
+            if(option.value===old){
+              option.value=next;
+              option.textContent=next+option.textContent.slice(old.length);
+            }
+          }
+          publish();
         });
         const operation = pick(box, 'Action', ops.map(k=>[k,captions[k]]), s.op, op => {
           errors.delete(s);
           s.op = op;
-          initialize(s, available);
+          initialize(s, earlier());
           refresh('op' + i);
         });
         operation.dataset.focus = 'op' + i;
@@ -401,7 +430,7 @@ const ProgramEditor=(()=>{
           if (multiple.includes(s.op)) {
             const choices = candidates(available, s, s.args.length);
             button(box, 'Add operand', () => {
-              s.args.push(choices[0][0]);
+              s.args.push(candidates(earlier(),s,s.args.length)[0][0]);
               refresh('arg' + i + '-' + (s.args.length - 1));
             }, s.args.length >= 32 || !choices.length);
           }
@@ -427,10 +456,13 @@ const ProgramEditor=(()=>{
       });
       result.dataset.focus = 'result';
       element(panel, 'small', 'The result determines the output type. Remove a step only after removing its references.');
-      if(readOnly)panel.querySelectorAll('input,textarea,select,button:not([data-navigate])').forEach(el=>el.disabled=true);
+      if(readOnly){
+        panel.querySelectorAll('input,textarea').forEach(el=>el.readOnly=true);
+        panel.querySelectorAll('select,button:not([data-navigate])').forEach(el=>el.disabled=true);
+      }
     }
     render();
     return true;
   }
-  return {mount,parse,encode,fields};
+  return {mount,parse,encode,fields,kind};
 })();

@@ -125,7 +125,7 @@ const GraphLibrary=(()=>{
     }
     function selectRow(i,focus=false){
       active=i;
-      chosen=groups[i]?.[0]||null;
+      chosen=groups[i]?.find(it=>it.pin===chosen?.pin)||groups[i]?.[0]||null;
       const rows=[...list.querySelectorAll('button[role=option]')];
       rows.forEach((row,pos)=>{
         row.setAttribute('aria-selected',String(i===pos));
@@ -219,7 +219,8 @@ const GraphLibrary=(()=>{
       }
     }
     const initial=candidate?source.version:'1.0.0';
-    const message=fromProposal?'Save the proposed changes in a new graph.':'Create an independent, editable graph.';
+    const message=fromProposal?'Save the proposed changes in a new graph.':proposal&&!listed?
+      'Your proposal will use the new name and version. You can review it on the copy.':'Create an independent, editable graph.';
     modal('Make a Copy',`<p>${message} Your original stays unchanged.</p>
       <div class="copySource"><span class="rowBadge saved">${icon('graph',19)}</span>
         <div class="grow"><strong>${esc(graph.name===original||listed?original:graph.name)}</strong>
@@ -263,11 +264,9 @@ const GraphLibrary=(()=>{
         $('intent').value=text;
         if(previous){
           proposal=copy(previous);
-          if(previous.name===original){
-            proposal.name=chosen.name;
-            if(previous.version===source.version) proposal.version=chosen.version;
-          }
-          messages=[['Studio','Your pending proposal is available on the copy. Review the changes before applying.']];
+          proposal.name=chosen.name;
+          proposal.version=chosen.version;
+          messages=[['Studio','The proposal now uses the name and version of this copy. Review the changes before applying.']];
           thread();$('thread').hidden=false;
         }
         notify('Working on '+chosen.name+'. Your original is unchanged.');

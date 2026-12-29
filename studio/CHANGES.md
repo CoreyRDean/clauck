@@ -1,6 +1,6 @@
 # Studio changes
 
-## Unreleased Mac preview
+## 0.1.4 · Mac preview
 
 ### Graphs and copies
 
@@ -17,6 +17,8 @@
 
 - Find active runs, follow work inside pinned Cycles and inspect recorded inputs, outputs and events for each step.
 - Pause, step through individual attempts, resume or stop a run. Inspect an interrupted run before recovery.
+- Preserve a single-step stop through recovery. Block stale retries and queued work from an earlier pause. Let active branches finish before resolving an uncertain model attempt.
+- Require a renewed decision window before approving, rejecting or requesting changes after expiry.
 - Keep pin lookups bounded. Flag missing journals and withhold unreadable filenames.
 
 ### Provider settings and proposals
