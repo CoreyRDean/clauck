@@ -354,10 +354,10 @@ class Engine:
         _require(type(step) is bool, "expected Boolean step")
         run_id = occurrence
         request_digest = spec.digest([graph, inputs, sorted(grants), step])
-        run = dict(protocol=2, id=run_id, graph=graph, digest=spec.digest(graph), inputs=inputs,
+        run = dict(protocol=3, id=run_id, graph=graph, digest=spec.digest(graph), inputs=inputs,
                    grants=sorted(set(grants)), status="ready", events=[],
                    states={key: _ready() for key in plan.nodes})
-        _event(run, "created", protocol=2, occurrence=run_id, digest=run["digest"], request=request_digest, step=step)
+        _event(run, "created", protocol=3, occurrence=run_id, digest=run["digest"], request=request_digest, step=step)
         path = self._path(run_id)
         with _lock(path.with_suffix(".lock")):
             if os.path.lexists(path):

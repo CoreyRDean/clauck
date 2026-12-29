@@ -751,13 +751,14 @@ async function bootstrap(){
 async function libraryModal(){
   await bootstrap();
   if(parents.length||snapshot) return;
-  modal('Local graphs',button('blank','New graph','primary')+'<hr>'+library.map((g,i)=>
+  modal('Local graphs','<div class="row">'+button('blank','New graph','primary')+button('priorProposals','Local proposals')+'</div>'+'<hr>'+library.map((g,i)=>
     button('graph'+i,g.name+' · '+g.version+(savedPins[i]?' · '+savedPins[i].slice(0,10):''),'item')).join(''));
   function open(g){
     if(dirty()&&!confirm('Discard unsaved changes?')) return;
     closeModal();loadGraph(g||empty(),false,!!g);
   }
   click('blank',()=>open());
+  click('priorProposals',proposalLibrary);
   library.forEach((g,i)=>click('graph'+i,()=>open(g)));
 }
 async function save(){
@@ -786,12 +787,98 @@ async function validate(){
   if(scope!==epoch||rev!==revision) return;
   modal('Graph is valid',planSummary(plan)+'<h3>Required grants</h3><p>'+esc(effects.join(', ')||'None')+'</p><h3>SHA-256</h3><pre>'+esc(digest)+'</pre>');
 }
+// Compare execution consequences even when the model summary omits them.
+function effectChanges(before,after){
+  function inspect(scope){
+    let calls=0;
+    const stops=new Map();
+    function visit(g,path){
+      for(const n of g.nodes){
+        const c=n.config, key=path+n.id;
+        if(n.kind==='human'){
+          const mode=c.form?.mode||'approval';
+          stops.set(key,{mode,prompt:c.prompt,target:c.target,window:c.expiresAfter});
+          if(['guided','adaptive'].includes(mode)) calls++;
+        }
+        if(n.kind==='agent') calls++;
+        if(n.kind==='review') calls+=c.criteria.length;
+        if(pinned(n)&&g.packages[c.pin]){
+          const limit=n.kind==='repeat'?c.limit:1;
+          for(let i=0;i<limit;i++) visit(g.packages[c.pin],key+(n.kind==='repeat'?':'+(i+1):'')+'/');
+        }
+      }
+    }
+    visit(scope,'');
+    return {calls,stops};
+  }
+  const a=inspect(before),b=inspect(after);
+  const updates=[];
+  for(const k of new Set([...a.stops.keys(),...b.stops.keys()])){
+    const left=a.stops.get(k),right=b.stops.get(k);
+    if(same(left,right)) continue;
+    const detail=left&&right&&left.mode===right.mode?'scope or revision settings changed':
+      (left?.mode||'none')+' → '+(right?.mode||'removed');
+    updates.push(`<li>${esc(k)} · ${esc(detail)}</li>`);
+  }
+  return `<div class="plan proposalPlan"><strong>Model turns per pass · ${a.calls} → ${b.calls}</strong>
+    <div>Human gates · ${a.stops.size} → ${b.stops.size}</div>
+    ${updates.length?`<ul>${updates.join('')}</ul>`:''}
+    <p>${b.calls?'A new run needs permission to send data to a model. ':''}Applying only changes the editor.</p></div>`;
+}
+async function proposalLibrary(){
+  if(parents.length||snapshot||locked) return;
+  modal('Local proposals','<p id="findingProposals">Checking saved replies…</p>');
+  const anchor=$('findingProposals');
+  const {items,warnings}=await api('proposals',{});
+  if(!anchor.isConnected) return;
+  modal('Local proposals','<p>Up to 100 recent Codex previews. Open a proposal to compare it to its original graph without calling Codex.</p>'+
+    warnings.map(w=>`<p class="bad">${esc(w)}</p>`).join('')+
+    (items.length?items.map((e,i)=>`<button class="ticket item" id="proposal${i}">
+      <span class="grow"><strong>${esc(e.name)}</strong><span class="teaser">${esc(e.summary)}</span></span>
+      <small>${esc(new Date(e.time*1000).toLocaleDateString())}<br>${esc(e.receipt.slice(0,10))}</small></button>`).join(''):
+     '<p>No local proposals yet. Use Codex in the builder to create one.</p>'));
+  items.forEach((entry,i)=>click('proposal'+i,async()=>{
+    const trigger=$('proposal'+i);
+    const data=await api('proposal',{receipt:entry.receipt});
+    if(!trigger.isConnected) return;
+    const label=same(data.source,graph)?'Preview revision':'Open original & preview';
+    modal('Review proposal',`<p class="caps">Request</p><div class="document">${esc(data.intent)}</div>
+      <p class="caps">Proposal</p><div class="document">${esc(data.summary)}</div>
+      ${data.question?`<p>${esc(data.question)}</p>`:''}
+      ${data.sameInstructions?'':'<p class="bad">Builder instructions have changed since this proposal was made.</p>'}
+      ${effectChanges(data.source,data.graph)}
+      <details><summary>Verified reply · ${esc(entry.receipt.slice(0,10))}</summary>
+        ${showData({base:data.base,request:data.request,response:data.response,provenance:data.provenance})}</details>
+      <details><summary>Exact changes</summary>${diff(data.source,data.graph)}</details>
+      <div class="row wrap">${button('backProposals','Back')}<span class="grow"></span>${button('previewSaved',label,'primary')}</div>`);
+    $('modal').classList.add('reader');
+    click('backProposals',proposalLibrary);
+    click('previewSaved',()=>{
+      if(parents.length||snapshot||locked) return;
+      const changed=!same(data.source,graph);
+      if((changed&&dirty()||proposal||$('intent').value.trim())&&
+         !confirm('Replace the current draft with the original graph and its proposal? Unsaved changes to this draft will close.')) return;
+      closeModal();
+      if(changed) loadGraph(data.source,false,false);
+      builderEpoch++;
+      messages=[['You',data.intent],['Studio',data.summary]];
+      if(data.question) messages.push(['Question',data.question,data.intent]);
+      proposal=same(graph,data.graph)?null:data.graph;
+      $('intent').value='';
+      $('mode').value='codex';
+      $('intent').placeholder='Describe a workflow or change…';
+      $('thread').hidden=false;thread();$('thread').scrollTop=$('thread').scrollHeight;
+    });
+  }));
+}
 function thread(){
-  $('thread').innerHTML='<div class="row"><h3>Revisions</h3><span class="grow"></span>'+button('collapse','Hide','')+'</div>'+
+  $('thread').innerHTML='<div class="row"><h3>Revisions</h3><span class="grow"></span>'+
+    (parents.length||snapshot?'':button('pastProposals','Local proposals','quiet'))+button('collapse','Hide','')+'</div>'+
     (messages.length?messages.map(([who,msg])=>'<div class="caps">'+esc(who)+'</div><p class="mono">'+esc(msg)+'</p>').join(''):'<p>Describe a change. Review the diff before applying it.</p>')+
     ($('send').disabled?'<p role="status">Preparing preview…</p>':'')+
-    (proposal?'<div>'+diff(graph,proposal)+'</div><div class="row">'+button('apply','Apply revision','primary')+button('discard','Discard')+'</div>':'');
+    (proposal?'<details><summary>Exact changes</summary>'+diff(graph,proposal)+'</details>'+effectChanges(graph,proposal)+'<div class="row">'+button('apply','Apply revision','primary')+button('discard','Discard')+'</div>':'');
   click('collapse',()=>$('thread').hidden=true);
+  if($('pastProposals')) click('pastProposals',proposalLibrary);
   if(!proposal) return;
   $('apply').disabled=$('discard').disabled=$('send').disabled;
   click('discard',()=>{proposal=null;thread();});
@@ -808,7 +895,7 @@ async function build(e){
   if(!intent||locked||$('send').disabled) return;
   const scope=epoch,rev=revision;
   const mode=$('mode').value,generation=builderEpoch;
-  if(mode==='codex'&&!confirm('Send this graph, its prompts, package names and your request to the signed-in personal Codex account? Only send material you can share.')) return;
+  if(mode==='codex'&&!confirm('Send the editable graph, prompts, package names and request to personal Codex for one turn? Studio keeps the request, original graph and verified proposal in this private workspace.')) return;
   const last=messages[messages.length-1];
   const request=mode==='codex'&&last?.[0]==='Question'?last[2]+'\n'+last[1]+'\n'+intent:intent;
   messages.push(['You',intent]);
@@ -817,11 +904,12 @@ async function build(e){
   $('thread').hidden=false;
   thread();
   try{
-    const data=await api('build',{graph:proposal||graph,intent:request,mode});
+    const data=await api('build',{graph:proposal||graph,intent:request,mode,keep:mode==='codex'});
     if(scope!==epoch||generation!==builderEpoch) return;
     if(rev!==revision){messages.push(['Studio','Graph changed. Request a fresh preview.']);return;}
     proposal=data.graph&&!same(graph,data.graph)?data.graph:null;
     if(data.summary) messages.push(['Studio',data.summary]);
+    if(data.receipt) messages.push(['Local proposal',data.receipt.slice(0,12)]);
     if(data.question) messages.push(['Question',data.question,request]);
   }catch(error){
     if(scope===epoch&&generation===builderEpoch){messages.push(['Error',error.message]);if(!$('intent').value) $('intent').value=intent;}

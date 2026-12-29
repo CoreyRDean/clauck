@@ -45,20 +45,37 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         #endif
-        if let i = CommandLine.arguments.firstIndex(of: "--open"), i+1 < CommandLine.arguments.count {
-            graphURL = URL(fileURLWithPath: CommandLine.arguments[i+1])
-        }
-        if let i = CommandLine.arguments.firstIndex(of: "--home") {
-            guard i+1 < CommandLine.arguments.count, CommandLine.arguments[i+1].hasPrefix("/") else {
-                loading = false
-                _ = ask("Invalid workspace", "Select a private folder using its full path and reopen Studio.")
-                NSApp.terminate(nil)
-                return
+        do {
+            if let file = try pathOption("--open") { graphURL = URL(fileURLWithPath: file) }
+            if let space = try pathOption("--home") {
+                guard space.hasPrefix("/") else { throw LaunchError.invalidPath }
+                workspaceURL = URL(fileURLWithPath: space)
             }
-            workspaceURL = URL(fileURLWithPath: CommandLine.arguments[i+1])
+        } catch {
+            loading = false
+            _ = ask("Invalid launch options", "Use one graph file and one full path to a private workspace.")
+            NSApp.terminate(nil)
+            return
         }
         showInbox = CommandLine.arguments.contains("--inbox")
         start()
+    }
+
+    private enum LaunchError: Error { case invalidPath }
+    private func pathOption(_ name: String) throws -> String? {
+        let argv = CommandLine.arguments
+        var value: String?
+        for (i, arg) in argv.enumerated() where arg == name || arg.hasPrefix(name+"=") {
+            guard value == nil else { throw LaunchError.invalidPath }
+            if arg == name {
+                guard i+1 < argv.count, !argv[i+1].hasPrefix("--") else { throw LaunchError.invalidPath }
+                value = argv[i+1]
+            } else {
+                value = String(arg.dropFirst(name.count + 1))
+            }
+            guard value?.isEmpty == false else { throw LaunchError.invalidPath }
+        }
+        return value
     }
 
     private func makeMenu() {

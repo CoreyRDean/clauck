@@ -68,6 +68,43 @@ class Integration(unittest.TestCase):
         service.action(key, 'approve', 'accept', revised['states']['accept']['token'])
         self.assertEqual(service.advance(key)['status'], 'completed')
 
+    def test_unapplied_proposal_round_trip(self):
+        import json
+        graph_before = examples.library()[0]
+        def model(prompt,schema,cancel):
+            self.assertFalse(cancel())
+            self.calls.append(prompt)
+            changed = dict(graph_before, name='Redraft', packages={})
+            reply = dict(graph=json.dumps(changed,indent=3), summary='Edit title', question='')
+            return reply, dict(simulated=True, privateUnknown='untrusted')
+        studio=app.Studio(self.home,model)
+        self.addCleanup(studio.stop)
+        data=dict(intent='Revise',graph=graph_before,mode='codex')
+        self.assertNotIn('receipt',studio.request('build',data))
+        self.assertEqual(studio.request('proposals',{})['items'],[])
+        proposed=studio.request('build',dict(data,keep=True))
+        key=proposed['receipt']
+        record=graph.loads((studio.proposals/(key+'.json')).read_bytes())
+        self.assertIn('\n   ',record['reply']['graph'])
+        self.assertNotIn('privateUnknown',str(record))
+        self.assertFalse(list(studio.runs.iterdir()))
+        self.assertFalse(list(studio.library.iterdir()))
+        other=app.Studio(self.home,None)
+        self.addCleanup(other.stop)
+        self.assertEqual(other.request('proposals',{})['items'][0]['receipt'],key)
+        recovered=other.request('proposal',dict(receipt=key))
+        self.assertEqual(recovered['source'],graph_before)
+        self.assertEqual(recovered['graph'],proposed['graph'])
+        self.assertTrue(recovered['sameInstructions'])
+        self.assertEqual(len(self.calls),2)
+        record['reply']['summary']='Another change'
+        (studio.proposals/(key+'.json')).write_bytes(graph.encode(record))
+        with self.assertRaisesRegex(ValueError,'changed'):
+            other.request('proposal',dict(receipt=key))
+        self.assertEqual(other.request('proposals',{})['items'],[])
+        with self.assertRaises(ValueError):
+            other.request('proposal',dict(receipt='../other'))
+
     def test_no_silent_model(self):
         studio = app.Studio(self.home, self.fake)
         self.addCleanup(studio.pool.shutdown)

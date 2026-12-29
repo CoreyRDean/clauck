@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import json
 import structured
+import graph
 import os
 from pathlib import Path
 import re
@@ -396,7 +397,7 @@ def _run(prompt=None, schema=None, cancel=None, personal_trial=None):
                 _probe(server)
                 metadata.update(allowanceUsedPercent=server.used, includedCheck=True,
                                 callDigest=hashlib.sha256(_encode([server.thread, server.turn_id])).hexdigest(),
-                                outputDigest=hashlib.sha256(_encode(output)).hexdigest(),
+                                outputDigest=graph.digest(output),
                                 elapsedMs=int((time.monotonic() - started) * 1000),
                                 attempted=True, outcome="completed")
                 return output, metadata

@@ -45,7 +45,7 @@ the host restores used pins. Do not invent a pin. Use empty string for unused ar
 """
 
 
-def propose(g, intent, invoke):
+def _preview_input(g, intent):
     require(type(intent) is str and 0 < len(intent.strip()) <= 6000, 'Enter a request up to 6000 characters')
     require(type(g) is dict and type(g.get('packages')) is dict, 'Expected an editable graph')
     if g.get('nodes'):
@@ -72,7 +72,14 @@ def propose(g, intent, invoke):
             nodes.append(n)
     current = dict(g, packages={}, nodes=nodes)
     prompt = RULES + encode(dict(current=current, catalog=catalog, request=intent)).decode()
-    reply, provenance = invoke(prompt, SCHEMA)
+    return prompt, retained, catalog
+
+
+def proposal(g, reply, provenance, retained, catalog):
+    require(type(reply) is dict and reply.keys() == SCHEMA['properties'].keys()
+            and all(type(v) is str for v in reply.values()), 'Invalid proposal envelope')
+    if provenance.get('adapter') == 'codex':
+        require(provenance.get('outputDigest') == digest(reply), 'Proposal receipt changed')
     draft = loads(reply['graph'])
     require(type(draft) is dict and draft.get('packages') == {} and type(draft.get('nodes')) is list,
             'The proposal changed package definitions')
@@ -93,6 +100,31 @@ def propose(g, intent, invoke):
     validate(draft)
     return dict(graph=draft, summary=reply['summary'], question=reply['question'],
                 effects=effects(draft), base=digest(g), provenance=provenance)
+
+
+def propose(g, intent, invoke, keep=None):
+    prompt, retained, catalog = _preview_input(g, intent)
+    reply, provenance = invoke(prompt, SCHEMA)
+    result = proposal(g, reply, provenance, retained, catalog)
+    if keep is not None:
+        # Preserve the exact graph STRING returned by the adapter, including
+        # whitespace and field order, before JSON import or pin restoration.
+        result['receipt'] = keep(dict(format=1, source=g, intent=intent, reply=reply,
+                                      request=digest([prompt, SCHEMA]), response=digest(reply),
+                                      base=digest(g), result=digest(result['graph']), provenance=provenance))
+    return result
+
+
+def reopen(record):
+    require(type(record.get('format')) is int and record['format']==1 and
+            record['base']==digest(record['source']) and record['response']==digest(record['reply']),
+            'Proposal or source changed')
+    prompt, retained, catalog = _preview_input(record['source'],record['intent'])
+    result = proposal(record['source'],record['reply'],record['provenance'],retained,catalog)
+    require(record['result']==digest(result['graph']), 'Reconstructed proposal changed')
+    result.update(source=record['source'],intent=record['intent'],request=record['request'],
+                  response=record['response'],sameInstructions=record['request']==digest([prompt,SCHEMA]))
+    return result
 
 
 def local(g, intent):

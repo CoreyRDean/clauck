@@ -195,6 +195,11 @@ class InboxTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Repeated input'):
             gates.prepare(f,{'left':'x'*1_000_000,'right':'small'})
 
+    def test_minimum_canvas_size_before_design_turn(self):
+        node = workflow('adaptive')['nodes'][2]
+        with self.assertRaisesRegex(ValueError,'exceeds 2 MB'):
+            gates.request(node,{'left':'x'*1_999_950,'right':'right'})
+
     def test_reject_unsafe_input_before_design_turn(self):
         g=workflow('adaptive')
         g['nodes'][1]['out']=g['edges'][1]['type']='number'

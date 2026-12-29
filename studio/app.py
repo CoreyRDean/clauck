@@ -34,7 +34,8 @@ class Studio:
         home = Path(home)
         self.library = home / 'cycles'
         self.runs = home / 'runs'
-        for folder in (home, self.library, self.runs):
+        self.proposals = home / 'proposals'
+        for folder in (home, self.library, self.runs, self.proposals):
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             if folder.is_symlink() or folder.stat().st_uid != os.getuid() or folder.stat().st_mode & 0o077:
                 raise ValueError('Select a private directory owned by you with permissions 0700')
@@ -98,6 +99,22 @@ class Studio:
                     codex=('Guarded trial · 75% reserve · shared allowance risk' if
                            isinstance(self.invoke, codex_adapter.GuardedTrial) else 'ChatGPT · no spendable credits'))
 
+    def keep_proposal(self, record):
+        inspection.safe_numbers(record['source'])
+        record['provenance'] = engine._provenance(record['provenance'])
+        key = graph.digest(record)
+        engine._save(self.proposals / (key+'.json'), record)
+        return key
+
+    def proposal(self, key):
+        graph.require(type(key) is str and re.fullmatch(r'[a-f0-9]{64}',key), 'Unknown proposal')
+        path = self.proposals / (key+'.json')
+        graph.require(path.is_file() and not path.is_symlink() and path.stat().st_size <= 5_000_000,
+                      'Missing or oversized proposal')
+        record = graph.loads(path.read_bytes())
+        graph.require(record.pop('checksum',None)==key==graph.digest(record), 'Proposal receipt changed')
+        return dict(builder.reopen(record), receipt=key)
+
     def schedule(self, key, step):
         with self.mutex:
             if self.stopping:
@@ -148,6 +165,19 @@ class Studio:
         return self._request(op, data)
 
     def _request(self, op, data):
+        if op == 'proposal':
+            return self.proposal(data['receipt'])
+        if op == 'proposals':
+            items = []
+            warnings = []
+            for path in self.snapshots(self.proposals, warnings)[:100]:
+                try:
+                    result = self.proposal(path.stem)
+                    items.append(dict(receipt=path.stem, time=path.stat().st_mtime,
+                                      name=result['graph']['name'], summary=result['summary'][:200]))
+                except (ValueError, TypeError, KeyError, OSError, RecursionError):
+                    warnings.append('An earlier proposal could not be verified.')
+            return dict(items=items,warnings=warnings)
         if op == 'parse':
             return graph.validate(inspection.safe_numbers(graph.loads(data['raw'])))
         if op == 'status':
@@ -157,10 +187,17 @@ class Studio:
         if op == 'build':
             if data.get("mode") != "codex":
                 return builder.local(data["graph"], data["intent"])
+            inspection.safe_numbers(data['graph'])
+
             def propose(prompt, schema):
                 graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
                 return self.infer(prompt, schema, cancel=lambda: self.stopping)
-            return builder.propose(data['graph'], data['intent'], propose)
+
+            graph.require(type(data.get('keep', False)) is bool, 'Choose whether to save the proposal.')
+            result = builder.propose(data['graph'], data['intent'], propose,
+                                     self.keep_proposal if data.get('keep') else None)
+            result['provenance'] = engine._provenance(result['provenance'])
+            return result
         if op in ('save', 'pin', 'validate', 'start'):
             g = graph.validate(data['graph'])
             key = graph.digest(g)

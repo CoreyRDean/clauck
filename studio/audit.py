@@ -46,8 +46,8 @@ def trace(run, plan):
 
 def _trace(run, plan):
     events = run['events']
-    strict = run.get('protocol') == 2
-    check(run.get('protocol', 1) in (1, 2) and re.fullmatch('[0-9a-f]{32}', run['id']),
+    strict = run.get('protocol') in (2, 3)
+    check(type(run.get('protocol', 1)) is int and run.get('protocol', 1) in (1, 2, 3) and re.fullmatch('[0-9a-f]{32}', run['id']),
           'Unknown journal version or occurrence')
     created = events[0]
     check(created['event'] == 'created' and created['digest'] == run['digest']
@@ -161,6 +161,9 @@ def _trace(run, plan):
         elif name == 'inference':
             check(engine.uses_model(node) and key in running and key not in inferred
                   and e['attempt'] == attempts[key], 'Unbound inference')
+            if run.get('protocol') == 3 and e['provenance'].get('adapter') == 'codex':
+                check(e['provenance'].get('outputDigest') == e.get('response'),
+                      'Codex output digest does not match the recorded response')
             inferred[key] = e
         elif name == 'assessed':
             item = e['assessment']

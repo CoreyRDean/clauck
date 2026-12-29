@@ -55,6 +55,7 @@ dialog.designer{width:min(1000px,95vw)}
 .answerCard input{flex:none;width:16px;height:16px;padding:0;margin:2px 0 0;accent-color:var(--blue);box-shadow:none}
 .answerCard :focus-visible{outline-offset:3px}
 .optionBody{flex:1;font-weight:400;overflow-wrap:anywhere}
+.optionBody strong,.outputKey,.questionText{white-space:pre-wrap}
 .optionBody strong{color:#24324a;font-weight:610}
 .original{padding:11px 13px;background:#f4faf9;border:1px solid #d6e9e5;border-radius:10px;overflow-wrap:anywhere}
 .optionBody .original{margin:4px 0;padding:8px 0 0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent}

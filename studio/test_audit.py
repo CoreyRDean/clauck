@@ -82,6 +82,19 @@ class Trace(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     packet.evidence(bad)
 
+    def test_canonical_response_digest_checked_on_reopen(self):
+        # Synthetic Codex-shaped metadata tests the consistency boundary only.
+        r = self.complete()
+        records = [e for e in r['events'] if e['event']=='inference']
+        for event in records:
+            event['provenance'].update(adapter='codex',outcome='completed',includedCheck=True,tools=False,
+                                       ephemeral=True,structured=True,auth='chatgpt',outputDigest=event['response'])
+        restored = graph.loads(graph.encode(r))
+        self.assertEqual(packet.evidence(restored),packet.evidence(r))
+        records[1]['provenance']['outputDigest']='0'*64
+        with self.assertRaisesRegex(ValueError,'output digest'):
+            packet.evidence(r)
+
     def test_reused_provenance(self):
         r = self.complete()
         calls = [e for e in r['events'] if e['event']=='inference']

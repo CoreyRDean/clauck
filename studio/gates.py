@@ -273,6 +273,8 @@ def request(node, values):
     form = validate(c['form'], values)
     _check(form['mode'] != 'manual', 'Manual form has no agent.')
     _safe(values)
+    _check(len(graph.encode(dict(inputs=values, form=form, design=None))) <= graph.LIMIT,
+           'Decision view exceeds 2 MB.')
     _references(form['fields'], values)
     packet = dict(gate=c['prompt'], instructions=form['instructions'], mode=form['mode'],
                   fields=form['fields'], inputs=values)
