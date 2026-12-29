@@ -1016,7 +1016,7 @@ async function proposalLibrary(){
       if(changed) loadGraph(data.source,false,false);
       builderEpoch++;
       messages=[['You',data.intent],['Studio',data.summary]];
-      if(data.question) messages.push(['Question',data.question,data.intent]);
+      if(data.question) messages.push(['Question',data.question,data.intent,null,data.attachment]);
       proposal=same(graph,data.graph)?null:data.graph;
       $('intent').value='';
       $('mode').value='codex';updateComposer();
@@ -1140,7 +1140,7 @@ function thread(){
   click('collapse',()=>$('thread').hidden=true);
   if($('pastProposals')) click('pastProposals',proposalLibrary);
   if($('repairProposal')) click('repairProposal',e=>{
-    if(issue.revision!==revision||$('mode').value!=='codex'||$('intent').value.trim()!==issue.text)
+    if(issue.revision!==revision||$('mode').value!=='codex'||$('intent').value!==issue.text)
       throw Error('You have changed the draft. Send your current request instead.');
     return build(e,false,issue);
   });
@@ -1207,7 +1207,12 @@ function reviewBuilderRequest(request,send){
 }
 function builderRequest(intent,mode,retry){
   const last=messages.at(-1);
-  const request=retry?retry.request:mode==='codex'&&last?.[0]==='Question'?last[2]+'\n'+last[1]+'\n'+intent:intent;
+  let request=retry?retry.request:intent;
+  if(!retry&&mode==='codex'&&last?.[0]==='Question'){
+    const attachment=last[4];
+    request=(attachment?.instructions??last[2])+'\n'+last[1]+'\n'+intent;
+    if(attachment)request+='\n'+attachment.raw;
+  }
   const payload={graph:copy(proposal||graph),intent:request,mode};
   if(retry) payload.repair=retry.category;
   if(builderUpdate&&!proposal&&mode==='codex') payload.update=builderUpdate;
@@ -1226,7 +1231,7 @@ function queueDraftCheck(){
   const serial=resetDraftCheck();
   if(locked||$('send').disabled||$('mode').value!=='codex'||!$('intent').value.trim()) return;
   draftTimer=setTimeout(()=>{
-    if(serial===draftSerial) checkDraft(builderRequest($('intent').value.trim(),'codex'),serial);
+    if(serial===draftSerial) checkDraft(builderRequest($('intent').value,'codex'),serial);
   },320);
 }
 async function checkDraft(payload,serial){
@@ -1262,14 +1267,14 @@ async function checkDraft(payload,serial){
 async function build(e,review=false,retry=null){
   e.preventDefault();
   if(preparingBuilder) return;
-  const intent=$('intent').value.trim();
-  if(!intent||locked||$('send').disabled) return;
+  const intent=$('intent').value;
+  if(!intent.trim()||locked||$('send').disabled) return;
   const scope=epoch,rev=revision;
   const mode=$('mode').value,generation=builderEpoch,typed=textRevision;
   const payload=builderRequest(intent,mode,retry),request=payload.intent;
   async function send(approved){
     if(locked||rev!==revision||scope!==epoch||generation!==builderEpoch||typed!==textRevision||
-       intent!==$('intent').value.trim()||!same(payload.graph,proposal||graph)||$('send').disabled)
+       intent!==$('intent').value||!same(payload.graph,proposal||graph)||$('send').disabled)
       throw Error('The draft changed. Review it again.');
     resetDraftCheck();
     messages.push(['You',retry?'Fix the validation issue':intent]);
@@ -1280,21 +1285,29 @@ async function build(e,review=false,retry=null){
     try{
       const data=await api('build',approved);
       if(scope!==epoch||generation!==builderEpoch) return;
-      if(rev!==revision){messages.push(['Studio','Graph changed. Request a fresh preview.']);return;}
+      if(rev!==revision){
+        if(typed===textRevision&&!$('intent').value) $('intent').value=intent;
+        messages.push(['Studio','The graph changed. Review your draft before sending again.']);
+        return;
+      }
       proposal=data.graph&&!same(graph,data.graph)?data.graph:null;
       if(data.summary) messages.push(['Studio',data.summary]);
       if(data.receipt) messages.push(['Local proposal',data.receipt.slice(0,12)]);
-      if(data.question) messages.push(['Question',data.question,request]);
+      if(data.question) messages.push(['Question',data.question,request,null,data.attachment]);
     }catch(error){
       if(scope===epoch&&generation===builderEpoch){
         if(error.repair&&rev===revision){
           const issue={revision:rev,text:intent,request,category:error.repair};
           messages.push(['Needs a fix','Your graph is unchanged. '+error.message,null,issue]);
         }else messages.push(['Error',error.message]);
-        if(!$('intent').value) $('intent').value=intent;
+        if(typed===textRevision&&!$('intent').value) $('intent').value=intent;
       }
     }finally{
       $('send').disabled=false;
+      if($('intent').value){
+        $('intent').style.height='auto';
+        $('intent').style.height=$('intent').scrollHeight+'px';
+      }
       queueDraftCheck();
       thread();$('thread').scrollTop=$('thread').scrollHeight;
     }
@@ -1313,7 +1326,7 @@ async function build(e,review=false,retry=null){
         await chooseProvider('codex');
       }
       if(locked||rev!==revision||scope!==epoch||generation!==builderEpoch||typed!==textRevision||
-         intent!==$('intent').value.trim()||!same(payload.graph,proposal||graph))
+         intent!==$('intent').value||!same(payload.graph,proposal||graph))
         throw Error('The draft changed. Send the current version when ready.');
       await action();
     }catch(error){

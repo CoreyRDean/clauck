@@ -117,7 +117,9 @@ class FirstSend(unittest.TestCase):
                       self.prefix.replace('documents, out', 'documents,\nout'),
                       self.prefix.replace('exact compact', 'exact\ncompact'),
                       self.prefix + 'Keep the {title} placeholder.\n',
-                      'Keep the example node unchanged. ' + self.prefix]:
+                      'Keep the example node unchanged. ' + self.prefix,
+                      'Keep the example.\n' + self.prefix,
+                      'This is not an example. ' + self.prefix]:
             with self.subTest(prefix=intro):
                 fixed = builder._literals(self.intro+intro+self.raw)
                 self.assertEqual(fixed.get('raw'), self.raw)
@@ -129,7 +131,8 @@ class FirstSend(unittest.TestCase):
 
     def test_wrapped_unsafe_list_and_unclear_target_never_reach_provider(self):
         unsafe = self.intent.replace('00-START.md', '../path.md')
-        for prompt in [unsafe.replace('documents, out', 'documents,\nout'),
+        for prompt in ['Keep the example.\n'+unsafe, self.intro+'Keep the example.\n'+unsafe,
+                       'This is not an example.\n'+unsafe, unsafe.replace('documents, out', 'documents,\nout'),
                        unsafe.replace('receives', 'uses'),
                        unsafe.replace('Set arg to', 'Please attach'),
                        unsafe.replace('below.', 'below. Keep the {title} placeholder.')]:
@@ -141,6 +144,23 @@ class FirstSend(unittest.TestCase):
         self.assertFalse(self.calls)
         self.assertFalse(self.studio.previews)
         self.assertFalse(list(self.studio.proposals.iterdir()))
+
+    def test_clarification_retains_the_exact_list_as_data(self):
+        def question(prompt,schema):
+            body = graph.loads(prompt[len(builder.RULES):])
+            return dict(graph=graph.encode(body['current']).decode(),
+                        question='Which style?', summary=''), dict(simulated=True)
+        records = []
+        reply = builder.propose(self.source, self.intent, question, records.append)
+        attached = reply['attachment']
+        self.assertEqual(attached, builder.reopen(records[0])['attachment'])
+        self.assertEqual(attached['raw'], self.raw)
+        text = '\n'.join([attached['instructions'],reply['question'],'Modern',attached['raw']])
+        result = self.studio.request('build-preview', dict(self.request,intent=text))
+        self.assertIn('Modern',result['prompt'])
+        self.assertNotIn('/caption',result['prompt'])
+        self.assertEqual(result['files'],23)
+        self.assertEqual(self.source,self.before)
 
     def test_numbered_archive_does_not_widen_node_id_rules(self):
         self.assertFalse(graph.slug('00-pack'))

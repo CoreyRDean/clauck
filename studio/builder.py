@@ -154,6 +154,14 @@ def _exact_map(intent, result):
     import json
     import re
     from graph import slug
+    def example_or_negation(text):
+        # Match a whole label or explicit instruction. An ordinary sentence
+        # such as “Keep the example.” says nothing about the next ZIP.
+        line = text.rstrip().rstrip('.:').strip()
+        return re.search(r'(?:^|[.!?\n])\s*(?:(?:this\s+is\s+an\s+)?example|'
+                         r'ignore this|do not use|(?:do not|never)(?:\s+add)?(?:\s+a)?)$',
+                         line, re.I) is not None
+
     declarations = list(re.finditer(
         r'(?:^|[.!?\n])\s*(?:\d+[.)]\s*)?(?:add\s+(?:a\s+)?)?new\s+script\s+(\S+)'
         r'\s+(?:that\s+)?(?:takes|receives)\s+([^.]+)\.\s*Use\s+(?:(?:op|operation)\s+)?documents\b'
@@ -164,14 +172,12 @@ def _exact_map(intent, result):
         # free-form suggestion. Other JSON requests and examples are prose.
         marker = re.search(r'\bnew\s+script\b', intent, re.I)
         if (marker and re.search(r'\bexact\b', intent, re.I) and re.search(r'"documents"\s*:', intent)
-                and not re.search(r'\b(?:example|do not|never|ignore this)\b[^.!?\n]*[.:]?\s*$',
-                                  intent[:marker.start()], re.I)):
+                and not example_or_negation(intent[:marker.start()])):
             raise ValueError('Name one new ZIP step and its sources. For example, “New script pack receives '
                              'note. Use op documents. Set the exact JSON below.” Then paste the list.')
         return result
     declaration = declarations[0]
-    if re.search(r'\b(?:example|do not use|ignore this)[.:\s]*\Z',
-                 intent[:declaration.start()+1], re.I):
+    if example_or_negation(intent[:declaration.start()]):
         return result
     require(len(declarations) == 1, 'Give the exact file list for one new ZIP step at a time.')
     require(slug(declaration[1]), 'Start the ZIP step ID with a letter. File names can start with digits.')
@@ -318,8 +324,13 @@ def proposal(g, reply, provenance, retained, catalog, update=None, fixed=None):
     privacy.screen(draft)
     validate(draft)
     summary = '\n'.join(filter(None, [reply['summary'], *changes]))
-    return dict(graph=draft, summary=summary, question=reply['question'],
-                effects=effects(draft), base=digest(g), provenance=provenance)
+    result = dict(graph=draft, summary=summary, question=reply['question'],
+                  effects=effects(draft), base=digest(g), provenance=provenance)
+    if reply['question'] and fixed and 'raw' in fixed:
+        # Keep the file list separate from follow-up text. The request will
+        # be rechecked against the current graph before the next model turn.
+        result['attachment'] = dict(instructions=fixed['prefix'], raw=fixed['raw'])
+    return result
 
 
 def preview(g, intent, share, keep, update=None, repair=None):
