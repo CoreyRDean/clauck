@@ -105,7 +105,7 @@ summary{cursor:pointer;padding:5px 0}
 .good{color:#087468}
 .badge{display:inline-block;border-radius:6px;padding:3px 7px;font-size:11px;background:#eff2f7}
 .completed,.approved,.insert{background:#e1f7ed;color:#08664a}
-.waiting,.paused,.uncertain{background:#fff2d8;color:#925002}
+.waiting,.paused,.uncertain,.limited{background:#fff2d8;color:#925002}
 .failed,.rejected,.remove{background:#ffebea;color:#a02e26}
 .running{background:var(--wash);color:var(--blue)}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#19253b;color:white;box-shadow:var(--shadow);max-width:75%;padding:11px 18px;border-radius:10px;z-index:5;overflow-wrap:anywhere}

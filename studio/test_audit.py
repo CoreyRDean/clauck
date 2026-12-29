@@ -111,6 +111,15 @@ class Trace(unittest.TestCase):
         self.e.action(self.rid,'resume')
         return self.complete(revisions)
 
+    def test_recovery_cannot_authorize_a_report(self):
+        r=self.with_report()
+        events=r['events']
+        i=next(i for i,e in enumerate(events) if e['event']=='report')
+        self.assertEqual(events[i-1]['event'],'settled')
+        events[i-1]['event']='recovered'
+        with self.assertRaisesRegex(ValueError,'Recovery'):
+            audit.trace(r,engine._Plan(self.g))
+
     def test_report_requires_pause_and_existing_artifact(self):
         original=self.with_report()
         for event in ('created','resume'):
@@ -293,8 +302,8 @@ class Trace(unittest.TestCase):
         window=app.Studio(self.root/'app')
         entered, release=threading.Event(),threading.Event()
         create=window.engine.create_once
-        def block(*args):
-            result=create(*args)
+        def block(*args,**kwargs):
+            result=create(*args,**kwargs)
             entered.set()
             self.assertTrue(release.wait(5))
             return result

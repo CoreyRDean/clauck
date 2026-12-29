@@ -244,7 +244,11 @@ class Studio:
             inputs = (inspection.parse_inputs(g, data['rawInputs']) if 'rawInputs' in data
                       else inspection.safe_numbers(data['inputs']))
             occurrence = data.get('occurrence', secrets.token_hex(16))
-            key, created = self.engine.create_once(g, inputs, data['grants'], occurrence, data.get('step', False))
+            if 'callLimit' in data:
+                graph.require('inference' in data['grants'] and type(data['callLimit']) is int,
+                              'Choose a whole number of model attempts for this run')
+            key, created = self.engine.create_once(g, inputs, data['grants'], occurrence, data.get('step', False),
+                                                   call_limit=data.get('callLimit'))
             if created:
                 self.schedule(key, data.get('step', False))
             return dict(id=key, created=created)
@@ -319,12 +323,12 @@ class Studio:
                 graph.require('answers' not in data and parsed['digest'] == data['answerDigest'],
                               'Review the exact response again.')
                 answers = parsed['answers']
-            result = self.engine.action(key, command, answers=answers,
+            result = self.engine.action(key, command, answers=answers, add=data.get('add'),
                                         candidate=data.get('candidate'),
                                         draft_guard=lambda digest,seq:self.inbox.check_draft(
                                             key,data['node'],data.get('draftVersion',''),digest,seq), **{
                 field: data.get(field, '') for field in ('node', 'token', 'note')})
-            if command in ('resume', 'approve', 'respond', 'revise', 'retry') and result['status'] != 'paused':
+            if command in ('resume', 'extend', 'approve', 'respond', 'revise', 'retry') and result['status'] != 'paused':
                 self.schedule(key, data['command'] == 'step')
             return dict(id=key)
         raise ValueError('Unknown operation')

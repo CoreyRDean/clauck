@@ -34,7 +34,7 @@ def compute(node, values):
 stub = SimpleNamespace(digest=digest, validate=lambda g: g, effects=lambda g: [], compute=compute)
 module = importlib.util.spec_from_file_location("studio_test_engine", Path(__file__).with_name("engine.py"))
 engine = importlib.util.module_from_spec(module)
-with patch.dict(sys.modules, graph=stub):
+with patch.dict(sys.modules, graph=stub), patch.object(sys, "path", [str(Path(__file__).resolve().parent)] + sys.path):
     module.loader.exec_module(engine)
 
 

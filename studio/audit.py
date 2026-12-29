@@ -8,6 +8,7 @@ import re
 
 import engine
 import graph
+import call_limit
 
 
 def check(condition, message):
@@ -46,17 +47,18 @@ def trace(run, plan):
 
 def _trace(run, plan):
     events = run['events']
-    strict = run.get('protocol') in (2, 3)
-    check(type(run.get('protocol', 1)) is int and run.get('protocol', 1) in (1, 2, 3) and re.fullmatch('[0-9a-f]{32}', run['id']),
+    strict = run.get('protocol') in (2, 3, 4)
+    check(type(run.get('protocol', 1)) is int and run.get('protocol', 1) in (1, 2, 3, 4) and re.fullmatch('[0-9a-f]{32}', run['id']),
           'Unknown journal version or occurrence')
+    call_limit.verify(run, {k for k,n in plan.nodes.items() if engine.uses_model(n)})
     created = events[0]
     check(created['event'] == 'created' and created['digest'] == run['digest']
           and not created['node'] and created.get('protocol') == run.get('protocol'), 'Wrong creation')
     if strict:
         check(created['occurrence'] == run['id'], 'Wrong occurrence')
     if strict or 'request' in created:
-        check(type(created['step']) is bool and created['request'] == graph.digest(
-            [run['graph'], run['inputs'], run['grants'], created['step']]), 'Wrong run request')
+        check(type(created['step']) is bool and created['request'] == call_limit.request(
+            run['graph'], run['inputs'], run['grants'], created['step'], created.get('callLimit')), 'Wrong run request')
     # An invalidation holds the previous state, including its exact output. The
     # last state of each node resides in the current snapshot.
     phases = defaultdict(deque)
@@ -81,8 +83,14 @@ def _trace(run, plan):
         if name in ('approve', 'respond', 'revise', 'retry', 'refresh', 'pause', 'resume'):
             check(e['graph'] == run['digest'] and e['actor'] == 'local operator'
                   and type(e['note']) is str, 'Decision scope or actor')
+        if name == 'extend':
+            check(run.get('protocol') == 4 and not paused and type(e['note']) is str,
+                  'Unexpected extension')
+            continue
         if name in ('settled', 'recovered', 'pause', 'resume'):
             check(not key, 'Unexpected node on run event')
+            if name == 'recovered':
+                check(not paused and e['status'] != 'paused', 'Recovery cannot grant a pause')
             if name == 'pause':
                 check(e['status'] == 'paused', 'Missing pause')
             if name == 'resume':
@@ -92,7 +100,11 @@ def _trace(run, plan):
         check(key in plan.nodes, 'Unknown node')
         node, snapshot = plan.nodes[key], phases[key][0]
         kind = node['kind']
-        if name == 'invalidated':
+        if name == 'limited':
+            check(run.get('protocol') == 4 and not paused and not running and
+                  shadow[key]['status'] == 'ready' and plan.inputs(shadow,key),
+                  'Unexpected model limit hold')
+        elif name == 'invalidated':
             check(key not in running and key not in invalidated and
                   snapshot['attempts'] == attempts[key] and
                   snapshot.get('report', {}).get('digest') == reports.get(key) and
@@ -181,7 +193,7 @@ def _trace(run, plan):
         elif name == 'inference':
             check(engine.uses_model(node) and key in running and key not in inferred
                   and e['attempt'] == attempts[key], 'Unbound inference')
-            if run.get('protocol') == 3 and e['provenance'].get('adapter') == 'codex':
+            if run.get('protocol') in (3, 4) and e['provenance'].get('adapter') == 'codex':
                 check(e['provenance'].get('outputDigest') == e.get('response'),
                       'Codex output digest does not match the recorded response')
             inferred[key] = e

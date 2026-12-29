@@ -956,6 +956,7 @@ async function build(e){
 // Preserve the exact submitted text until the server has checked duplicate keys.
 function attachInputs(inputs){
   const buttons=[$('begin'),$('step')],blocked=new Set(),fields=[];
+  if($('callLimit')) fields.push($('callLimit'),$('grant0'));
   let submitting=false;
   function update(){
     buttons.forEach(b=>b.disabled=submitting||blocked.size>0);
@@ -1069,6 +1070,8 @@ async function startDialog(){
     planSummary(plan)+inputs.map((n,i)=>'<div id="fileInput'+i+'">'+field('value'+i,n.label+' · '+n.out,'',n.out==='text'?3:2)+
       '<label class="loadFile">Load from a local file<input id="file'+i+'" type="file" accept=".txt,.md,.json"></label></div>'+
       Sources.controls(n,i,plan.collections)).join('')+
+    (plan.turns?'<hr>'+field('callLimit','Maximum model attempts for this run',String(plan.turns))+
+      '<p>Starts, retries and revisions count, even if a request fails before sending. Set 0 to stop before the first model step. At the limit, you can add attempts or cancel. Allowance checks still apply.</p>':'')+
     '<hr><h3>Required grants</h3>'+
     (effects.length?effects.map((name,i)=>`<label><input type="checkbox" id="grant${i}">Allow ${esc(name)} for this run</label>`).join('')+
       '<p>Send inputs, prompts, revision requests and upstream decision scopes to personal Codex. Approval notes stay local. Review the active route before continuing. Adapter · '+esc(adapter)+'</p>'+button('preflight','Check Codex access')+'<p id="eligibility" role="status"></p>':'<p>None</p>')+
@@ -1088,11 +1091,12 @@ async function startDialog(){
     if(scope!==epoch||rev!==revision) throw Error('Graph changed. Open Run again.');
     const grants=effects.filter((_,i)=>$('grant'+i).checked);
     if(grants.length!==effects.length) throw Error('Confirm each required grant before starting.');
+    const callLimit=$('callLimit')?attemptCount('callLimit',0,100000):undefined;
     const rawInputs=Object.fromEntries(inputs.map((n,i)=>[n.id,$('value'+i).value]));
     markBusy(true);
     let id;
     try{
-      ({id}=await api('start',{graph,rawInputs,grants,step,occurrence}));
+      ({id}=await api('start',{graph,rawInputs,grants,step,occurrence,callLimit}));
     }finally{markBusy(false);}
     if(scope!==epoch||!$('modal').open||$('begin')!==startButton){notify('Started run '+id);return;}
     closeModal();
@@ -1168,7 +1172,8 @@ async function refreshRun(){
   if(!same(run,data)){
     const changed=Object.keys(data.states).filter(id=>run.states[id]?.status!==data.states[id].status);
     const focus=changed.find(id=>data.states[id].status==='waiting'&&data.states[id].token)||
-      changed.find(id=>['failed','uncertain'].includes(data.states[id].status));
+      changed.find(id=>['failed','uncertain'].includes(data.states[id].status))||
+      (data.status==='limited'?data.callHold.node:null);
     run=data;
     const scroll=$('panel').scrollTop;
     const open=Array.from($('panel').querySelectorAll('details[open]'),d=>d.id);
@@ -1184,7 +1189,14 @@ async function refreshRun(){
   }
   schedule();
 }
+function attemptCount(id,low,high){
+  const text=$(id).value.trim();
+  if(!/^(0|[1-9][0-9]{0,5})$/.test(text)||Number(text)<low||Number(text)>high)
+    throw Error('Enter a whole number from '+low+' to '+high+'.');
+  return Number(text);
+}
 function commands(status){
+  if(status==='limited') return run.callBudget.maximum<100000?['extend','cancel']:['cancel'];
   if(status==='ready') return ['continue','pause','cancel'];
   if(status==='running') return ['pause','cancel'];
   if(status==='paused') return ['step','resume','cancel'];
@@ -1203,12 +1215,28 @@ function decisions(state){
   return [];
 }
 function commandButton(cmd){
-  return button('cmd-'+cmd,cmd==='refresh'?'Renew decision window':cmd==='respond'?'Answer questions':cmd[0].toUpperCase()+cmd.slice(1),
+  return button('cmd-'+cmd,cmd==='extend'?'Add attempts…':cmd==='refresh'?'Renew decision window':cmd==='respond'?'Answer questions':cmd[0].toUpperCase()+cmd.slice(1),
     ['cancel','reject'].includes(cmd)?'danger':['approve','resume','respond'].includes(cmd)?'primary':'raised');
 }
 function actionDialog(command,atNode){
-  const id=run.id,target=atNode?runNode:'',state=run.states[target],token=state?.token||'';
-  const confirmAction=['cancel','approve','revise','reject','retry'].includes(command);
+  const id=run.id,target=atNode?runNode:'',state=run.states[target];
+  const token=command==='extend'?run.callHold.token:state?.token||'';
+  const confirmAction=['cancel','approve','revise','reject','retry','extend'].includes(command);
+  if(command==='extend'){
+    const {maximum}=run.callBudget;
+    modal('Add model attempts?',budgetSummary()+
+      '<p>Continuing permits additional model steps under the original run grant. Studio will check your allowance again. This cannot change account limits.</p>'+
+      field('extraAttempts','Additional attempts','1')+
+      '<p id="newTotal" aria-live="polite"></p>'+button('confirmAction','Add and continue','primary'));
+    const more=()=>attemptCount('extraAttempts',1,100000-maximum);
+    const update=()=>{
+      try{$('newTotal').textContent='New maximum · '+(maximum+more());}
+      catch(error){$('newTotal').textContent=error.message;}
+    };
+    $('extraAttempts').oninput=update;update();
+    click('confirmAction',()=>submit('',more()));
+    return;
+  }
   if(state?.status==='waiting' && ['approve','revise','reject','respond','refresh'].includes(command))
     return Inbox.open({id,node:target,token},command);
   if(confirmAction){
@@ -1222,7 +1250,7 @@ function actionDialog(command,atNode){
     return;
   }
   return submit('');
-  async function submit(note){
+  async function submit(note,add){
     if(acting||id!==run?.id) return;
     if(command==='revise'&&!note.trim()) throw Error('Describe the revision.');
     if(command==='retry'&&state?.status==='uncertain'&&!note.trim()) throw Error('Explain how you checked for previous effects and accept the risk of a repeated call.');
@@ -1231,13 +1259,13 @@ function actionDialog(command,atNode){
     clearTimeout(polling);
     readSequence++;
     try{
-      const result=await api('action',{id,command,node:target,token,note});
+      const result=await api('action',{id,command,node:target,token,note,add});
       if(confirmAction&&original&&$('confirmAction')===original) closeModal();
       if(id!==run?.id) return;
       if(result.id!==id) await openRun(result.id);
       else{
         await refreshRun();
-        if(['retry','resume','continue','revise'].includes(command)) Inbox.follow(id);
+        if(['retry','resume','continue','revise','extend'].includes(command)) Inbox.follow(id);
         if(!['ready','running'].includes(run?.status)) polling=setTimeout(guard(refreshRun),800);
       }
     }catch(error){
@@ -1317,6 +1345,13 @@ async function deliveryDialog(existing){
   }finally{button.disabled=false;}
 }
 
+function budgetSummary(){
+  if(!run.callBudget) return '';
+  const {used,maximum}=run.callBudget;
+  return '<p><strong>'+used+' of '+maximum+'</strong> model attempts used</p>'+
+    (run.status==='limited'?'<p role="status">Stopped before <strong>'+esc(run.callHold.node)+
+      '</strong>. Other available local steps have finished.'+(maximum>=100000?' The maximum for this run has been reached.':'')+'</p>':'');
+}
 function runPanel(){
   if(!run){
     $('panel').innerHTML='<div class="row"><h2>Local runs</h2><span class="grow"></span>'+button('reload','Refresh')+'</div><hr>'+
@@ -1331,7 +1366,7 @@ function runPanel(){
   const ids=Object.keys(run.states);
   const setup=canReport(state)?button('report','Attach independent report'):'';
   $('panel').innerHTML=`<div class="row"><h2 class="cut">${esc(run.graph.name)}</h2>${badge(run.status)}</div>
-    <p class="mono">${esc(run.id)}</p>
+    <p class="mono">${esc(run.id)}</p>${budgetSummary()}
     ${run.workerWarning?'<p role="alert" class="bad">'+esc(run.workerWarning)+'</p>':''}
     <div class="row wrap">${controls.map(commandButton).join('')}${button('refresh','Refresh')}</div>
     ${state?`<hr><div class="row"><h3 class="grow">${esc(runNode)}</h3>${badge(visibleStatus(runNode))}</div>

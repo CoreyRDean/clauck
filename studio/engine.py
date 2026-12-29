@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import graph as spec
+import call_limit as caps
 
 
 WORKERS = 4
@@ -298,6 +299,8 @@ def _status(run):
     statuses = {s["status"] for s in run["states"].values()}
     if statuses <= DONE:
         return "completed"
+    if "callHold" in run and "uncertain" not in statuses:
+        return "limited"
     for name in ("uncertain", "failed", "waiting"):
         if name in statuses:
             return name
@@ -366,10 +369,10 @@ class Engine:
                  "invalid run id")
         return self.root / (run_id + ".json")
 
-    def create(self, graph, inputs, grants):
-        return self.create_once(graph, inputs, grants, secrets.token_hex(16))[0]
+    def create(self, graph, inputs, grants, *, call_limit=None):
+        return self.create_once(graph, inputs, grants, secrets.token_hex(16), call_limit=call_limit)[0]
 
-    def create_once(self, graph, inputs, grants, occurrence, step=False):
+    def create_once(self, graph, inputs, grants, occurrence, step=False, *, call_limit=None):
         """Create one requested occurrence. A duplicate never re-dispatches work."""
         spec.validate(graph)
         plan = _Plan(graph)
@@ -385,11 +388,16 @@ class Engine:
         _require(len(_json(inputs).encode()) <= 2_000_000, "Inputs exceed 2 MB")
         _require(type(step) is bool, "expected Boolean step")
         run_id = occurrence
-        request_digest = spec.digest([graph, inputs, sorted(grants), step])
-        run = dict(protocol=3, id=run_id, graph=graph, digest=spec.digest(graph), inputs=inputs,
+        request_digest = caps.request(graph, inputs, grants, step, call_limit)
+        run = dict(protocol=4 if call_limit is not None else 3, id=run_id, graph=graph, digest=spec.digest(graph), inputs=inputs,
                    grants=sorted(set(grants)), status="ready", events=[],
                    states={key: _ready() for key in plan.nodes})
-        _event(run, "created", protocol=3, occurrence=run_id, digest=run["digest"], request=request_digest, step=step)
+        params = {}
+        if call_limit is not None:
+            run["callBudget"] = dict(initial=call_limit, maximum=call_limit, used=0)
+            params["callLimit"] = call_limit
+        _event(run, "created", protocol=run["protocol"], occurrence=run_id, digest=run["digest"],
+               request=request_digest, step=step, **params)
         path = self._path(run_id)
         with _lock(path.with_suffix(".lock")):
             if os.path.lexists(path):
@@ -397,7 +405,8 @@ class Engine:
                 old = getattr(spec, "loads", json.loads)(path.read_text(encoding="utf-8"))
                 _require(old.pop("checksum", None) == spec.digest(old) and old["id"] == run_id
                          and old["events"][0].get("request") == request_digest
-                         and spec.digest([old["graph"],old["inputs"],old["grants"],step]) == request_digest,
+                         and caps.request(old["graph"], old["inputs"], old["grants"], step,
+                                          old["events"][0].get("callLimit")) == request_digest,
                          "occurrence conflicts with an existing request")
                 return run_id, False
             _save(path, run)
@@ -412,6 +421,9 @@ class Engine:
             _require(checksum == spec.digest(run), "run checksum mismatch")
             _require(run["id"] == path.stem and run["digest"] == spec.digest(run["graph"]),
                      "run identity or graph mismatch")
+            if (run.get("protocol") == 4 or "callBudget" in run or "callHold" in run or
+                    run["events"][0].get("protocol") == 4):
+                caps.verify(run, {k for k, n in _Plan(run["graph"]).nodes.items() if uses_model(n)})
             before = len(run["events"]), run["status"]
             if recover:
                 with _lock(path.with_suffix(".worker"), wait=False) as idle:
@@ -425,7 +437,8 @@ class Engine:
         with self._edit(self._path(run_id), recover=True) as run:
             return run
 
-    def action(self, run_id, command, node="", token="", note="", *, answers=None, candidate=None, draft_guard=None):
+    def action(self, run_id, command, node="", token="", note="", *, answers=None, candidate=None, draft_guard=None, add=None):
+        _require(command == "extend" or add is None, "extra attempts require an extension")
         _require(command == "respond" or answers is None and candidate is None,
                  "answers require a response action")
         _require(all(type(v) is str for v in (command, node, token)), "invalid action arguments")
@@ -438,7 +451,20 @@ class Engine:
             states = run["states"]
             decision_time = None
             binding = {}
-            if command == "pause":
+            if command in ("cancel", "reject", "retry", "revise", "respond", "approve"):
+                run.pop("callHold", None)
+            if command == "extend":
+                hold = run.get("callHold")
+                _require(status == "limited" and hold and not node and token == hold["token"],
+                         "no matching model limit hold")
+                budget = run["callBudget"]
+                old = budget["maximum"]
+                _require(caps.valid(add) and add > 0 and caps.valid(old + add), "invalid extension amount")
+                binding = dict(hold=spec.digest(token), previous=old, add=add, maximum=old+add)
+                budget["maximum"] = old+add
+                run.pop("callHold")
+                run["status"] = _status(run)
+            elif command == "pause":
                 run["status"] = "paused"
             elif command == "resume":
                 _require(status == "paused", "run is not paused")
@@ -608,6 +634,8 @@ class Engine:
     def _schedule(run, plan, limit):
         states = run["states"]
         batch = []
+        budget = run.get("callBudget")
+        blocked = None
         # Repeat after skips because graph order need not be topological.
         changed = True
         while changed and len(batch) < limit:
@@ -625,6 +653,13 @@ class Engine:
                     changed = True
                     continue
                 values, versions = inputs
+                if budget and uses_model(node):
+                    if budget["used"] >= budget["maximum"]:
+                        blocked = blocked or key
+                        continue
+                    # Persist this slot in the same transaction as 'started'.
+                    # An interrupted or failed attempt never restores capacity.
+                    budget["used"] += 1
                 if node["kind"] == "review":
                     target = plan.targets[key]
                     version = states[target]["version"]
@@ -638,6 +673,10 @@ class Engine:
                 batch.append((key, values))
                 if len(batch) == limit:
                     break
+        if not batch and blocked and "callHold" not in run:
+            token = secrets.token_hex(16)
+            run["callHold"] = dict(node=blocked, token=token)
+            _event(run, "limited", blocked, maximum=budget["maximum"], hold=spec.digest(token))
         return batch
 
     def _execute(self, path, node, key, snapshot, values):

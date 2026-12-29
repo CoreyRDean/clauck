@@ -100,7 +100,10 @@ class Sources(unittest.TestCase):
         good=assemble(['p'*251+'.txt'])
         intake.check_sources(good)
         intake.selected(good['units'],'test')
-        for names in (['A.txt','a.txt'],['Café.md','Cafe\u0301.md'],['p'*252+'.txt'],['d/wrong.md']):
+        multibyte=assemble(['é'*125+'a.txt'])
+        intake.check_sources(multibyte)
+        intake.selected(multibyte['units'],'test')
+        for names in (['é'*126+'.txt'],['A.txt','a.txt'],['Café.md','Cafe\u0301.md'],['p'*252+'.txt'],['d/wrong.md']):
             case=assemble(names)
             with self.subTest(names=names):
                 with self.assertRaises(ValueError):
