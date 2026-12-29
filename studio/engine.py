@@ -405,7 +405,7 @@ class Engine:
         return run_id, True
 
     @contextmanager
-    def _edit(self, path, recover=False):
+    def _edit(self, path, recover=False, inspect_only=False):
         _require(path.is_file() and not path.is_symlink(), "unknown run")
         with _lock(path.with_suffix(".lock")):
             run = getattr(spec, "loads", json.loads)(path.read_text(encoding="utf-8"))
@@ -416,7 +416,12 @@ class Engine:
             if (run.get("protocol") == 4 or "callBudget" in run or "callHold" in run or
                     run["events"][0].get("protocol") == 4):
                 caps.verify(run, {k for k, n in _Plan(run["graph"]).nodes.items() if uses_model(n)})
-            retention.verify(path.with_suffix(".lock"), run["events"][0]["request"], checksum)
+            if not retention.verify(path.with_suffix(".lock"), run["events"][0]["request"], checksum,
+                                    inspect_only=inspect_only):
+                if run["status"] not in FINAL:
+                    run["needsBaseline"] = checksum
+                yield run
+                return
             before = len(run["events"]), run["status"]
             if recover:
                 with _lock(path.with_suffix(".worker"), wait=False) as idle:
@@ -427,8 +432,18 @@ class Engine:
                 _checkpoint(path, run)
 
     def read(self, run_id):
-        with self._edit(self._path(run_id), recover=True) as run:
+        with self._edit(self._path(run_id), recover=True, inspect_only=True) as run:
             return run
+
+    def baseline(self, run_id, expected, confirmed):
+        """Record a local reconciliation without scheduling or retrying a step."""
+        path = self._path(run_id)
+        with _lock(path.with_suffix(".worker"), wait=False) as idle:
+            _require(idle and confirmed is True, "Reconcile the idle run first")
+            with self._edit(path, inspect_only=True) as run:
+                _require(expected and run.get("needsBaseline") == expected,
+                         "Reopen this journal and check the current evidence")
+                retention.baseline(path.with_suffix(".lock"), run["events"][0]["request"], expected)
 
     def action(self, run_id, command, node="", token="", note="", *, answers=None, candidate=None, draft_guard=None, add=None):
         _require(command == "extend" or add is None, "extra attempts require an extension")

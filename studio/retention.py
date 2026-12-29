@@ -77,18 +77,24 @@ def _head(lock, request):
     return data[32:64], data[64:-32]
 
 
-def verify(lock, request, checksum):
+def baseline(lock, request, checksum):
+    """Only after the operator reconciles this exact unmarked journal."""
+    observed = _digest(checksum)
+    _mark(lock, request)
+    _write(lock, request, observed)
+
+
+def verify(lock, request, checksum, *, inspect_only=False):
     observed = _digest(checksum)
     if not _read(lock) and not os.path.lexists(lock.with_suffix('.head')):
-        # First inspection of a pre-retention journal. This only establishes a
-        # baseline from now on. We cannot attest to its earlier freshness.
-        _mark(lock, request)
-        _write(lock, request, observed)
-        return
+        if inspect_only:
+            return False
+        raise ValueError('Reconcile the older record before continuing. Open Runs to inspect it.')
     latest, pending = _head(lock, request)
     _check(observed in (latest, pending))
     if pending:
         _write(lock, request, observed)
+    return True
 
 
 def commit(lock, request, checksum, save, *, new=False):

@@ -9,7 +9,7 @@ import inspection
 
 
 def pending(run):
-    if run['status'] in engine.FINAL:
+    if run['status'] in engine.FINAL or run.get('needsBaseline'):
         return []
     nodes = {k:s for k,s in run['states'].items() if s['status']=='waiting' and s.get('token')}
     if not nodes:
@@ -42,7 +42,9 @@ class Inbox:
         for path in paths:
             try:
                 info = path.stat()
-                identity = (path.name, info.st_ino, info.st_mtime_ns, info.st_size)
+                mark = path.with_suffix('.head')
+                identity = (path.name, info.st_ino, info.st_mtime_ns, info.st_size,
+                            mark.stat().st_ino if mark.is_file() else None)
                 # A writer may replace the file immediately after stat. A click
                 # always reopens the exact token and checks it under the run lock.
                 if identity in self.cache:

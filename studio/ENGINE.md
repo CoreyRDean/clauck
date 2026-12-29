@@ -132,8 +132,12 @@ new digest, then closes that recovery window. Dispatch waits for a committed
 checkpoint. The same rule covers private delivery folders. The receipt records
 the last observation. Use **Recheck copy** for a new readback.
 
-Studio establishes a baseline on first inspection of older unmarked records.
-It cannot detect an earlier rollback, deletion of every marker, restoration of
+For unfinished older journals, inspect **Events** in **Runs**. Compare the
+digest, calls and any exports with trusted records. Only when you can verify
+freshness and reconcile prior effects, select **Record my check**. This marks
+the exact journal as the baseline. It grants no retry and starts no work.
+Older unmarked delivery requests remain blocked. Inspect copies independently.
+Studio cannot detect an earlier rollback, deletion of every marker, restoration of
 the entire store, or coordinated changes by someone with write access. Restore
 a complete backup to a separate directory and reconcile effects before you
 authorize any new run. Never edit receipts to make a run advance.

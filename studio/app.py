@@ -169,7 +169,7 @@ class Studio:
                 graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
                 work = self.pool.submit(self._request, op, data)
             return work.result()
-        if op in ('start', 'action', 'save', 'report', 'defer'):
+        if op in ('start', 'action', 'save', 'report', 'defer', 'baseline'):
             # Keep checkpoint mutation and work admission on one side of stop().
             with self.mutex:
                 graph.require(not self.stopping, 'Studio is closing. Reopen the workspace.')
@@ -311,13 +311,19 @@ class Studio:
             if key in self.errors:
                 result['workerWarning'] = self.errors[key]
             return result
+        if op == 'baseline':
+            self.engine.baseline(key, data['expected'], data.get('reconciled'))
+            self.inbox.cache.clear()
+            return dict(id=key)
         if op == 'report':
             self.engine.attach(key, data['node'], data['version'], data['text'])
             return dict(id=key)
         if op == 'action':
             command = data['command']
             if command == 'continue':
-                graph.require(self.engine.read(key)['status'] == 'ready', 'Run is no longer ready')
+                current = self.engine.read(key)
+                graph.require(current['status'] == 'ready' and not current.get('needsBaseline'),
+                              'Reconcile the older record or reopen the run')
                 self.schedule(key, False)
                 return dict(id=key)
             if command == 'step':

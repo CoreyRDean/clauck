@@ -1370,12 +1370,13 @@ function runPanel(){
     return;
   }
   const state=run.states[runNode];
-  const controls=commands(run.status);
-  const actions=['completed','cancelled','rejected'].includes(run.status)?[]:decisions(state);
+  const controls=run.needsBaseline?[]:commands(run.status);
+  const actions=run.needsBaseline||['completed','cancelled','rejected'].includes(run.status)?[]:decisions(state);
   const ids=Object.keys(run.states);
-  const setup=canReport(state)?button('report','Attach independent report'):'';
+  const setup=!run.needsBaseline&&canReport(state)?button('report','Attach independent report'):'';
   $('panel').innerHTML=`<div class="row"><h2 class="cut">${esc(run.graph.name)}</h2>${badge(run.status)}</div>
     <p class="mono">${esc(run.id)}</p>${budgetSummary()}
+    ${run.needsBaseline?'<section role="alert"><h3>Check this older run</h3><p>This journal has no freshness record. Read the events and compare any prior calls or exports with your records. If an effect is unclear, leave this run on hold.</p><p class="mono">'+esc(run.needsBaseline)+'</p>'+button('baseline','Record my check')+'</section>':''}
     ${run.workerWarning?'<p role="alert" class="bad">'+esc(run.workerWarning)+'</p>':''}
     <div class="row wrap">${controls.map(commandButton).join('')}${button('refresh','Refresh')}</div>
     ${state?`<hr><div class="row"><h3 class="grow">${esc(runNode)}</h3>${badge(visibleStatus(runNode))}</div>
@@ -1391,6 +1392,12 @@ function runPanel(){
     <details id="inputs"><summary>Inputs and grants</summary>${showData({inputs:run.inputs,grants:run.grants})}</details>
     ${exportControls()}
     ${button('allRuns','All runs')}`;
+  if($('baseline')) click('baseline',async()=>{
+    const {id,needsBaseline:expected}=run;
+    if(!confirm('Have you checked that this is the latest journal and reconciled all prior effects? This enables controls. No steps will start.')) return;
+    await api('baseline',{id,expected,reconciled:true});
+    if(run?.id===id) await refreshRun();
+  });
   if($('report')) click('report',reportDialog);
   if($('deliver')) click('deliver',()=>deliveryDialog());
   (run.approvedBundles||[]).forEach((archive,i)=>click('approvedBundle'+i,async()=>{

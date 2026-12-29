@@ -98,12 +98,25 @@ class Retention(unittest.TestCase):
             self.runs.advance(self.rid)
         self.assertEqual(self.calls, [])
 
-    def test_old_store_gets_a_freshness_baseline_on_first_inspection(self):
+    def test_old_store_needs_explicit_reconciliation_before_mutation(self):
         self.runs.create_once(*self.job)
         path = self.runs._path(self.rid)
         path.with_suffix('.head').unlink()
         path.with_suffix('.lock').write_bytes(b'')
-        self.assertEqual(self.runs.read(self.rid)['status'], 'ready')
+        old = self.runs.read(self.rid)
+        self.assertEqual(old['status'], 'ready')
+        self.assertFalse(path.with_suffix('.head').exists())
+        with self.assertRaises(ValueError):
+            self.runs.advance(self.rid)
+        with self.assertRaises(ValueError):
+            self.runs.action(self.rid, 'pause')
+        for confirmed, pin in ((False,old['needsBaseline']), (1,old['needsBaseline']), (True,'old')):
+            with self.assertRaises(ValueError):
+                self.runs.baseline(self.rid, pin, confirmed)
+        self.runs.baseline(self.rid, old['needsBaseline'], True)
+        with self.assertRaises(ValueError):
+            self.runs.baseline(self.rid, old['needsBaseline'], True)
+        self.assertEqual(self.calls, [])
         self.assertEqual(self.runs.advance(self.rid)['status'], 'completed')
         self.assertTrue(path.with_suffix('.head').exists())
         self.assertEqual(self.calls, [1])
