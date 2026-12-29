@@ -57,7 +57,7 @@ def _typed(kind, value):
 
 def _provenance(data):
     safe = {}
-    for field in ("available", "attempted", "tools", "ephemeral", "structured", "guardedTrial",
+    for field in ("available", "attempted", "tools", "ephemeral", "structured", "guardedTrial", "creditsAllowed",
                   "includedCheck", "synthetic", "simulated"):
         if type(data.get(field)) is bool:
             safe[field] = data[field]
@@ -389,7 +389,8 @@ def _checkpoint(path, run, *, new=False):
 
 
 class Engine:
-    def __init__(self, root, invoke):
+    def __init__(self, root, invoke, *, authorize=None):
+        self.authorize = authorize
         self.root = Path(root).absolute()
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.invoke = invoke
@@ -409,6 +410,8 @@ class Engine:
         required = set(spec.effects(graph))
         if any(uses_model(n) for n in plan.nodes.values()):
             required.add("inference")
+        if "inference" in required and isinstance(grants, (list, tuple, set)) and "usageCredits" in grants:
+            required.add("usageCredits")
         _require(isinstance(grants, (list, tuple, set)) and all(type(g) is str for g in grants)
                  and required == set(grants) and len(grants) == len(required), "missing or unsupported grants")
         roots = {k: n for k, n in plan.nodes.items() if "/" not in k and n["kind"] == "input"}
@@ -822,6 +825,8 @@ class Engine:
                 spec.check_aggregate(values)
             if uses_model(node):
                 _require("inference" in snapshot["grants"], "missing inference grant")
+                if self.authorize:
+                    self.authorize(tuple(snapshot["grants"]))
                 prompt, schema = model_request(snapshot, plan, key, values, attempt)
                 privacy.screen([prompt, schema])
                 if cancelled():
@@ -831,6 +836,8 @@ class Engine:
                 privacy.screen(output)
                 _require(type(metadata) is dict, "invalid provenance")
                 provenance = _provenance(metadata)
+                _require(not provenance.get("creditsAllowed") or "usageCredits" in snapshot["grants"],
+                         "credit permission missing")
                 model_output = output
                 if answer_gate(node):
                     output = candidate_value(node, values, model_output)
@@ -862,7 +869,7 @@ class Engine:
                 error = code if code in {
                     "sensitive_material", "account", "allowance", "credit_risk", "stale", "busy", "cancelled", "timeout",
                     "isolation", "size", "unexpected_event", "service_error", "trial_stopped", "protocol", "rpc", "invalid_output",
-                    "prior_attempt", "trial_storage",
+                    "prior_attempt", "trial_storage", "included_only", "reserve", "provider_changed",
                     "balance_changed", "unavailable", "version", "prompt", "disconnected", "tool"
                 } else "Inference or output validation failed"
             elif type(exc) is ValueError:

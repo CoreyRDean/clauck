@@ -40,7 +40,7 @@ class Choice(unittest.TestCase):
         return dict(available=True)
 
     def choose(self, host):
-        return host.request('select-provider', dict(choice='personal-codex-45'))
+        return host.request('select-provider', dict(choice='codex',revision=None,reserve=0,credits=False))
 
     def test_remember_without_sending_and_forget(self):
         self.assertFalse(self.host.bootstrap()['provider']['configured'])
@@ -48,7 +48,8 @@ class Choice(unittest.TestCase):
         result = self.choose(self.host)
         self.assertEqual(self.calls, ['preflight'])
         self.assertTrue(result['remembered'])
-        self.assertEqual(result['reserve'], 45)
+        self.assertEqual(result['reserve'], 0)
+        self.assertIs(result['credits'], False)
         self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
         for text in (self.file.read_text(),json.dumps(result),json.dumps(self.host.bootstrap())):
             for value in (self.identity,self.amount):
@@ -57,7 +58,7 @@ class Choice(unittest.TestCase):
         self.assertTrue(new.bootstrap()['provider']['remembered'])
         self.assertEqual(self.calls,['preflight'])
         self.assertTrue(new.request('status',{})['available'])
-        self.host.request('select-provider',dict(choice='forget'))
+        self.host.request('select-provider',dict(choice='forget', revision=result['revision']))
         self.assertFalse(self.file.exists())
         self.assertEqual(new.request('status',{})['reason'],'provider_changed')
         self.assertFalse(self.open().bootstrap()['provider']['remembered'])
@@ -82,6 +83,82 @@ class Choice(unittest.TestCase):
         self.host.builds = 0
         self.assertFalse(self.file.exists())
         self.assertFalse(self.calls)
+
+    def test_save_settings_restarts_without_implicitly_expanding_permission(self):
+        from examples import library
+        host = self.host
+        first = self.choose(host)
+        source = host.engine.create(library()[2], {'note':'A field note'}, ['inference'])
+        original = self.file.read_bytes()
+        for reserve, credit in [(True,False),(-1,False),(100,False),(0,1),(0,'no'),(2,True)]:
+            with self.assertRaises(ValueError):
+                host.request('select-provider', dict(choice='codex', revision=first['revision'],
+                                                     reserve=reserve, credits=credit))
+            self.assertEqual(original,self.file.read_bytes())
+        data = dict(choice='codex', revision=first['revision'],reserve=7,credits=False)
+        settings = host.request('select-provider', data)
+        self.assertEqual(self.open().provider_info()['reserve'],7)
+        with self.assertRaises(ValueError):
+            host.request('select-provider',dict(data,credits=True,reserve=0))
+        current = host.request('select-provider',dict(data,revision=settings['revision'],credits=True,reserve=0))
+        self.assertTrue(current['credits'] and self.open().provider_info()['credits'])
+        self.assertEqual(self.calls,['preflight']*3)
+        with self.assertRaisesRegex(ValueError,'permissions'):
+            host.request('start',dict(graph=library()[2],inputs=dict(note='A field note'),grants=['inference']))
+        result = host.engine.advance(source)
+        self.assertEqual(result['status'],'failed')
+        self.assertIn('included_only', [s.get('error') for s in result['states'].values()])
+        self.assertEqual(self.calls,['preflight']*3)
+        self.amount='0.125'
+        self.assertTrue(self.open().request('status',{})['available'])
+        self.identity='changed'
+        self.assertFalse(self.open().request('status',{})['available'])
+
+    def test_credit_provenance_requires_a_matching_durable_grant(self):
+        import engine, graph, packet
+        from examples import cycle, node
+        source = cycle('Note', [node('note','Note','input',0),
+                                node('tag','Suggest','agent',1,out='object',prompt='Label',fields=['word'])],
+                       [('note','tag')])
+        def dispatch(prompt,schema,cancel):
+            result = {'word':'Summer'}
+            return result, dict(adapter='codex',auth='chatgpt',outcome='completed',structured=True,tools=False,
+                                ephemeral=True,includedCheck=False,creditsAllowed=True,outputDigest=graph.digest(result),
+                                callDigest='a'*64)
+        service = engine.Engine(self.folder/'sandbox',dispatch)
+        restricted = service.create(source,dict(note='July'),['inference'])
+        self.assertEqual(service.advance(restricted)['status'],'uncertain')
+        key = service.create(source,dict(note='July'),['inference','usageCredits'],call_limit=1)
+        run = service.advance(key)
+        self.assertEqual(run['status'],'completed')
+        packet.evidence(run)
+        receipt = next(e for e in run['events'] if e['event']=='inference')['provenance']
+        receipt['includedCheck']=True
+        with self.assertRaisesRegex(ValueError,'Incomplete Codex'):
+            packet.evidence(run)
+        receipt['includedCheck']=False
+        run['grants'].remove('usageCredits')
+        with self.assertRaises(ValueError):
+            packet.evidence(run)
+
+    def test_legacy_selection_stays_private_and_can_be_edited(self):
+        import graph
+        salt = 'b'*64
+        legacy = dict(version=1, reserve=45, salt=salt,
+                      binding=provider.binding(salt,self.identity,self.amount))
+        self.file.write_bytes(graph.encode(legacy))
+        self.file.chmod(0o600)
+        host = self.open()
+        info = host.provider_info()
+        self.assertEqual(info['reserve'],45)
+        self.assertFalse(info['credits'])
+        self.assertTrue(host.request('status',{})['available'])
+        self.assertEqual(self.file.read_bytes(),graph.encode(legacy))
+        result = host.request('select-provider',dict(choice='codex',revision=info['revision'],
+                                                     reserve=0,credits=False))
+        self.assertEqual(result['reserve'],0)
+        self.assertEqual(provider.read(self.folder)['version'],2)
+        self.assertFalse(self.open().provider_info()['credits'])
 
     def test_bad_file_never_activates_or_sends(self):
         self.file.symlink_to(self.folder/'elsewhere')

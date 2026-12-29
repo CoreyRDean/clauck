@@ -24,10 +24,9 @@ _EFFORT = "low"
 _TIMEOUT = 120
 _PROBE_TIMEOUT = 20
 _FRESH = 10
-_MAX_USED = 55
 _LOCK = threading.Lock()
 _ROUTE = dict(adapter="codex", version=_VERSION, model=_MODEL, effort=_EFFORT,
-              speed="default", auth="chatgpt", reservePercent=100 - _MAX_USED,
+              speed="default", auth="chatgpt", reservePercent=0,
               provider="openai", tools=False, ephemeral=True, structured=True)
 
 
@@ -82,40 +81,68 @@ def _schema(node):
 _matches = structured.matches
 
 
-def _allowance(snapshot, plan, personal_trial=None, reserve=75):
+def _allowance(snapshot, plan, personal_trial=None, reserve=75, *, session=None, ordinary=True,
+               after_start=False):
+    """An allowance check never buys credits, redeems resets or changes the route."""
     def check(ok):
         _require(ok, "allowance")
 
-    check(snapshot["limitId"] == "codex" and snapshot["planType"] == plan)
+    check(snapshot["limitId"] == "codex" and snapshot["planType"] == plan and plan in ("plus", "pro"))
     check({"spendControlReached", "normalModelSlug", "individualLimit"} <= snapshot.keys())
     spend = snapshot["spendControlReached"]
-    check(snapshot["rateLimitReachedType"] is None and
-          (spend is None or spend is False) and
+    check((spend is None or spend is False) and
           snapshot.get("normalModelSlug") in (None, _MODEL) and
           snapshot.get("individualLimit") is None)
+    reached = snapshot["rateLimitReachedType"]
+    check(type(ordinary) is bool and reached in (None, "rate_limit_reached"))
     credits = snapshot["credits"]
-    # The CLI cannot enforce a per-turn credit prohibition.
-    balance = credits["balance"]
-    weekly = snapshot["primary"]["windowDurationMins"] == 10080 and snapshot["secondary"] is None
-    if personal_trial is not None:
-        _require(weekly and plan == "pro" and credits["unlimited"] is False
-                 and credits["hasCredits"] is True and type(balance) is str
-                 and balance == personal_trial and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", balance)
-                 and type(reserve) is int and reserve in (45, 75)
-                 and snapshot["primary"]["usedPercent"] <= 100 - reserve, "credit_risk")
+    balance, has = credits["balance"], credits["hasCredits"]
+    _require(credits["unlimited"] is False and type(has) is bool, "credit_risk")
+    if has:
+        _require(type(balance) is str and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", balance)
+                 and not re.fullmatch(r"0+(?:\.0+)?", balance), "credit_risk")
     else:
-        _require(credits["hasCredits"] is False and credits["unlimited"] is False
-                 and (balance is None or type(balance) is str and
-                      re.fullmatch(r"0(?:\.0+)?", balance)), "credit_risk")
+        _require(balance is None or type(balance) is str and
+                 re.fullmatch(r"0(?:\.0+)?", balance), "credit_risk")
+
+    weekly = snapshot["primary"]["windowDurationMins"] == 10080 and snapshot["secondary"] is None
     now = time.time()
     windows = [("primary", 10080)] if weekly else [("primary", 300), ("secondary", 10080)]
+    usage = []
     for key, minutes in windows:
         window = snapshot[key]
         used, reset = window["usedPercent"], window["resetsAt"]
-        check(type(used) is int and 0 <= used <= _MAX_USED)
-        check(type(window["windowDurationMins"]) is int and
-              window["windowDurationMins"] == minutes)
+        check(type(used) is int and 0 <= used <= 100)
+        check(type(window["windowDurationMins"]) is int and window["windowDurationMins"] == minutes)
         check(type(reset) is int and now + _TIMEOUT < reset <= now + minutes * 60 + 60)
+        usage.append(used)
+    used = max(usage)
+
+    if session is not None and session.workspace:
+        # Saving a preference is a prompt-free account check. Users can set
+        # tomorrow's reserve even if today's included usage has run out.
+        if session.configuring:
+            return
+        if not session.credits:
+            _require(balance == session.balance, "balance_changed")
+            # The last included turn may have just crossed the selected stop
+            # point. Keep a verified result. Admission always checks anew.
+            if after_start and (ordinary or reached is not None or used == 100):
+                return
+        if session.credits and has and (used == 100 or reached == "rate_limit_reached"):
+            return
+        check(ordinary and reached is None and used < 100)
+        _require(used <= 100 - reserve, "reserve")
+        return
+
+    check(ordinary and reached is None)
+    if personal_trial is not None:
+        _require(weekly and plan == "pro" and has and balance == personal_trial
+                 and type(reserve) is int and reserve in (45, 75)
+                 and used <= 100 - reserve, "credit_risk")
+    else:
+        _require(not has, "credit_risk")
+        check(used < 100)
 
 
 def _probe(server):
@@ -127,7 +154,7 @@ def _probe(server):
     _require(server.plan in (None, plan), "account")
     server.plan = plan
     limits = server.rpc("account/rateLimits/read", {})
-    _require(limits["ordinaryUsageAllowed"] is True, "allowance")
+    ordinary = limits["ordinaryUsageAllowed"]
     trial = server.personal_trial
     if trial is not None:
         _require(isinstance(trial, GuardedTrial), "credit_risk")
@@ -135,11 +162,14 @@ def _probe(server):
         trial.policy_balance = balance
     else:
         balance = None
-    reserve = trial.reserve if trial is not None else 75
-    _allowance(limits["rateLimits"], plan, balance, reserve)
+    reserve = trial.reserve if trial is not None else 0
+    checks = dict(session=trial, ordinary=ordinary, after_start=server.attempted)
+    _allowance(limits["rateLimits"], plan, balance, reserve, **checks)
     by_id = limits.get("rateLimitsByLimitId")
     if by_id is not None:
-        _allowance(by_id["codex"], plan, balance, reserve)
+        _allowance(by_id["codex"], plan, balance, reserve, **checks)
+        if trial and trial.workspace:
+            _require(by_id["codex"]["credits"] == limits["rateLimits"]["credits"], "credit_risk")
     _require(time.monotonic() - start < _FRESH, "stale")
     account_id = limits.get("accountId")
     _require(type(account_id) is str and bool(account_id.strip()), "account")
@@ -147,7 +177,7 @@ def _probe(server):
         _require(server.account_id == account_id, "account")
     server.account_id = account_id
     balance = limits["rateLimits"]["credits"]["balance"]
-    if hasattr(server, "balance"):
+    if hasattr(server, "balance") and not (trial and trial.credits):
         _require(balance == server.balance, "balance_changed")
     server.balance = balance
     server.used = limits["rateLimits"]["primary"]["usedPercent"]
@@ -287,7 +317,7 @@ class _Server:
             _require(self.plan is not None, "account")
             trial = self.personal_trial
             _allowance(frame["params"]["rateLimits"], self.plan, trial.policy_balance if trial else None,
-                       trial.reserve if trial else 75)
+                       trial.reserve if trial else 0, session=trial, after_start=self.attempted)
         elif method == "error":
             # Do not wait for a provider retry or record free-form service details.
             info = frame.get("params", {}).get("error", {}).get("codexErrorInfo")
@@ -422,10 +452,13 @@ def _run(prompt=None, schema=None, cancel=None, personal_trial=None):
                 raise AdapterError("busy")
             with _admit(personal_trial) as journal, _process() as (proc, cwd):
                 server.trial_log = journal
-                server.start(proc, cwd)
+                configuring = bool(personal_trial and personal_trial.configuring)
+                _require(not configuring or prompt is None, "credit_risk")
+                server.start(proc, cwd, account_only=configuring)
                 metadata = dict(_ROUTE, plan=server.plan, available=True)
                 if personal_trial is not None:
-                    metadata.update(reservePercent=personal_trial.reserve, guardedTrial=True)
+                    metadata.update(reservePercent=personal_trial.reserve, guardedTrial=not personal_trial.workspace,
+                                    creditsAllowed=personal_trial.credits)
                 if prompt is None:
                     _require(time.monotonic() - server.checked < _FRESH, "stale")
                     return metadata
@@ -445,7 +478,7 @@ def _run(prompt=None, schema=None, cancel=None, personal_trial=None):
                             pass  # The pending record and original failure remain.
                     raise
                 _probe(server)
-                metadata.update(allowanceUsedPercent=server.used, includedCheck=True,
+                metadata.update(allowanceUsedPercent=server.used, includedCheck=not metadata.get("creditsAllowed", False),
                                 callDigest=hashlib.sha256(_encode([server.thread, server.turn_id])).hexdigest(),
                                 outputDigest=graph.digest(output),
                                 elapsedMs=int((time.monotonic() - started) * 1000),
@@ -492,8 +525,15 @@ def _invoke(prompt, schema, cancel, personal_trial):
 
 class GuardedTrial:
     """Explicit per-session opt-in. Stop on uncertain account or credit state."""
+    workspace = False
+    configuring = False
+    credits = False
+
     def __init__(self, *, reserve=75):
         _require(type(reserve) is int and reserve in (45, 75), "credit_risk")
+        self._initialize(reserve)
+
+    def _initialize(self, reserve):
         self._reserve = reserve
         self.account = None
         self.balance = None
@@ -516,14 +556,15 @@ class GuardedTrial:
         return balance
 
     def status(self):
-        unavailable = dict(_ROUTE, reservePercent=self.reserve, guardedTrial=True, available=False)
+        unavailable = dict(_ROUTE, reservePercent=self.reserve, guardedTrial=not self.workspace,
+                           creditsAllowed=self.credits, available=False)
         with self.lock:
             if self.stopped:
                 return dict(unavailable, reason="trial_stopped")
             try:
                 return _run(personal_trial=self)
             except AdapterError as exc:
-                self.stopped = exc.attempted or exc.code not in ("busy", "stale", "allowance", "credit_risk")
+                self.stopped = exc.attempted or exc.code not in ("busy", "stale", "allowance", "reserve", "credit_risk")
                 return dict(unavailable, reason=exc.code)
 
     def __call__(self, prompt, schema, cancel=None):
@@ -533,7 +574,7 @@ class GuardedTrial:
                 return _invoke(prompt, schema, cancel, self)
             except AdapterError as exc:
                 self.stopped = exc.attempted or exc.code not in (
-                    "busy", "stale", "allowance", "credit_risk", "size", "prompt", "schema", "cancelled")
+                    "busy", "stale", "allowance", "reserve", "credit_risk", "size", "prompt", "schema", "cancelled")
                 raise
             except Exception:
                 # If the post-check is missing, permit no further dispatch.

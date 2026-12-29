@@ -63,7 +63,7 @@ class Studio:
         # Local graph branches can run concurrently. This one Codex account
         # needs a fresh allowance check after the previous turn settles.
         self.route_lock = threading.Lock()
-        self.engine = engine.Engine(self.runs, self.infer)
+        self.engine = engine.Engine(self.runs, self.infer, authorize=self.authorize_run)
         self.inbox = decisions.Inbox(home,self.engine)
         self.pool = ThreadPoolExecutor(4)
         self.errors = {}
@@ -112,33 +112,44 @@ class Studio:
         current = graph.validate(data['graph'])
         return consumers.workspace(self.library, self.engine, current, data['pin'])
 
+    def authorize_run(self, grants):
+        # Settings can narrow existing authority but cannot expand it.
+        if self.provider_info()['credits'] and 'usageCredits' not in grants:
+            raise codex_adapter.AdapterError('included_only')
+
     def provider_info(self):
         selected = isinstance(self.invoke, provider.Selected)
-        protected = isinstance(self.invoke, codex_adapter.GuardedTrial)
-        return dict(remembered=selected, configured=protected,
-                    canSelect=(self.invoke is codex_adapter.invoke and not self.provider_error and
-                               codex_adapter.description().get("adapter") == "codex"),
-                    reason=self.provider_error, reserve=self.invoke.reserve if protected else 45,
-                    label=(f'Personal Codex · {self.invoke.reserve}% reserve' if protected else
-                           'Personal ChatGPT · included allowance only'))
+        configured = isinstance(self.invoke, codex_adapter.GuardedTrial)
+        reserve = self.invoke.reserve if configured else 0
+        credits = selected and self.invoke.credits
+        enabled = self.invoke is codex_adapter.invoke and not self.provider_error and (
+            codex_adapter.description().get('adapter') == 'codex')
+        label = 'Codex · ' + ('Credits allowed' if credits else
+                              f'Keep {reserve}% available' if reserve else 'Included usage')
+        return dict(remembered=selected, configured=configured, canSelect=enabled,
+                    revision=graph.digest(self.invoke.choice) if selected else None,
+                    reason=self.provider_error, reserve=reserve, credits=credits, label=label)
 
     def select_provider(self, data):
-        graph.shape(data, 'choice', 'Choose a provider')
-        choice = data['choice']
-        graph.require(choice in ('personal-codex-45', 'forget'), 'Select a provider in Studio.')
+        choice = data.get('choice')
+        graph.require(choice in ('codex', 'forget'), 'Select a provider in Studio.')
+        graph.shape(data, 'choice revision' + (' reserve credits' if choice == 'codex' else ''),
+                    'Provider settings')
         with self.mutex:
             graph.require(not self.stopping and not self.selecting and not self.active and not self.builds,
                           'Wait for active work to finish before changing providers.')
             info = self.provider_info()
-            graph.require(info['remembered'] if choice == 'forget' else info['canSelect'],
-                          'Reopen provider settings.')
+            graph.require((info['remembered'] or choice == 'codex' and info['canSelect'])
+                          and data['revision'] == info['revision'], 'Reopen provider settings.')
+            previous = self.invoke.choice if info['remembered'] else None
             self.selecting = True
         try:
             if choice == 'forget':
-                provider.forget(self.home, self.invoke.choice)
+                provider.forget(self.home, previous)
                 route = codex_adapter.invoke
             else:
-                route = provider.remember(self.home)
+                route = provider.remember(self.home, reserve=data['reserve'],
+                                          credits=data['credits'], previous=previous)
             with self.mutex:
                 self.invoke = route
                 self.previews.clear()
@@ -161,8 +172,7 @@ class Studio:
         return dict(graphs=items, provider=self.provider_info(), route=codex_adapter.description(), savedPins=[digest if digest in pins else None
                                            for digest in map(graph.digest, items)],
                     runs=runs, warnings=warnings, openInbox=self.open_inbox,
-                    codex=(f'Guarded trial · {self.invoke.reserve}% reserve · shared allowance risk' if
-                           isinstance(self.invoke, codex_adapter.GuardedTrial) else 'Requires ChatGPT with no spendable credits'))
+                    codex=self.provider_info()['label'])
 
     def keep_proposal(self, record):
         inspection.safe_numbers(record['source'])
@@ -382,7 +392,10 @@ class Studio:
                             tmp.unlink(missing_ok=True)
             if op != 'start':
                 return dict(digest=key, effects=graph.effects(g), plan=inspection.summary(g))
-            graph.require(data['grants'] == graph.effects(g), 'Review required permissions')
+            grants = graph.effects(g)
+            if 'inference' in grants and self.provider_info()['credits']:
+                grants.append('usageCredits')
+            graph.require(data['grants'] == grants, 'Review required permissions')
             graph.require(type(data.get('step', False)) is bool, 'Expected Boolean step')
             graph.require(('rawInputs' in data) != ('inputs' in data), 'Select one input format')
             inputs = (inspection.parse_inputs(g, data['rawInputs']) if 'rawInputs' in data

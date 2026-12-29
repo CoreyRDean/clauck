@@ -13,6 +13,11 @@ import trial_state
 FILENAME = 'codex-choice.json'
 
 
+def valid(reserve, credits):
+    return (type(reserve) is int and 0 <= reserve <= 99 and type(credits) is bool and
+            (not credits or reserve == 0))
+
+
 def read(folder):
     path = Path(folder) / FILENAME
     if not os.path.lexists(path):
@@ -24,9 +29,12 @@ def read(folder):
                           and not info.st_mode & 0o077, 'provider')
             raw = stream.read(1025)
         value = graph.loads(raw)
-        graph.shape(value, 'version salt binding reserve', 'Provider choice')
-        graph.require(raw == graph.encode(value) and type(value['version']) is int and value['version'] == 1
-                      and type(value['reserve']) is int and value['reserve'] == 45
+        graph.require(type(value) is dict and type(value['version']) is int, 'provider')
+        legacy = value['version'] == 1
+        graph.shape(value, 'version salt binding reserve' + ('' if legacy else ' credits'), 'Provider choice')
+        graph.require(raw == graph.encode(value) and value['version'] in (1, 2)
+                      and valid(value['reserve'], value.get('credits', False))
+                      and (not legacy or value['reserve'] == 45)
                       and all(type(value[k]) is str and re.fullmatch('[0-9a-f]{64}', value[k])
                               for k in ('binding', 'salt')), 'provider')
         return value
@@ -38,55 +46,61 @@ def binding(salt, identity, balance):
     return graph.digest(['personal-codex-1', salt, identity, balance, 45])
 
 
+def fingerprint(choice, account, amount):
+    if choice['version'] == 1:
+        return binding(choice['salt'], account, amount)
+    return graph.digest(['codex-2', choice['salt'], account, choice['reserve'], choice['credits'],
+                         None if choice['credits'] else amount])
+
+
 class Selected(codex.GuardedTrial):
-    """Keep a private change detector. Never persist account or balance values."""
+    """The operator selects the policy. Graphs have no write path to this record."""
+    workspace = True
+
     def __init__(self, folder, choice):
-        super().__init__(reserve=45)
         self.folder, self.choice = Path(folder), choice
+        self.credits = choice.get('credits', False) if choice else False
+        self._initialize(choice['reserve'] if choice else 0)
+        codex._require(valid(self.reserve, self.credits), 'preference_unavailable')
 
     def bind(self, limits):
         account = limits.get('accountId')
-        credits = limits['rateLimits']['credits']
-        amount = credits.get('balance')
+        amount = limits['rateLimits']['credits'].get('balance')
         codex._require(type(account) is str and account.strip(), 'account')
         codex._require(amount is None or type(amount) is str, 'credit_risk')
         codex._require(not self.stopped, 'trial_stopped')
+        codex._require(self.choice == read(self.folder), 'provider_changed')
         if self.choice is not None:
-            codex._require(self.choice == read(self.folder), 'provider_changed')
-            codex._require(binding(self.choice['salt'], account, amount) == self.choice['binding'],
+            codex._require(fingerprint(self.choice, account, amount) == self.choice['binding'],
                            'balance_changed')
         if self.account is None:
             self.account, self.balance = account, amount
-        codex._require(account == self.account and amount == self.balance, 'balance_changed')
-        # With no spendable credits keep the ordinary, stricter checks on *both*
-        # limit snapshots. A positive credit flag requires the weekly Pro policy.
-        if credits.get('hasCredits') is True:
-            codex._require(type(amount) is str, 'credit_risk')
-            return amount
-        return None
+        codex._require(account == self.account, 'account')
+        codex._require(self.credits or amount == self.balance, 'balance_changed')
+        self.balance = amount
+        return amount
 
 
-def remember(folder):
-    """Called only on an explicit choice. Bind once after a prompt-free account check."""
-    previous = read(folder)
+def remember(folder, *, reserve=0, credits=False, previous=None):
+    """Only a foreground provider selection can change a workspace policy."""
+    graph.require(valid(reserve, credits), 'Choose a whole reserve from 0 to 99 or allow usage credits.')
     route = Selected(folder, previous)
+    route.configuring = True
     status = route.status()
     if not status['available']:
         raise codex.AdapterError(status['reason'])
-    if previous is not None:
-        return route
-    salt = secrets.token_hex(32)
-    record = dict(version=1, salt=salt, reserve=45, binding=binding(salt, route.account, route.balance))
+    codex._require(bool(route.account), 'account')
+    record = dict(version=2, salt=secrets.token_hex(32), reserve=reserve, credits=credits)
+    record['binding'] = fingerprint(record, route.account, route.balance)
     try:
         with trial_state.locked() as journal:
             journal.require_clear()
-            codex._require(read(folder) is None, 'provider_changed')
+            codex._require(read(folder) == previous, 'provider_changed')
             retention.atomic(Path(folder)/FILENAME, graph.encode(record))
             codex._require(read(folder) == record, 'preference_unavailable')
     except trial_state.StateError as exc:
         raise codex.AdapterError(str(exc)) from None
-    route.choice = record
-    return route
+    return Selected(folder, record)
 
 
 def forget(folder, choice):

@@ -297,6 +297,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
         let app = group("Clauck Studio")
         add(app,"About Clauck Studio","",#selector(NSApplication.orderFrontStandardAboutPanel(_:)))
+        add(app,"Settings…",",",#selector(settings), to: self)
         #if !SMOKE
         if installed {
             add(app,"Check for Updates…","",#selector(checkForUpdates), to: self)
@@ -329,6 +330,13 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         NSApp.mainMenu = main
     }
 
+    @objc private func settings() {
+        #if !SMOKE
+        if applyingBuild { return }
+        #endif
+        guard !closing, !checkingSave, !loading else { return }
+        web?.evaluateJavaScript("if(!document.querySelector('dialog[open]'))document.getElementById('providerSettings').click()")
+    }
     @objc private func saveGraph() {
         #if !SMOKE
         if applyingBuild { return }

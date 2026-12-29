@@ -112,7 +112,6 @@ def evidence(run):
     graph.validate(run['graph'])
     graph.require(run['status'] == 'completed' and run['digest'] == graph.digest(run['graph']),
                   'Run is incomplete or changed')
-    graph.require(run['grants'] == graph.effects(run['graph']), 'Grant mismatch')
     plan = engine._Plan(run['graph'])
     states = run['states']
     graph.require(states.keys() == plan.nodes.keys(), 'Missing node')

@@ -82,8 +82,23 @@ g text{font-size:12px;fill:#455a79;stroke:#f7f9fc;stroke-width:5;paint-order:str
 #thread .messageBody.error{color:#98271e}
 #compose:has(#providerLine:not([hidden])) #ask{padding-bottom:5px}
 #sendStatus{margin:4px 0 12px;color:var(--blue)}
-#providerState{border-top:1px solid var(--line);padding-top:12px}
-#providerState strong{color:#087468}
+#heading:focus{outline:none}
+#providerState .providerLead{font-size:13px;margin:0 0 18px}
+#usagePolicy{border:0;padding:0;margin:0;min-width:0}
+.usageCard{border:1px solid #dae1ed;border-radius:12px;margin-top:9px}
+.usageCard:has(:checked){border-color:#5575ee;background:#f5f8ff}
+.usageCard>label{display:flex;align-items:flex-start;gap:12px;padding:14px;margin:0;cursor:pointer}
+.usageCard input[type=radio]{margin:2px 0 0;box-shadow:none;width:16px;height:16px;flex:none;accent-color:var(--blue)}
+.usageCard strong{display:block;color:#222d41;font-size:14px;font-weight:600}
+.usageCard small{display:block;line-height:1.5;font-weight:400;margin-top:3px}
+#usageAdjust{margin:0 16px 14px 42px;border-top:1px solid #dae3f6;padding-top:10px}
+#usageAdjust label{margin:0}
+#reserveValue{margin:0;width:65px;padding:5px 6px;text-align:right;font-variant-numeric:tabular-nums}
+#reserveRange{padding:0;box-shadow:none;accent-color:var(--blue)}
+#reserveSummary{color:var(--blue);font-weight:550}
+#providerStatus:not(:empty){padding:8px 12px;border-radius:8px;background:#edf4fb;color:#354460}
+#usageNote{line-height:1.55;margin:12px 0}
+#providerState details{border-bottom:1px solid var(--line);padding-bottom:14px}
 #intent{border:none;box-shadow:none;resize:none;line-height:21px;padding:6px 0;outline:none;max-height:94px}
 #thread{max-height:40vh;overflow:auto;padding:16px;border-bottom:1px solid var(--line)}
 #panel,#outline{overflow:auto}

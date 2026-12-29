@@ -56,7 +56,7 @@ Design your own form in the inspector. A model can also arrange questions or des
 
 ## Before you enable Codex
 
-The current adapter requires the pinned Apple Silicon Codex CLI and an eligible personal ChatGPT login. Choosing Codex and sending remembers this provider for the private workspace. Studio checks included allowance before and after each turn. It has no API-key, paid tier or alternative provider fallback. Keep automatic reload off. With a credit balance, the adapter requires a weekly personal Pro allowance and keeps 45% in reserve. Other clients could exhaust shared capacity and spend credits during a turn. **Keep live use off if you require a guarantee of zero charges.** Read [eligibility, privacy and limitations](studio/ADAPTER.md).
+Choose **Codex** and send your request. Studio remembers this provider privately. The current adapter requires the pinned Apple Silicon Codex CLI and a personal ChatGPT Plus or Pro login. New workspaces use included allowance with no reserve. Open **Clauck Studio → Settings** to keep a percentage available or explicitly allow Codex credits. Studio never purchases credits or switches providers. Shared usage or an active turn can cross the included limit. **Keep live use off if you require a guarantee of zero charges.** Read [eligibility, privacy and limitations](studio/ADAPTER.md).
 
 Only use data you are allowed to send. A second model opinion can be wrong. Review the original evidence. A completed Cycle gives no authority to publish, spend or deploy.
 

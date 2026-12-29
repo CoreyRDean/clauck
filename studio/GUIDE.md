@@ -28,7 +28,9 @@ The local parser supports a short sequence of text operations. Try these request
 
 Unknown local commands leave the draft unchanged. Select **Codex** for free-form requests. For example, ask for a text input, a trim step, a check for blank text and a human review. Then ask to count the trimmed characters in parallel.
 
-Press Return or choose the arrow to send one request. The first send checks your personal account and remembers Codex in this private workspace. It sends your prompt, layout, labels, port names and package summaries. A clarification includes the previous question and request. Studio leaves out run history, child definitions and existing node settings. Use **Settings** to check allowance or forget the provider. Keep automatic credit reload off. Other clients can exhaust the shared allowance during a turn.
+Press Return or choose the arrow to send one request. The first send checks your personal account and remembers Codex in this private workspace. It sends your prompt, layout, labels, port names and package summaries. A clarification includes the previous question and request. Studio leaves out run history, child definitions and existing node settings. Open **Settings** to change the reserve (0–99%), opt into Codex credits, check access or forget the provider. Credit spending requires a separate choice. Shared usage can cross the included limit during a turn.
+
+To supply an exact list for one new ZIP step, ask for a new script with the documents operation and end the request with the exact JSON document map. Studio validates that list locally and sends the port names and file count in its place. The preview shows which files Studio attached. If the graph fails validation, **Ask Codex to fix this** sends one fresh request with a fixed reminder about the failed rule. It does not resend the rejected response.
 
 For an optional preview before sending, use these steps.
 

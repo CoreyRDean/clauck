@@ -1043,46 +1043,100 @@ function updateComposer(){
   btn.title=use?'Send one turn to Codex':'Propose a local revision';
   btn.setAttribute('aria-label',btn.title);
   $('sendScope').textContent=providerChoice.reason?explain(providerChoice.reason):
-    providerChoice.configured?'Included usage · '+providerChoice.reserve+'% reserve · Settings and history stay local':
-    'Personal Codex · Auto-reload must be off. Shared use can spend credits. Send remembers your choice.';
+    providerChoice.credits?'Codex credits allowed after included usage':
+    providerChoice.reserve?'Included usage · Keep '+providerChoice.reserve+'% available':'Included usage';
 }
-async function chooseProvider(choice){
-  const picked=await api('select-provider',{choice});
+async function chooseProvider(choice, options={}){
+  const settings=choice==='forget'?{}:{reserve:0,credits:false,...options};
+  const picked=await api('select-provider',{choice,revision:providerChoice.revision??null,...settings});
   providerChoice=picked;
   adapter=picked.label;
   providerDefault=picked.configured?'codex':'local';
   updateComposer();
 }
 function providerSettings(){
-  modal('Codex settings',`<p>Use the existing personal ChatGPT login. A request uses included allowance. Studio never selects a paid fallback or changes your account.</p>
-    <div id="providerState"><strong>${esc(providerChoice.label||adapter)}</strong>
-      <p>${providerChoice.remembered?'Remembered in this private workspace. A different account or balance blocks dispatch.':providerChoice.configured?'Active for this session.':'Choosing Codex and sending a request remembers this provider for the workspace.'}</p>
-      <p>Keep automatic credit reload off. Other clients can exhaust the allowance during a turn. Codex cannot lock credits. Studio checks before and after each turn and holds uncertain attempts.</p>
-      <p>Send includes the prompt, labels, wires and package interfaces. The sliders beside Send let you review the exact request, share editable settings or keep a receipt. A proposal never runs the workflow.</p>
-      <p id="providerStatus" role="status"></p><div class="row wrap">
-      ${providerChoice.remembered?button('forgetChoice','Forget provider'):''}
-      <span class="grow"></span>${providerChoice.canSelect?button('chooseCodex','Use personal Codex','primary'):button('testCodex','Check allowance','primary')}</div></div>`);
-  const status=$('providerStatus');
+  const p=providerChoice,changeable=p.canSelect||p.remembered;
+  modal('Codex settings',`<div id="providerState">
+    <p class="providerLead">Use your signed-in Codex account for this workspace.</p>
+    ${p.reason?'<p class="bad">'+esc(explain(p.reason))+'</p>':''}
+    <fieldset id="usagePolicy" ${changeable?'':'disabled'}>
+      <legend class="caps">Usage</legend>
+      <div class="usageCard">
+        <label><input name="usage" type="radio" value="included" id="includedChoice" ${p.credits?'':'checked'}>
+          <span><strong>Use included allowance</strong>
+          <small>Use all of it or keep some available for other work.</small></span></label>
+        <div id="usageAdjust">
+          <div class="row"><label for="reserveValue">Keep available</label><span class="grow"></span>
+            <input id="reserveValue" type="number" min="0" max="99" step="1" required value="${esc(p.reserve||0)}"><span>%</span></div>
+          <input type="range" id="reserveRange" min="0" max="99" step="1" value="${esc(p.reserve||0)}" aria-label="Percentage to keep available">
+          <div class="row"><small>Use all</small><span class="grow"></span><small id="reserveSummary"></small></div>
+        </div>
+      </div>
+      <div class="usageCard"><label><input name="usage" type="radio" value="credits" id="creditChoice" ${p.credits?'checked':''}>
+        <span><strong>Allow Codex credits</strong>
+        <small>Keep going after included usage runs out. Codex can spend credits and charge you if auto-reload is on.</small></span>
+      </label></div>
+    </fieldset>
+    <p id="usageNote"></p>
+    ${!changeable&&!p.reason?'<p>This session has a fixed limit. Choose File → Reopen with Saved Settings to edit it.</p>':''}
+    <details><summary>What Studio shares with Codex</summary>
+      <p>The builder sends your request, labels, wires and Cycle interfaces. Use the sliders beside Send to inspect the prompt or include settings. Runs send only the inputs and instructions for each model step.</p>
+      <p>Studio saves these preferences locally. It never buys credits or changes billing settings.</p>
+    </details>
+    <p id="providerStatus" role="status"></p><div class="row wrap">
+      ${p.remembered?button('forgetChoice','Forget provider','quiet'):''}
+      <span class="grow"></span>${p.configured?button('testCodex','Check access'):''}
+      ${changeable?button('chooseCodex','Save settings','primary'):''}
+    </div></div>`);
+  const status=$('providerStatus'),field=$('reserveValue'),slider=$('reserveRange'),credit=$('creditChoice');
+  const saveButton=$('chooseCodex'),form=$('usagePolicy');
+  function update(){
+    const amount=field.valueAsNumber;
+    $('usageAdjust').hidden=credit.checked;
+    $('reserveSummary').textContent=field.validity.valid?(amount?'Use up to '+(100-amount)+'%':'No reserve'):'Enter 0–99';
+    $('usageNote').textContent=credit.checked?
+      'This choice applies to the builder and new runs. Earlier runs keep their original permissions.':
+      'Studio checks before each turn. A turn already in progress or shared usage can still cross the limit and use credits.';
+    if(saveButton){
+      saveButton.disabled=!credit.checked&&!field.validity.valid;
+      saveButton.textContent=credit.checked&&!p.credits?'Allow credit use':p.remembered?'Save settings':'Use Codex';
+    }
+  }
+  form.oninput=event=>{
+    if(event.target===slider) field.value=slider.value;
+    if(event.target===field&&field.validity.valid) slider.value=field.value;
+    update();
+  };
+  update();
   function connect(id,choice){
     if(!$(id)) return;
     click(id,async()=>{
       const sender=$(id);
-      sender.disabled=true;
-      status.textContent=choice==='forget'?'Removing choice…':'Checking the account without sending a prompt…';
+      if(sender.disabled||form.getAttribute('aria-busy')==='true') return;
+      const credits=credit.checked,reserve=credits?0:field.valueAsNumber;
+      const controls=[...$('providerState').querySelectorAll('button')];
+      controls.forEach(b=>b.disabled=true);
+      form.setAttribute('aria-busy','true');form.disabled=true;
+      status.textContent=choice==='forget'?'Removing choice…':'Checking your account without sending a prompt…';
       try{
         if(choice){
-          await chooseProvider(choice);
+          await chooseProvider(choice,{credits,reserve});
+          $('mode').value=providerDefault;updateComposer();
           if(!sender.isConnected||!$('modal').open) return;
-          $('mode').value=providerDefault;
-          updateComposer();closeModal();$('intent').focus();
+          closeModal();$('intent').focus();
         }else{
           const data=await api('status',{});
-          status.textContent=data.available?'Included allowance is available. No turn was sent.':explain(data.reason);
+          status.textContent=data.available?'Connected. No turn was sent.':explain(data.reason);
         }
-      }finally{sender.disabled=false;}
+      }catch(error){status.textContent=error.message;}
+      finally{
+        controls.forEach(b=>b.disabled=false);
+        form.disabled=!changeable;form.removeAttribute('aria-busy');
+        if(status.isConnected) update();
+      }
     });
   }
-  connect('chooseCodex','personal-codex-45');connect('forgetChoice','forget');connect('testCodex','');
+  connect('chooseCodex','codex');connect('forgetChoice','forget');connect('testCodex','');
 }
 function thread(){
   const issue=messages.at(-1)?.[3];
@@ -1111,7 +1165,7 @@ function thread(){
   });
 }
 function reviewBuilderRequest(request,send){
-  modal('Review one Codex turn',`<p>Personal Codex will receive your request, the graph layout, labels, wires and package summaries. Studio leaves out run history and child definitions.</p>
+  modal('Review one Codex turn',`<p>Codex will receive your request, the graph layout, labels, wires and package summaries. Studio leaves out run history and child definitions.</p>
     <h3>Your request</h3><pre id="reviewedIntent">${esc(request.intent)}</pre>
     <label><input type="checkbox" id="shareConfig">Include editable node settings</label>
     <small>Enable to revise prompts, rules and forms. Large settings stay local.</small>
@@ -1121,7 +1175,7 @@ function reviewBuilderRequest(request,send){
     <details><summary>Exact prompt and output schema</summary>
       <pre tabindex="0" id="outbound"></pre><pre tabindex="0" id="outSchema"></pre>
     </details>
-    <p class="runtime">${esc(adapter)}. Sending uses your allowance. A preview never runs the graph.</p>
+    <p class="runtime">${esc(adapter)}. A preview never runs the graph.</p>
     <div class="row wrap"><button id="dontSend">Cancel</button><span class="grow"></span>
       <button id="confirmSend" class="primary" disabled>Send one turn</button></div>`);
   const confirm=$('confirmSend'),share=$('shareConfig'),keep=$('keepReply'),info=$('outboundInfo');
@@ -1207,7 +1261,7 @@ async function build(e,review=false,retry=null){
       if(providerChoice.reason) throw Error(explain(providerChoice.reason));
       if(providerChoice.canSelect){
         $('sendScope').textContent='Checking included allowance…';
-        await chooseProvider('personal-codex-45');
+        await chooseProvider('codex');
       }
       if(locked||rev!==revision||scope!==epoch||generation!==builderEpoch||
          intent!==$('intent').value.trim()||!same(payload.graph,proposal||graph))
@@ -1288,8 +1342,10 @@ function explain(code){
   return ({
     sensitive_material:'Possible credential. Remove sensitive values and inspect the run before continuing.',
     account:'Use an eligible personal ChatGPT sign-in.',
-    allowance:'Included capacity is low or cannot be established. Wait for a fresh allowance.',
-    credit_risk:'Studio could not verify the selected reserve. Check the weekly allowance and personal Pro account in Codex settings.',
+    allowance:'Codex has no available usage or could not confirm it. Check your account and usage settings.',
+    reserve:'Your Codex reserve is reached. Change it in Settings or wait for the next reset.',
+    included_only:'This run allows included usage only. Switch back to included usage in Settings to retry.',
+    credit_risk:'Studio could not verify the account’s credit status. Check Codex access in Settings.',
     provider_changed:'Your saved provider changed. Reopen Studio before sending.',
     preference_unavailable:'Studio cannot verify the saved Codex preference. Check its private file and permissions.',
     prior_attempt:'An earlier turn may have used allowance. Check the run and account, then open a new guarded session to reconcile it.',
@@ -1301,7 +1357,7 @@ function explain(code){
     size:'The request or reply exceeded the route limit. Reduce the supplied text.',
     service_error:'Codex reported an error. Check the run and allowance before deciding whether to retry.',
     unexpected_event:'The adapter stopped on an unknown Codex event. Check the version and allowance.',
-    balance_changed:'The credit balance changed. Stop and check account usage.',
+    balance_changed:'Your Codex account or credit balance changed. Check usage, then forget the provider and select it again.',
     invalid_output:'The response did not match the requested fields. Check the output contract.',
     timeout:'The call timed out. Reconcile any possible use before deciding whether to retry.'
   })[code]||code;
@@ -1363,8 +1419,8 @@ async function startDialog(){
     (plan.turns?'<hr>'+field('callLimit','Maximum model attempts for this run',String(plan.turns))+
       '<p>Starts, retries and revisions count, even if a request fails before sending. Set 0 to stop before the first model step. At the limit, you can add attempts or cancel. Allowance checks still apply.</p>':'')+
     '<hr><h3>Required grants</h3>'+
-    (effects.length?effects.map((name,i)=>`<label><input type="checkbox" id="grant${i}">Allow ${esc(name)} for this run</label>`).join('')+
-      '<p>Send inputs, prompts, revision requests and upstream decision scopes to personal Codex. Approval notes stay local. Review the active route before continuing. Adapter · '+esc(adapter)+'</p>'+button('preflight','Check Codex access')+'<p id="eligibility" role="status"></p>':'<p>None</p>')+
+    (effects.length?effects.map((name,i)=>`<label><input type="checkbox" id="grant${i}">Allow ${esc(name)}${providerChoice.credits?" and Codex credit use":""} for this run</label>`).join('')+
+      '<p>Send inputs, prompts, revision requests and upstream decision scopes to Codex. Approval notes stay local. Review the active route before continuing. Adapter · '+esc(adapter)+'</p>'+button('preflight','Check Codex access')+'<p id="eligibility" role="status"></p>':'<p>None</p>')+
     '<div class="row">'+button('begin','Start run','primary')+button('step','Step once')+'</div>');
   const occurrence=crypto.randomUUID().replaceAll('-','');
   const markBusy=attachInputs(inputs),startButton=$('begin');
@@ -1373,7 +1429,7 @@ async function startDialog(){
     button.disabled=true;status.textContent='Checking sign-in and allowance without sending a prompt…';
     try{
       const check=await api('status',{});
-      status.textContent=check.available?'Available · '+check.model+' · '+check.effort+' effort · '+check.reservePercent+'% reserve. Checked again for every turn.':
+      status.textContent=check.available?'Available · '+check.model+' · '+check.effort+' effort · '+(check.creditsAllowed?'Credits allowed':check.reservePercent?'Keep '+check.reservePercent+'% available':'Included usage')+'.':
         'Held · '+explain(check.reason);
     }finally{button.disabled=false;}
   });
@@ -1381,11 +1437,17 @@ async function startDialog(){
     if(scope!==epoch||rev!==revision) throw Error('Graph changed. Open Run again.');
     const grants=effects.filter((_,i)=>$('grant'+i).checked);
     if(grants.length!==effects.length) throw Error('Confirm each required grant before starting.');
+    if(grants.includes('inference')&&providerChoice.credits) grants.push('usageCredits');
     const callLimit=$('callLimit')?attemptCount('callLimit',0,100000):undefined;
     const rawInputs=Object.fromEntries(inputs.map((n,i)=>[n.id,$('value'+i).value]));
     markBusy(true);
     let id;
     try{
+      if(grants.includes('inference')&&providerChoice.canSelect){
+        await chooseProvider('codex');
+        if(scope!==epoch||rev!==revision||!$('modal').open||$('begin')!==startButton)
+          throw Error('Review this run again before starting.');
+      }
       ({id}=await api('start',{graph,rawInputs,grants,step,occurrence,callLimit}));
     }finally{markBusy(false);}
     if(scope!==epoch||!$('modal').open||$('begin')!==startButton){notify('Started run '+id);return;}

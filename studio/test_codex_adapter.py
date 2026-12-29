@@ -85,6 +85,11 @@ for i in range(2):
     if mode.startswith("trial_"):
         rate.update(primary=dict(window(10080), usedPercent=24), secondary=None,
                     credits=dict(hasCredits=True, unlimited=False, balance="1.5"))
+    if mode.startswith("opt_"):
+        rate.update(credits=dict(hasCredits=True, unlimited=False, balance="1.50"))
+        rate["secondary"]["usedPercent"]=99 if mode=="opt_last" else 100
+        if mode!="opt_last": rate["rateLimitReachedType"]="rate_limit_reached"
+        if mode=="opt_spend": rate["spendControlReached"]=True
     if mode == "zero_event": rate["credits"]["balance"]="0"
     if mode == "absent_policy": del rate["spendControlReached"]
     if mode == "limit": rate["limitId"] = "other"
@@ -102,12 +107,12 @@ for i in range(2):
     if mode == "negative": rate["secondary"]["usedPercent"] = -1
     if mode == "duration": rate["primary"]["windowDurationMins"] = 15
     if mode == "reserve" or (mode == "changed" and i):
-        rate["secondary"]["usedPercent"] = 56
+        rate["secondary"]["usedPercent"] = 100
     mapped = dict(rate)
     if mode == "inconsistent": mapped["limitId"] = "other"
     reply(rateLimits=rate, rateLimitsByLimitId={"codex":mapped},
           accountId=None if mode=="no_id" else "changed" if mode=="drift" and i else "demo",
-          ordinaryUsageAllowed={"denied":False,"numeric":1}.get(mode, True))
+          ordinaryUsageAllowed={"denied":False,"numeric":1,"opt_used":False,"opt_unknown":None}.get(mode, True))
     if i == 0:
         p = request("thread/start")
         assert p["ephemeral"] and p["isolatedDynamicTools"] and not p["dynamicTools"]
@@ -141,7 +146,7 @@ if mode in ("service", "limited"):
 if mode == "approval": send(method="item/tool/call", id=15, params={})
 if mode == "tool": notify("item/started", threadId="t", turnId="u",
                           item={"type":"commandExecution"})
-if mode in ("zero_event", "plus", "trial_clean"):
+if mode in ("zero_event", "plus", "trial_clean","opt_used"):
     notify("account/rateLimits/updated", rateLimits=rate)
 if mode == "update":
     rate["primary"]["usedPercent"] = 100
@@ -173,6 +178,11 @@ if True:
     if mode.startswith("trial_"):
         rate.update(primary=dict(window(10080), usedPercent=24), secondary=None,
                     credits=dict(hasCredits=True, unlimited=False, balance="1.5"))
+    if mode.startswith("opt_"):
+        rate.update(credits=dict(hasCredits=True, unlimited=False, balance="1.50"))
+        rate["secondary"]["usedPercent"]=99 if mode=="opt_last" else 100
+        if mode!="opt_last": rate["rateLimitReachedType"]="rate_limit_reached"
+        if mode=="opt_spend": rate["spendControlReached"]=True
     if mode == "zero_event": rate["credits"]["balance"]="0"
     if mode == "absent_policy": del rate["spendControlReached"]
     if mode == "limit": rate["limitId"] = "other"
@@ -190,14 +200,16 @@ if True:
     if mode == "negative": rate["secondary"]["usedPercent"] = -1
     if mode == "duration": rate["primary"]["windowDurationMins"] = 15
     if mode == "reserve" or (mode == "changed" and i):
-        rate["secondary"]["usedPercent"] = 56
+        rate["secondary"]["usedPercent"] = 100
     if mode == "trial_boundary": rate["primary"]["usedPercent"] = 56
     if mode == "trial_spent": rate["credits"]["balance"]="1.4"
+    if mode == "opt_used": rate["credits"]["balance"]="1.25"
+    if mode == "opt_last": rate["secondary"]["usedPercent"]=100
     mapped = dict(rate)
     if mode == "inconsistent": mapped["limitId"] = "other"
     reply(rateLimits=rate, rateLimitsByLimitId={"codex":mapped},
           accountId=None if mode=="no_id" else "changed" if mode=="drift" and i else "demo",
-          ordinaryUsageAllowed={"denied":False,"numeric":1}.get(mode, True))
+          ordinaryUsageAllowed={"denied":False,"numeric":1,"opt_used":False,"opt_unknown":None}.get(mode, True))
 time.sleep(10)
 '''
 
@@ -323,7 +335,7 @@ class Offline(unittest.TestCase):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
                 self.mode = mode
                 chosen = provider.remember(folder)
-                self.assertEqual(chosen.reserve, 45)
+                self.assertEqual(chosen.reserve, 0)
                 reopened = provider.Selected(folder, provider.read(folder))
                 self.assertEqual(reopened(PROMPT, SCHEMA)[0], ANSWER)
                 self.assertFalse(reopened.stopped)
@@ -334,6 +346,43 @@ class Offline(unittest.TestCase):
                     self.assertTrue(problem.exception.attempted)
                     with adapter.trial_state.locked() as ledger:
                         self.assertIsNotNone(ledger.pending())
+
+    def test_last_percent_and_adjustable_reserve_on_second_window(self):
+        import provider
+        self.mode = "opt_last"
+        with tempfile.TemporaryDirectory() as folder:
+            for reserve in (0, 1, 2, 20, 99):
+                route = provider.remember(folder, reserve=reserve, previous=provider.read(folder))
+                if reserve > 1:
+                    with self.assertRaisesRegex(adapter.AdapterError, "reserve") as problem:
+                        route(PROMPT, SCHEMA)
+                    self.assertFalse(problem.exception.attempted)
+                else:
+                    output, receipt = route(PROMPT, SCHEMA)
+                    self.assertEqual(output, ANSWER)
+                    self.assertTrue(receipt["includedCheck"])
+                    self.assertFalse(receipt["creditsAllowed"])
+                    self.assertEqual(receipt["reservePercent"], reserve)
+
+    def test_only_explicit_credit_choice_handles_exhaustion_on_identical_route(self):
+        import provider
+        self.mode = "opt_used"
+        with tempfile.TemporaryDirectory() as folder:
+            route = provider.remember(folder)
+            with self.assertRaisesRegex(adapter.AdapterError, "allowance") as problem:
+                route(PROMPT, SCHEMA)
+            self.assertFalse(problem.exception.attempted)
+            approved = provider.remember(folder, credits=True, previous=route.choice)
+            output, receipt = approved(PROMPT, SCHEMA)
+            self.assertEqual(output, ANSWER)
+            self.assertTrue(receipt["creditsAllowed"])
+            self.assertFalse(receipt["includedCheck"])
+            self.assertNotIn("1.25", json.dumps(receipt))
+            for mode in ("opt_unknown", "opt_spend", "reserve", "denied", "reached"):
+                self.mode = mode
+                with self.assertRaisesRegex(adapter.AdapterError, "allowance") as problem:
+                    approved(PROMPT, SCHEMA)
+                self.assertFalse(problem.exception.attempted)
 
     def test_unsent_guarded_cancellation_keeps_the_selection_usable(self):
         self.mode = 'trial_clean'

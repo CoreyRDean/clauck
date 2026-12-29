@@ -8,6 +8,11 @@
 - Pause, step through individual attempts, resume or stop a run. Inspect an interrupted run before recovery.
 - Keep pin lookups bounded. Flag missing journals and withhold unreadable filenames.
 
+### Provider settings and proposals
+
+- Set a reserve from 0 to 99% or allow Codex credits from **Settings** (⌘,). New workspaces keep no reserve and use included allowance. A change cannot grant credit use to existing runs.
+- Keep an exact document map local, bind its field references to the proposed step, and validate the wiring. Ask for a correction without retyping the request.
+
 ### Personal Codex
 
 - Choose Codex and send a request. Studio checks the account, remembers the choice locally and returns a proposal. Review or undo changes before starting a run.

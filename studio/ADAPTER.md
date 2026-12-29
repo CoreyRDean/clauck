@@ -35,36 +35,47 @@ Use a personal account. The adapter checks for Plus or Pro, the ordinary Codex l
 low effort and default speed. It requests no provider or model fallback,
 account switch, reset credit, accelerated tier or API key. It cannot verify that you own the account. It requires a stable account ID during a call and checks the reported restriction fields.
 
-Weekly only, or both five-hour and weekly windows must report at most 55% used.
-Each reset must be more than 120 seconds away and plausible for that window.
-The account and limits check must take less than ten seconds and remain that
-fresh through the last write. Missing evidence, a denied ordinary-usage flag,
-a conflicting limit or a reported restriction blocks dispatch.
-
-**Before provider selection, the default route holds accounts with spendable credits.** Both credit flags must be false and the reported balance must be
-null or zero. The standard route does not persist or return the balance. No atomic
-per-turn billing lock was established for this CLI. A fresh snapshot cannot
-prove future billing, prevent changes from other clients or verify the
-service's cache age. Require an account without paid overage or automatic
-top-ups. If a hard zero-charge guarantee is required, keep live use disabled.
-
 ### Choose a provider
 
-To use the existing personal Codex login, select **Codex** and send your first
-request or choose **Settings → Use personal Codex**. The first account check
-sends no prompt. Successful selection stores a private choice with a random salt,
-a change detector for the account and balance, and the 45% reserve. Studio stores
-this record in `codex-choice.json` in the workspace. It contains no raw account,
-balance, prompt or credentials. Opening Studio does not start inference.
-A graph, package or proposal cannot set this preference. **Settings → Forget
-provider** removes the local preference. It never modifies the account.
+Select **Codex** and send a request or choose **Clauck Studio → Settings** (⌘,).
+The first account check sends no prompt. Studio remembers the choice in this
+private workspace. Opening a graph never starts inference.
 
-With credits, this choice requires a personal Pro account with a weekly allowance
-and automatic reload off. Studio cannot check the reload switch. Other clients
-could exhaust the allowance and spend credits during a turn. The adapter checks
-before sending, at dispatch and after success. It stops on a change of account
-or balance. When a sent request fails it attempts a bounded account check and
-keeps the uncertain attempt on hold. Never use a new selection to skip a hold.
+**Use included allowance** is the default. Set **Keep available** from 0 to 99%.
+Zero means that a new turn can start up to the last reported percentage point
+of included usage. For a 20% reserve, a turn can start with 20% remaining but
+cannot start with 19%. Studio checks the most constrained supported window.
+Existing selections keep their saved value until you edit it.
+
+**Allow Codex credits** lets Codex continue on the same account after the
+included limit. It applies to the builder and to new runs whose grant includes
+credit use. It never adds authority to an older run. Credit use has no reserve.
+Studio records the permission in the run and in model receipts. A receipt
+cannot tell you how many credits the provider debited.
+
+Studio never buys credits or changes automatic reload. If reload is on,
+your account can charge you. See [OpenAI's credit rules](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business).
+Even with included usage selected, a turn in progress or other clients can
+exhaust the allowance and spend credits. The CLI has no per-turn billing
+lock. If you need a guarantee of zero charges, keep live use off.
+
+### What Studio verifies
+
+The account must report a weekly window or both a five-hour and a weekly
+window. Each reset must be more than 120 seconds away and plausible for
+that window. Checks must take less than ten seconds and remain that fresh
+through dispatch. Missing permission, ambiguous balances and spending holds
+block work. An explicit credit choice requires a positive available balance
+to continue past a reported usage limit. The unconfigured command-line route
+still refuses accounts with spendable credits.
+
+The workspace file `codex-choice.json` stores the selection and a salted
+change detector. It contains no raw account ID, balance, prompts or credentials.
+A graph, package or proposal cannot edit the setting. **Forget provider**
+removes it locally. When included usage is selected, a balance change holds
+dispatch. Studio checks the account before sending, at dispatch and after
+success. A failed turn triggers a bounded follow-up check. Reconcile any
+uncertain attempt before retrying.
 
 ### Session-only guarded trial
 

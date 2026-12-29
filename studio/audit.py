@@ -16,7 +16,7 @@ def check(condition, message):
         raise ValueError('Journal mismatch. ' + message)
 
 
-def receipt(event, response, node, request, seen, strict):
+def receipt(event, response, node, request, seen, strict, grants):
     p = event['provenance']
     check(type(p) is dict and engine._provenance(p) == p, 'Invalid inference metadata')
     if strict or 'response' in event:
@@ -25,8 +25,10 @@ def receipt(event, response, node, request, seen, strict):
               and re.fullmatch('[0-9a-f]{64}', event['request']), 'Wrong inference result or configuration')
         if strict:
             check(event['request'] == request, 'Wrong prompt or schema')
+    allow_credits = p.get('creditsAllowed', False)
+    check(not allow_credits or 'usageCredits' in grants, 'Unapproved credit use')
     if p.get('adapter') == 'codex':
-        check(p.get('outcome') == 'completed' and p.get('includedCheck') is True and
+        check(p.get('outcome') == 'completed' and p.get('includedCheck') is (not allow_credits) and
               p.get('tools') is False and p.get('ephemeral') is True and
               p.get('structured') is True and p.get('auth') == 'chatgpt',
               'Incomplete Codex receipt')
@@ -47,6 +49,10 @@ def trace(run, plan):
 
 def _trace(run, plan):
     events = run['events']
+    expected = graph.effects(run['graph'])
+    if 'inference' in expected and 'usageCredits' in run['grants']:
+        expected.append('usageCredits')
+    check(run['grants'] == expected, 'Grant mismatch')
     strict = run.get('protocol') in (2, 3, 4)
     check(type(run.get('protocol', 1)) is int and run.get('protocol', 1) in (1, 2, 3, 4) and re.fullmatch('[0-9a-f]{32}', run['id']),
           'Unknown journal version or occurrence')
@@ -211,7 +217,7 @@ def _trace(run, plan):
                   engine.quoted(item['evidence'], shadow[plan.targets[key]]['output']),
                   'Unbound assessment')
             response = {f: item[f] for f in ('pass', 'evidence', 'feedback')}
-            receipt(inferred.pop(key), response, node, request, used, strict)
+            receipt(inferred.pop(key), response, node, request, used, strict, run['grants'])
             assessed[key].append(item)
             shadow[key] = dict(status='ready', versions=start['versions'])
         elif name == 'denied':
@@ -227,7 +233,7 @@ def _trace(run, plan):
             if engine.answer_gate(node):
                 check(graph.digest(view) == graph.digest(candidate), 'Wrong decision form')
             if engine.uses_model(node):
-                receipt(inferred.pop(key), design, node, request, used, strict)
+                receipt(inferred.pop(key), design, node, request, used, strict, run['grants'])
             check(kind == 'human' and start['versions'] == e['versions'] and
                   (not strict or e['candidate'] == graph.digest(candidate)), 'Wrong waiting candidate')
             candidates[key] = graph.digest(candidate)
@@ -269,7 +275,7 @@ def _trace(run, plan):
                 _, request = running.pop(key)
                 if kind == 'agent':
                     engine.validate_agent(node, output)
-                    receipt(inferred.pop(key), output, node, request, used, strict)
+                    receipt(inferred.pop(key), output, node, request, used, strict, run['grants'])
             done[key] = e['version']
             if kind != 'human':
                 shadow[key] = snapshot

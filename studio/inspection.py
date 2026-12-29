@@ -144,7 +144,7 @@ def timeline(events):
         if event['event']=='inference':
             info = event.get('provenance', {})
             row.update({k:info[k] for k in ('adapter','elapsedMs','model','simulated','synthetic',
-                                             'includedCheck','outcome') if k in info})
+                                             'includedCheck','creditsAllowed','reservePercent','outcome') if k in info})
         log.append(row)
     return log
 
