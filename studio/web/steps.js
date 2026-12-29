@@ -1,5 +1,10 @@
 'use strict';
 const Steps=(()=>{
+  let rules, filename;
+  function documentNames(contract){
+    rules=contract;
+    filename=new RegExp('^(?:'+rules.pattern+')$');
+  }
   const actions={
     identity:['Pass through','Send one value to the next step without changing it.'],
     join:['Join text','Combine text inputs in connection order. Choose what goes between them.','Separator'],
@@ -37,7 +42,14 @@ const Steps=(()=>{
       return JSON.stringify({version:1,steps:[{let:id,op:'literal',args:[''],type:'text'}],result:id});
     }
     if(op==='documents'){
-      const names=incoming(n).map(e=>[e.port+(e.type==='text'?'.txt':'.json'),'/'+e.port]);
+      const used=new Set(rules.reserved.map(name=>name.toLowerCase()));
+      const names=incoming(n).map(e=>{
+        const ext=e.type==='text'?'.txt':'.json';
+        let name=e.port+ext;
+        for(let i=2;used.has(name.toLowerCase());i++)name=e.port+'-'+i+ext;
+        used.add(name.toLowerCase());
+        return [name,'/'+e.port];
+      });
       return JSON.stringify({version:1,documents:Object.fromEntries(names)});
     }
     if(op==='fixture')return '{"Example":{"result":""}}';
@@ -142,14 +154,12 @@ const Steps=(()=>{
       <div id="fileList"></div><p role="status" class="bad" id="fileError"></p>`;
     const clip=s=>String(s||'').slice(0,58);
     function write(initial=false){
-      const filenames=new Set(['manifest.json','start-here.md']);
+      const filenames=new Set(rules.reserved.map(n=>n.toLowerCase()));
       const docs=Object.create(null);
       let problem='';
       for(const item of list){
         const {name,port,field,simple,emptyKey}=item;
-        if(!/^[A-Za-z][A-Za-z0-9_-]{0,63}\.(txt|md|json)$/.test(name)){
-          problem='Use a filename such as Notes.md, Plan.txt or Data.json. Start with a letter. Avoid spaces.';break;
-        }
+        if(filename.exec(name)?.[0]!==name){problem=rules.hint;break;}
         if(filenames.has(name.toLowerCase())){
           problem=name+' is already in this ZIP. Choose another name.';break;
         }
@@ -168,7 +178,7 @@ const Steps=(()=>{
         docs[name]='/'+port+(!field&&!emptyKey?'':'/'+(simple?field.replaceAll('.','/'):field));
       }
       if(!list.length)problem='Add at least one file.';
-      if(list.length>128)problem='Keep up to 128 files in one ZIP.';
+      if(list.length>rules.maximum)problem='Keep up to '+rules.maximum+' files in one ZIP.';
       $('fileError').textContent=problem;
       publish(problem?null:initial?raw:JSON.stringify({version:1,documents:docs}));
       if(problem&&initial)$('stepSource').disabled=false;
@@ -228,7 +238,7 @@ const Steps=(()=>{
           ${button('cancelStep',locked?'Done':'Cancel','quiet')}${locked?'':button('applyStep','Apply changes','primary')}</div>
       </div>`);
     $('modal').classList.add('stepsDialog');
-    const workspace=$('stepWorkspace'),apply=$('applyStep'),message=$('stepIssue');
+    const workspace=$('stepWorkspace'),sourceButton=$('stepSource'),apply=$('applyStep'),message=$('stepIssue');
     function publish(value){
       valid=value!==null&&!workspace.querySelector('[data-incomplete]');
       if(valid)raw=value;
@@ -277,9 +287,9 @@ const Steps=(()=>{
         edit(()=>{n.config.arg=text;n.out=answer.out;propagate(graph);});
       }catch(error){
         if(message.isConnected){message.textContent=error.message;message.scrollIntoView({block:'nearest'});}
-      }finally{checking=false;workspace.inert=false;apply.disabled=false;$('stepSource')&&($('stepSource').disabled=false);}
+      }finally{checking=false;workspace.inert=false;apply.disabled=false;sourceButton.disabled=!valid;}
     });
     draw();
   }
-  return {summary,mount,palette,label,action};
+  return {summary,mount,palette,label,action,documentNames};
 })();

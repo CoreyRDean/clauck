@@ -38,10 +38,10 @@ To supply an exact list for one new ZIP step, name the new step and its sources 
 
 ```text
 New script packet receives note as draft. Use op documents. Set the exact JSON below.
-{"version":1,"documents":{"Notes.md":"/draft"}}
+{"version":1,"documents":{"00-START.md":"/draft"}}
 ```
 
-Studio validates that list locally and sends the port names and file count in its place. The preview shows which files Studio attached. If the graph fails validation, **Ask Codex to fix this** sends one fresh request with a fixed reminder about the failed rule. It does not resend the rejected response.
+Check the file count below the request. Studio checks the names and known field types on this Mac while you type. Use **Show in draft** to select a file name that needs a change. Studio sends the source IDs, port names and count in place of the list. It restores your exact list in the proposed graph. New steps and open-ended input fields still need validation when the proposal or data arrives. If the graph fails validation, **Ask Codex to fix this** sends one fresh request with a fixed reminder about the failed rule. It does not resend the rejected response.
 
 For an optional preview before sending, use these steps.
 

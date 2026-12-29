@@ -80,7 +80,7 @@ Connect object port `draft` containing nonblank text `title` and a `details` val
 {"op":"documents","arg":"{\"version\":1,\"documents\":{\"Title.md\":\"/draft/title\",\"Details.json\":\"/draft/details\"}}"}
 ```
 
-Use 1–128 flat, case-insensitively distinct filenames ending in `.md`, `.txt` or `.json`. Reserve `START-HERE.md` and `manifest.json`. Text documents reject blank strings and NUL characters. Both packaging operations return `sha256`, `bytes` and `documents`.
+Start each name with an ASCII letter or digit. Use up to 64 ASCII letters, digits, underscores or hyphens before the dot. Use 1–128 flat, case-insensitively distinct filenames ending in `.md`, `.txt` or `.json`. Reserve `START-HERE.md` and `manifest.json`. Text documents reject blank strings and NUL characters. Both packaging operations return `sha256`, `bytes` and `documents`.
 
 ## Checks and bounds
 

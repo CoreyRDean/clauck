@@ -75,6 +75,10 @@ g text{font-size:12px;fill:#455a79;stroke:#f7f9fc;stroke-width:5;paint-order:str
 #ask{padding:10px;gap:6px}
 #history,#providerSettings{color:var(--blue)}
 #providerLine{display:flex;align-items:center;gap:6px;padding:0 14px 9px 17px;color:#4f6076;font-size:11px}
+#draftLine{display:flex;align-items:center;gap:8px;margin:1px 14px 5px 17px;font-size:12px;line-height:17px;color:#08736c}
+#draftLine.issue{background:#fff5e7;color:#82470c;padding:7px 9px;border-radius:8px}
+#draftInfo{flex:1;overflow-wrap:anywhere}
+#locateIssue{flex-shrink:0;color:#174cb7;font-size:12px}
 #sendScope{flex:1}
 #providerSettings{font-size:11px;min-height:22px;padding:2px 5px}
 #reviewSend{color:#52677e}

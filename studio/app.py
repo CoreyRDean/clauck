@@ -183,7 +183,7 @@ class Studio:
                 except OSError:
                     warnings.append('One saved Cycle changed. Reopen Graphs to refresh.')
             sources.append(dict(pin=key, origin=origin, modified=modified))
-        return dict(graphs=items, provider=self.provider_info(), route=codex_adapter.description(),
+        return dict(graphs=items, documentNames=packet.DOCUMENT_NAMES, provider=self.provider_info(), route=codex_adapter.description(),
                     savedPins=[key if key in pins else None for key in keys], graphSources=sources,
                     runs=runs, warnings=warnings, openInbox=self.open_inbox,
                     codex=self.provider_info()['label'])
@@ -378,7 +378,7 @@ class Studio:
             if isinstance(self.invoke, codex_adapter.GuardedTrial):
                 return self.invoke.status()
             return codex_adapter.status()
-        if op in ('build-preview', 'build'):
+        if op in ('build-check', 'build-preview', 'build'):
             if op == 'build' and data.get('mode','local') == 'local':
                 return builder.local(data['graph'], data['intent'])
             graph.require(data.get('mode') == 'codex', 'Choose a builder mode')
@@ -389,7 +389,17 @@ class Studio:
                 graph.shape(data['update'], 'id pin', 'Update request')
                 info = self._request('update-preview', dict(graph=data['graph'], **data['update']))
                 update = dict(id=info['id'], child=info['graph']['packages'][info['pin']])
-            view = builder.preview(data['graph'], data['intent'], share, keep, update, data.get('repair'))
+            try:
+                view = builder.preview(data['graph'], data['intent'], share, keep, update, data.get('repair'))
+            except packet.DocumentError as error:
+                if op != 'build-check':
+                    raise
+                # A form hint is not permission to send. Preserve the original spelling
+                # so the composer can select the exact key without parsing it as HTML.
+                return dict(problem=str(error), filename=error.filename)
+            if op == 'build-check':
+                # Never issue a ticket, bind an account, or save a draft while typing.
+                return dict(files=view['files'], bytes=view['bytes'])
             with self.mutex:
                 now = time.monotonic()
                 self.previews = {k:v for k,v in self.previews.items() if v[0] > now}

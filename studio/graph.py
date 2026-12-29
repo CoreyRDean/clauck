@@ -82,7 +82,7 @@ def result_type(outputs):
     return next(iter(outputs.values())) if len(outputs) == 1 else 'object'
 
 
-def validate(g):
+def validate(g, *, document_plan=None):
     require(len(encode(g)) <= LIMIT, 'Graph exceeds 2 MB')
     versions, layouts = {}, {}
     fuel = [256]
@@ -193,7 +193,7 @@ def validate(g):
     # Walk each definition once with unknown inputs, including zero-repeat
     # bodies. Then specialize each executed call site within the expansion cap.
     for child in layouts:
-        _shapes(child, layouts, {})
+        _shapes(child, layouts, {}, document_plan if child == id(g) else None)
     return g
 
 
@@ -346,7 +346,7 @@ def contract(envelope, fields=None):
     return schema
 
 
-def _shapes(index, layouts, arguments):
+def _shapes(index, layouts, arguments, document_plan=None):
     """Propagate declarations per instance, including across named exits."""
     nodes, incoming, order, (_, exits), packages = layouts[index]
     declarations = {}
@@ -374,6 +374,13 @@ def _shapes(index, layouts, arguments):
         if n['kind'] == 'script' and n['config']['op'] == 'documents':
             _document_types(n, incoming[key], values)
         declarations[key, None] = schema
+    if document_plan:
+        # Validate references to declared sources using the same rules as a
+        # finished graph. New sources have no schema until the proposal arrives.
+        ports = document_plan['wires']
+        links = {p:dict(type=nodes[k]['out'] if k in nodes else None) for p,k in ports.items()}
+        known = {p:declarations.get((k, None)) for p,k in ports.items()}
+        _document_types(dict(id=document_plan['target'],config=dict(arg=document_plan['raw'])), links, known)
     return {name: declarations[name, None] for name in exits}
 
 

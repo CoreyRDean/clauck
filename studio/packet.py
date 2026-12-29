@@ -2,11 +2,28 @@
 import argparse
 import hashlib
 import io
+import re
 from pathlib import Path
 import zipfile
 
 import graph
 import privacy
+
+
+# The editor, local builder check and archive producer share this contract.
+DOCUMENT_NAMES = dict(
+    pattern=r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}\.(?:md|txt|json)',
+    reserved=['START-HERE.md', 'manifest.json'],
+    hint='Use a name like 00-START.md, Notes.txt or Data.json. Start with a letter or digit. '
+         'Use up to 64 ASCII letters, digits, underscores or hyphens before the extension.',
+    maximum=128,
+)
+
+
+class DocumentError(ValueError):
+    def __init__(self, filename, issue):
+        self.filename = filename
+        super().__init__(repr(filename[:72]) + ' ' + issue)
 
 
 def sha(data):
@@ -56,25 +73,29 @@ def bundle(values):
 
 def document_map(raw, ports):
     import gates
-    import re
     config = graph.loads(raw)
     graph.shape(config,'version documents','Document map')
     docs = config['documents']
     graph.require(type(config['version']) is int and config['version']==1
-                  and type(docs) is dict and 1<=len(docs)<=128, 'Use 1 to 128 documents and version 1')
-    names = {'start-here.md','manifest.json'}
+                  and type(docs) is dict and 1<=len(docs)<=DOCUMENT_NAMES['maximum'],
+                  'Use 1 to 128 documents and version 1')
+    reserved = {name.lower() for name in DOCUMENT_NAMES['reserved']}
+    names = set()
     for filename, path in docs.items():
-        display = repr(filename[:72])
-        graph.require(re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,63}\.(?:md|txt|json)',filename),
-                      display + ' needs a filename like Notes.md, Tasks.json or Draft.txt. '
-                      'Start with a letter. Use up to 64 letters, digits, underscores or hyphens before the extension.')
-        graph.require(filename.lower() not in ('start-here.md', 'manifest.json'),
-                      display + ' is added automatically. Choose another filename.')
-        graph.require(filename.lower() not in names, display + ' is already in this ZIP. '
-                      'Choose a different name, even on a Mac that distinguishes uppercase and lowercase.')
+        if not re.fullmatch(DOCUMENT_NAMES['pattern'], filename):
+            raise DocumentError(filename, 'is not a supported filename. ' + DOCUMENT_NAMES['hint'])
+        if filename.lower() in reserved:
+            raise DocumentError(filename, 'is added automatically. Choose another filename.')
+        if filename.lower() in names:
+            raise DocumentError(filename, 'is already in this ZIP. Choose a different name, '
+                                'even on a Mac that distinguishes uppercase and lowercase.')
         names.add(filename.lower())
-        keys = gates.components(path)
-        graph.require(keys and keys[0] in ports, display + ' needs a connected input. Use /input or /input/field.')
+        try:
+            keys = gates.components(path)
+        except ValueError:
+            raise DocumentError(filename, 'needs a source like /input or /input/field.') from None
+        if not keys or keys[0] not in ports:
+            raise DocumentError(filename, 'needs a connected input. Use /input or /input/field.')
     return docs
 
 

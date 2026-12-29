@@ -829,6 +829,10 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         probe(view)
     }
     private func probe(_ view: WKWebView) {
+        if ProcessInfo.processInfo.environment["CLAUCK_TEST_BUILDER"] == "1" {
+            probeBuilder(view)
+            return
+        }
         if ProcessInfo.processInfo.environment["CLAUCK_TEST_ARCHIVE"] == "1" {
             probeArchive(view)
             return
@@ -855,6 +859,55 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
             if value as? Bool == true { self.finishSmoke(true) }
             else if error != nil { self.finishSmoke(false) }
             else { DispatchQueue.main.asyncAfter(deadline: .now()+0.2) { self.probe(view) } }
+        }
+    }
+    private func probeBuilder(_ view: WKWebView) {
+        // Exercise the real composer and optional local preview without selecting
+        // an account, calling a model, saving a proposal or starting a workflow.
+        let script = #"""
+        (()=>{
+          const id=k=>document.getElementById(k)
+          if (!document.querySelector('#nodes [data-node=card]')) return 'waiting'
+          const draft=name=>{
+            id('intent').value='New script pack receives card. Use op documents. Set the exact JSON below.\n'+
+              JSON.stringify({version:1,documents:{[name]:'/card'}})
+            id('intent').dispatchEvent(new Event('input'))
+          }
+          switch(window.builderStep||0){
+            case 0:
+              id('mode').value='codex'
+              id('mode').dispatchEvent(new Event('change'))
+              draft('../Bad.md')
+              window.builderStep=1
+              break
+            case 1:
+              if (!id('draftInfo').textContent.includes('../Bad.md')) break
+              id('locateIssue').click()
+              const text=id('intent')
+              if(text.value.slice(text.selectionStart,text.selectionEnd)!=='../Bad.md')return 'failed'
+              draft('00-START.md')
+              window.builderStep=2
+              break
+            case 2:
+              if(!id('draftInfo').textContent.includes('checked locally'))break
+              id('reviewSend').click()
+              window.builderStep=3
+              break
+            case 3:
+              if(!id('confirmSend')||id('confirmSend').disabled)break
+              if(!id('outbound').textContent.includes('"attachedFiles"'))return 'failed'
+              id('dontSend').click()
+              return id('intent').value.includes('00-START.md') && !id('modal').open ? 'passed' : 'failed'
+          }
+          return 'waiting'
+        })()
+        """#
+        view.evaluateJavaScript(script) { value, error in
+            switch value as? String {
+            case "passed": self.finishSmoke(true)
+            case "waiting": DispatchQueue.main.asyncAfter(deadline: .now()+0.2) { self.probe(view) }
+            default: self.finishSmoke(false)
+            }
         }
     }
     private func probeArchive(_ view: WKWebView) {
@@ -934,7 +987,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private func finishSmoke(_ success: Bool) {
         if tested { return }
         tested = true
-        let result = ProcessInfo.processInfo.environment["CLAUCK_TEST_ARCHIVE"] == "1" ?
+        let result = ProcessInfo.processInfo.environment["CLAUCK_TEST_BUILDER"] == "1" ?
+            "Native WebKit checked an unsafe path, selected it, accepted a numbered name and cancelled the preview." :
+                    ProcessInfo.processInfo.environment["CLAUCK_TEST_ARCHIVE"] == "1" ?
             "Native WebKit verified the archive and opened current and superseded assessments." :
                        showInbox ? "Native WebKit opened two pending decisions and inspected the first." :
                                  "Native WebKit opened and validated the default graph."

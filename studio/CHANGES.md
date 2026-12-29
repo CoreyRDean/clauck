@@ -1,5 +1,12 @@
 # Studio changes
 
+## 0.1.5 · Mac preview
+
+- Put files in reading order with names like `00-START.md` and `01-Notes.txt`. The builder and file editor now use the same rules.
+- Check the draft locally as you type. See the file count before sending. Use **Show in draft** to select a file name that needs attention.
+- Keep an explicit file list intact across wrapped lines, source aliases and common list punctuation. Check known source types and duplicate keys before a model turn.
+- Test a first proposal and an independently reopened ZIP from the packaged files before signing each Mac build. These checks use a simulated model.
+
 ## 0.1.4 · Mac preview
 
 ### Graphs and copies

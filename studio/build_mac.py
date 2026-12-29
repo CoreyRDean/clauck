@@ -31,10 +31,16 @@ def build(destination, smoke=False):
             if name.endswith('.command'):
                 target.chmod(0o755)
 
+    # Test what will ship. Named modules fail closed if the allowlist misses
+    # a test or runtime dependency. No credentials, models or live jobs.
+    subprocess.run(['/usr/bin/python3', '-B', '-E', '-s', '-m', 'unittest',
+                    'test_first_send', 'test_numbered_zip', 'test_builder_files'],
+                   cwd=resources/'studio', check=True)
+
     info = dict(CFBundlePackageType='APPL',CFBundleExecutable='ClauckStudio',
                 CFBundleName='Clauck Studio',CFBundleDisplayName='Clauck Studio',
                 CFBundleIdentifier='org.clauck.studio.preview',
-                CFBundleShortVersionString='0.1.4',CFBundleVersion='5',
+                CFBundleShortVersionString='0.1.5',CFBundleVersion='6',
                 ClauckLocalUpdate=not smoke,
                 NSHighResolutionCapable=True,LSMinimumSystemVersion='14.0',
                 CFBundleIconFile='Studio.icns',

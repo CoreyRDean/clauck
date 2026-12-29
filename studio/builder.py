@@ -1,5 +1,6 @@
 """Natural language to a reviewable proposal. Never save or run a proposal."""
 import privacy
+import packet
 from graph import encode, loads, validate, require, effects, digest, interface
 
 SCHEMA = {'type': 'object', 'properties': {k: {'type': 'string'} for k in
@@ -42,9 +43,8 @@ takes the target agent object directly and returns it after independent review. 
 two object ports named artifact (target) and context (evidence derived solely from the artifact
 through unconditional scripts, checks or agents). For a private ZIP, script op documents has object
 output and arg JSON string {"version":1,"documents":{"Guide.md":"/port/key"}}. Use flat .txt and
-.md names for text or .json for any type. Start names with an ASCII letter and
-use only ASCII letters, digits, _ and - before the dot. START-HERE.md and
-manifest.json are reserved. Never add delivery. Scripts and checks can name an optional target
+.md names for text or .json for any type. """ + packet.DOCUMENT_NAMES['hint'] + """
+The names """ + ' and '.join(packet.DOCUMENT_NAMES['reserved']) + """ are reserved. Never add delivery. Scripts and checks can name an optional target
 upstream agent to return a failure for operator-directed revision.
 script {op,arg} arg always string. trim lower upper take text to text. count text/object/array to number.
 join combines texts with arg delimiter. collect combines inputs into object. field selects key arg from object.
@@ -100,19 +100,22 @@ def _packages(g, update):
 
 
 
-def _literals(intent):
+def _literals(intent, *, previous=False):
     """Bind unambiguous instructions locally, without asking a model to copy opaque JSON."""
-    import gates
-    import packet
     import re
     result = {}
     # An explicit target for a new graph. Do not reinterpret a source version
     # in prose, an example, or multiple competing instructions.
+    ending = r'(?![\d-]|\.\d)' if previous else r'(?=[,;:!? \t\r\n]|\.(?:\s|$)|$)'
     version = re.match(r'^\s*(?:upgrade|fork|save|copy|create|build|rename)\s+[^\n]{0,220}?'
                        r'\b(?:into|as|named)\s+[“"]([^”"\n]+)[”"]\s+version\s+'
-                       r'(\d+\.\d+\.\d+)(?![\d-]|\.\d)', intent, re.I)
+                       r'([0-9]+\.[0-9]+\.[0-9]+)' + ending, intent, re.I)
     if version and not re.search(r'\b(?:example|don.t|not|never)\b', version[0], re.I):
         result['name'], result['version'] = version.groups()
+    if not previous:
+        return _exact_map(intent, result)
+    # Receipt format 2 used a narrower grammar. Reconstruct its binding only
+    # when reading an earlier receipt, never when sending a new request.
     # A trailing literal is data only when the author asks to use it exactly.
     # Other JSON in the conversation stays in the normal editing instructions.
     literal = re.search(r'(?im)^[ \t]*(?:```(?:json)?\s*)?(\{[ \t\r\n]*"(?:documents|version)"\s*:'
@@ -141,13 +144,59 @@ def _literals(intent):
     config = loads(raw)
     require(type(config) is dict and type(config.get('documents')) is dict,
             'Check the list of files to include in the ZIP.')
-    ports = set()
-    for source in config['documents'].values():
-        parts = gates.components(source)
-        require(parts, 'Each document needs an input like /notes or /notes/title.')
-        ports.add(parts[0])
     docs = packet.document_map(raw, wires)
     result.update(raw=raw, prefix=prefix, files=len(docs), ports=sorted(wires))
+    return result
+
+
+def _exact_map(intent, result):
+    """An explicit attachment must resolve once, before the provider sees any of it."""
+    import json
+    import re
+    from graph import slug
+    declarations = list(re.finditer(
+        r'(?:^|[.!?\n])\s*(?:\d+[.)]\s*)?(?:add (?:a )?)?new script\s+(\S+)'
+        r'\s+(?:that\s+)?(?:takes|receives)\s+([^.]+)\.\s*Use (?:op |operation )?documents\b'
+        r'[^.:\n]*[.:]\s*(?:Set (?:arg to )?|Use )(?:the |this )?exact (?:compact )?'
+        r'(?:JSON(?: string)?|document map)\b', intent, re.I))
+    if not declarations:
+        return result
+    declaration = declarations[0]
+    if re.search(r'\b(?:example|do not use|ignore this)[.:\s]*\Z',
+                 intent[:declaration.start()+1], re.I):
+        return result
+    require(len(declarations) == 1, 'Give the exact file list for one new ZIP step at a time.')
+    require(slug(declaration[1]), 'Start the ZIP step ID with a letter. File names can start with digits.')
+    wires = {}
+    for item in re.split(r'\s*,\s*(?:and\s+)?|\s+and\s+', declaration[2], flags=re.I):
+        pair = re.fullmatch(r'([\w-]+)(?:\s+(?:as|on port)\s+([\w-]+))?', item.strip(), re.I)
+        require(pair and slug(pair[1]) and slug(pair[2] or pair[1]),
+                'Name each ZIP input like notes or notes as draft.')
+        port = pair[2] or pair[1]
+        require(port not in wires, 'Each ZIP input needs a different name.')
+        wires[port] = pair[1]
+    start = intent.find('{', declaration.end())
+    require(start >= 0, 'Paste the exact list of ZIP files at the end of the request.')
+    prefix = intent[:start].rstrip()
+    raw = intent[start:].rstrip()
+    fence = chr(96)*3
+    if prefix.lower().endswith((fence, fence+'json')):
+        require(raw.endswith(fence), 'Close the JSON block after the list of ZIP files.')
+        prefix = prefix[:prefix.rfind(fence)].rstrip()
+        raw = raw[:-3].rstrip()
+    try:
+        docs = packet.document_map(raw, wires)
+    except json.JSONDecodeError as error:
+        raise ValueError('Check the JSON file list at line ' + str(error.lineno) +
+                         ', column ' + str(error.colno) + '. Include the whole list once, at the end.') from None
+    except packet.DocumentError:
+        raise
+    except ValueError as error:
+        if str(error) == 'Duplicate key':
+            raise ValueError('The ZIP list repeats a filename or field. Keep each name only once.') from None
+        raise
+    result.update(target=declaration[1], wires=wires, raw=raw, prefix=prefix,
+                  files=len(docs), ports=sorted(wires))
     return result
 
 
@@ -178,12 +227,13 @@ def _attach(draft, g, retained, fixed):
     return details
 
 
-def _preview_input(g, intent, share=False, update=None, *, attachments=True, repair=None):
+def _preview_input(g, intent, share=False, update=None, *, attachments=3, repair=None):
     require(type(share) is bool, 'Choose how much of this definition to send')
     require(type(intent) is str and intent.strip() and len(intent) <= 6000, 'Enter a request up to 6000 characters')
     require(type(g) is dict and type(g.get('packages')) is dict, 'Expected an editable graph')
+    fixed = _literals(intent, previous=attachments==2) if attachments else {}
     if g.get('nodes'):
-        validate(g)
+        validate(g, document_plan=fixed if attachments==3 and 'raw' in fixed else None)
     else:
         require(set(g) == {'format','name','version','nodes','edges','packages'}
                 and g['nodes'] == [] and g['edges'] == [] and not g['packages']
@@ -206,7 +256,6 @@ def _preview_input(g, intent, share=False, update=None, *, attachments=True, rep
         else:
             nodes.append(n)
     current = dict(g, packages={}, nodes=nodes)
-    fixed = _literals(intent) if attachments else {}
     body = dict(current=current, catalog=catalog, request=fixed.get('prefix', intent))
     if 'raw' in fixed:
         require(not fixed.get('target') or all(n['id'] != fixed['target'] for n in g['nodes']),
@@ -215,6 +264,8 @@ def _preview_input(g, intent, share=False, update=None, *, attachments=True, rep
                                      instruction='Create exactly one NEW script op documents with a new ID, '
                                      'out object and arg empty string. Connect these exact ports. '
                                      'Studio inserts the original file list locally.')
+        if attachments == 3:
+            body['attachedFiles']['sources'] = fixed['wires']
     if 'version' in fixed:
         body['requestedGraph'] = dict(name=fixed['name'], version=fixed['version'])
     if update is not None:
@@ -223,7 +274,7 @@ def _preview_input(g, intent, share=False, update=None, *, attachments=True, rep
         require(type(repair) is str and repair in REPAIR, 'Unknown repair request')
         body['correction'] = REPAIR[repair]
     prompt = RULES + encode(body).decode()
-    return prompt, retained, catalog
+    return prompt, retained, catalog, fixed
 
 
 def proposal(g, reply, provenance, retained, catalog, update=None, fixed=None):
@@ -265,21 +316,20 @@ def proposal(g, reply, provenance, retained, catalog, update=None, fixed=None):
 def preview(g, intent, share, keep, update=None, repair=None):
     require(type(keep) is bool, 'Choose whether to save a private receipt')
     privacy.screen([g, intent])
-    prompt, retained, catalog = _preview_input(g, intent, share, update, repair=repair)
+    prompt, retained, catalog, fixed = _preview_input(g, intent, share, update, repair=repair)
     privacy.screen([prompt, SCHEMA])
     size = len(prompt.encode())
     require(size <= 65536, 'Request exceeds 64 KiB. Shorten it or hide node settings.')
     pin = digest(['studio-builder-v2', digest(g), digest(intent), prompt, SCHEMA, share, keep])
     return dict(material=pin, prompt=prompt, schema=SCHEMA, bytes=size,
-                retained=list(retained), packages=len(catalog))
+                retained=list(retained), packages=len(catalog), files=fixed.get('files', 0))
 
 
 def propose(g, intent, invoke, keep=None, *, share=False, update=None, repair=None):
-    prompt, retained, catalog = _preview_input(g, intent, share, update, repair=repair)
+    prompt, retained, catalog, fixed = _preview_input(g, intent, share, update, repair=repair)
     privacy.screen([g, intent, prompt, SCHEMA])
     reply, provenance = invoke(prompt, SCHEMA)
     privacy.screen(reply)
-    fixed = _literals(intent)
     try:
         result = proposal(g, reply, provenance, retained, catalog, update, fixed)
     except privacy.Sensitive:
@@ -292,7 +342,7 @@ def propose(g, intent, invoke, keep=None, *, share=False, update=None, repair=No
         # Preserve the exact graph STRING returned by the adapter, including
         # whitespace and field order, before JSON import or pin restoration.
         binding = digest([intent,share,repair,update])
-        result['receipt'] = keep(dict(format=2, requestBinding=binding, source=g, intent=intent, reply=reply, share=share,
+        result['receipt'] = keep(dict(format=3, requestBinding=binding, source=g, intent=intent, reply=reply, share=share,
                                       **({'repair':repair} if repair else {}),
                                       **({'update':update} if update else {}),
                                       request=digest([prompt, SCHEMA]), response=digest(reply),
@@ -301,15 +351,14 @@ def propose(g, intent, invoke, keep=None, *, share=False, update=None, repair=No
 
 
 def reopen(record):
-    require(type(record.get('format')) is int and record['format'] in (1,2) and
+    require(type(record.get('format')) is int and record['format'] in (1,2,3) and
             record['base']==digest(record['source']) and record['response']==digest(record['reply']),
             'Proposal or source changed')
-    if record['format'] == 2:
+    if record['format'] >= 2:
         require(record.get('requestBinding') == digest([record['intent'],record['share'],
                 record.get('repair'),record.get('update')]), 'The original request changed')
-    prompt, retained, catalog = _preview_input(record['source'],record['intent'],record.get('share',True),
-                                               record.get('update'), attachments=record['format'] == 2, repair=record.get('repair'))
-    fixed = _literals(record['intent']) if record['format'] == 2 else None
+    prompt, retained, catalog, fixed = _preview_input(record['source'],record['intent'],record.get('share',True),
+                                               record.get('update'), attachments=record['format'] if record['format'] >= 2 else False, repair=record.get('repair'))
     result = proposal(record['source'],record['reply'],record['provenance'],retained,catalog,record.get('update'),fixed)
     require(record['result']==digest(result['graph']), 'Reconstructed proposal changed')
     result.update(source=record['source'],intent=record['intent'],request=record['request'],

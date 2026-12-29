@@ -207,7 +207,7 @@ function notify(message){
 }
 let pendingWrites=0;
 async function api(op,body){
-  const write=body!==undefined&&!['inbox','read','updates','update-readiness','status','validate'].includes(op);
+  const write=body!==undefined&&!['inbox','read','updates','update-readiness','status','validate','build-check'].includes(op);
   if(write) pendingWrites++;
   try{return await requestStudio(op,body);}
   finally{if(write) pendingWrites--;}
@@ -257,6 +257,7 @@ function record(before){
   future=[];
   revision++;
   proposal=null;builderUpdate=null;
+  queueDraftCheck();
   CycleEditor.track();
   if(Object.keys(graph.packages).some(pin=>!before.graph.packages[pin])) CycleEditor.refresh();
 }
@@ -276,6 +277,7 @@ function travel(from,to){
   proposal=null;
   pending='';
   revision++;
+  queueDraftCheck();
   render();
 }
 function context(){
@@ -291,6 +293,7 @@ function restore(c){
 }
 function switchScope(){
   epoch++;
+  queueDraftCheck();
   CycleEditor.reset();CycleEditor.refresh();
   pending='';
   $('thread').hidden=true;
@@ -890,6 +893,7 @@ function jsonModal(){
 async function bootstrap(){
   const data=await api('bootstrap');
   Contracts.route(data.route);
+  Steps.documentNames(data.documentNames);
   GraphLibrary.receive(data.graphSources);
   providerChoice=data.provider||{};
   if(!providerDefault) providerDefault=providerChoice.configured?'codex':'local';
@@ -1021,7 +1025,8 @@ async function proposalLibrary(){
     });
   }));
 }
-function updateComposer(){
+function updateComposer(recheck=true){
+  if(recheck) queueDraftCheck();
   const use=$('mode').value==='codex',btn=$('send');
   $('providerLine').hidden=$('reviewSend').hidden=!use;
   $('intent').placeholder=use?'Describe a workflow or change…':'Try “Add a human gate”';
@@ -1145,7 +1150,7 @@ function thread(){
     $('copyProposal').disabled=$('send').disabled;
     click('copyProposal',()=>GraphLibrary.duplicate(proposal,false,true));
   }
-  click('discard',()=>{proposal=null;thread();});
+  click('discard',()=>{proposal=null;queueDraftCheck();thread();});
   click('apply',()=>{
     const g=proposal;
     messages.push(['Studio','Applied revision']);
@@ -1200,6 +1205,54 @@ function reviewBuilderRequest(request,send){
   });
   preview();
 }
+function builderRequest(intent,mode,retry){
+  const last=messages.at(-1);
+  const request=retry?retry.request:mode==='codex'&&last?.[0]==='Question'?last[2]+'\n'+last[1]+'\n'+intent:intent;
+  const payload={graph:copy(proposal||graph),intent:request,mode};
+  if(retry) payload.repair=retry.category;
+  if(builderUpdate&&!proposal&&mode==='codex') payload.update=builderUpdate;
+  return payload;
+}
+let draftTimer, draftSerial=0;
+function resetDraftCheck(){
+  clearTimeout(draftTimer);
+  $('draftLine').hidden=true;
+  $('draftInfo').textContent='';
+  $('locateIssue').onclick=null;
+  $('intent').removeAttribute('aria-invalid');
+  return ++draftSerial;
+}
+function queueDraftCheck(){
+  const serial=resetDraftCheck();
+  if(locked||$('send').disabled||$('mode').value!=='codex'||!$('intent').value.trim()) return;
+  draftTimer=setTimeout(()=>{
+    if(serial===draftSerial) checkDraft(builderRequest($('intent').value.trim(),'codex'),serial);
+  },320);
+}
+async function checkDraft(payload,serial){
+  const editor=$('intent'),text=editor.value,rev=revision,scope=epoch;
+  let result;
+  try{result=await api('build-check',payload);}
+  catch(error){result={problem:error.message};}
+  if(serial!==draftSerial||editor.value!==text||rev!==revision||scope!==epoch||locked||
+      $('mode').value!=='codex'||!same(payload.graph,proposal||graph)) return false;
+  const {problem,filename,files}=result;
+  const line=$('draftLine'),show=$('locateIssue');
+  line.hidden=!problem&&!files;
+  line.classList.toggle('issue',!!problem);
+  if(problem) editor.setAttribute('aria-invalid','true');
+  $('draftInfo').textContent=problem||(!files?'':files+(files===1?' ZIP file name':' ZIP file names')+
+    ' checked locally. Studio will keep your exact list.');
+  const needle=typeof filename==='string'?JSON.stringify(filename):'';
+  const start=needle?text.lastIndexOf(needle):-1;
+  show.hidden=start<0;
+  show.onclick=()=>{
+    if(start<0||serial!==draftSerial||text!==editor.value) return;
+    editor.focus();
+    editor.setSelectionRange(start+1,start+needle.length-1);
+  };
+  return !problem;
+}
 async function build(e,review=false,retry=null){
   e.preventDefault();
   if(preparingBuilder) return;
@@ -1207,15 +1260,12 @@ async function build(e,review=false,retry=null){
   if(!intent||locked||$('send').disabled) return;
   const scope=epoch,rev=revision;
   const mode=$('mode').value,generation=builderEpoch;
-  const last=messages[messages.length-1];
-  const request=retry?retry.request:mode==='codex'&&last?.[0]==='Question'?last[2]+'\n'+last[1]+'\n'+intent:intent;
-  const payload={graph:copy(proposal||graph),intent:request,mode};
-  if(retry) payload.repair=retry.category;
-  if(builderUpdate&&!proposal&&mode==='codex') payload.update=builderUpdate;
+  const payload=builderRequest(intent,mode,retry),request=payload.intent;
   async function send(approved){
     if(locked||rev!==revision||scope!==epoch||generation!==builderEpoch||
        intent!==$('intent').value.trim()||!same(payload.graph,proposal||graph)||$('send').disabled)
       throw Error('The draft changed. Review it again.');
+    resetDraftCheck();
     messages.push(['You',retry?'Fix the validation issue':intent]);
     $('intent').value='';$('intent').style.height='';
     $('send').disabled=true;
@@ -1247,6 +1297,9 @@ async function build(e,review=false,retry=null){
     if(preparingBuilder) return;
     preparingBuilder=true;
     try{
+      // Check the exact current request before even looking up an account.
+      // A delayed typing check never grants permission to send.
+      if(!await checkDraft(payload,resetDraftCheck())) return;
       if(providerChoice.reason) throw Error(explain(providerChoice.reason));
       if(providerChoice.canSelect){
         $('sendScope').textContent='Checking included allowance…';
@@ -1261,7 +1314,7 @@ async function build(e,review=false,retry=null){
         messages.push(['Error',error.message]);
         $('thread').hidden=false;thread();$('thread').scrollTop=$('thread').scrollHeight;
       }
-    }finally{preparingBuilder=false;updateComposer();}
+    }finally{preparingBuilder=false;updateComposer(false);}
   }
   if(review) return reviewBuilderRequest(payload,async approved=>{
     if(providerChoice.canSelect){
@@ -1885,7 +1938,7 @@ function init(){
   $('ask').onsubmit=guard(build);
   click('reviewSend',e=>build(e,true));
   click('providerSettings',providerSettings);
-  $('intent').oninput=e=>{e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px';};
+  $('intent').oninput=e=>{queueDraftCheck();e.target.style.height='auto';e.target.style.height=e.target.scrollHeight+'px';};
   $('intent').onkeydown=e=>{
     if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();$('ask').requestSubmit();}
   };

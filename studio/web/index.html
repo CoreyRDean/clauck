@@ -63,10 +63,14 @@
       <form id="ask">
         <button type="button" id="history" data-icon="spark" title="Revision history"></button>
         <select id="mode" aria-label="Builder mode"><option value="local">Local</option><option value="codex">Codex</option></select>
-        <textarea id="intent" rows="1" aria-label="Describe a graph revision" placeholder="Try “Add a human gate”"></textarea>
+        <textarea id="intent" aria-describedby="draftInfo" rows="1" aria-label="Describe a graph revision" placeholder="Try “Add a human gate”"></textarea>
         <button type="button" id="reviewSend" title="Review prompt and sharing" aria-label="Review prompt and sharing" data-icon="sliders" hidden></button>
         <button class="primary" id="send" data-icon="arrow" title="Propose revision"></button>
       </form>
+      <div id="draftLine" hidden>
+        <span id="draftInfo" role="status"></span>
+        <button id="locateIssue" type="button" hidden>Show in draft</button>
+      </div>
       <div id="providerLine" hidden><span id="sendScope"></span><button id="providerSettings">Settings</button></div>
     </div>
   </section>
