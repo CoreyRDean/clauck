@@ -21,6 +21,7 @@ CASES = {
     'run-setup.js': (),
     'reserve.js': (),
     'hold-review.js': (),
+    'unknown.js': (),
     'rehearsal.js': ('rehearse',),
     'graph.js': ('save',),
     'command.js': (),
@@ -58,6 +59,9 @@ def restricted(app, home, refused, case=None):
         refused.append('provider')
         raise ValueError('No provider in the fixture')
 
+    if case == 'unknown.js':
+        import webkit_unknown
+        return webkit_unknown.fixture(app, home, refused, deny)
     if case == 'hold-review.js':
         import webkit_hold_review
         return webkit_hold_review.fixture(app, home, refused, deny)
@@ -126,6 +130,8 @@ def verify_case(app, studio, case, result, pending):
     if case == 'result.js':
         import webkit_result_seed
         return webkit_result_seed.verify(app, studio, result, pending)
+    if case == 'unknown.js':
+        return studio.verify_unknown(result)
     if case == 'hold-review.js':
         return studio.verify_hold(result)
     if case == 'reserve.js':

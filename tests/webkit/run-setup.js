@@ -68,7 +68,10 @@ try{
         !find('#grantCredits').checked,'Wrong initial cap or grants');
   enter('value0','   ');
   blocked('value0','Spaces alone do not count');
-  const title='  Garden news  ';
+  const field=find('#value0');
+  for (const [attr,value] of Object.entries({autocorrect:'off',autocapitalize:'off',spellcheck:'false',autocomplete:'off'}))
+    check(field.getAttribute(attr)===value,'Run input permits unwanted corrections: '+attr);
+  const title='  apple  ';
   enter('value0',title);
   enter('callLimit','1.5');
   blocked('callLimit','whole number');

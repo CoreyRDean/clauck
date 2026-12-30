@@ -41,12 +41,25 @@ def _storage():
         raise StateError('trial_storage') from None
 
 
+def _has_retirement_evidence(directory):
+    # A restore or an older client must not make a surviving decision disappear
+    # merely by replacing the live marker or removing the old lock.
+    for name in ('guarded-turn.unknown.json', 'unknown-example.reserved', 'unknown-example.done'):
+        try:
+            (directory / name).lstat()
+        except FileNotFoundError:
+            continue
+        return True
+    return False
+
+
 def _settled_marker(lock):
     # An interrupted replacement may be retiring an unknown turn. Neither
     # adjacent snapshot can establish which decision was intended.
     entry = Ledger._marker(lock.with_suffix('.json'))
     latest, transition = retention._head(lock, BINDING)
     _require(not transition and latest.hex() == graph.digest(entry))
+    _require(entry['version'] == 2 or not _has_retirement_evidence(lock.parent))
     return entry
 
 
@@ -55,7 +68,7 @@ class Ledger:
         self.lock = lock
         self.path = lock.with_suffix('.json')
         if new:
-            _require(not os.path.lexists(self.path))
+            _require(not os.path.lexists(self.path) and not _has_retirement_evidence(lock.parent))
             self._write(dict(version=1, id='', at=0, status='ready'), new=True)
         self.record = self._read()
 
@@ -165,7 +178,7 @@ def _inspection(stack, exclusive):
                 continue
             break
         else:
-            _require(os.path.samestat(directory, STORE.lstat()))
+            _require(os.path.samestat(directory, STORE.lstat()) and not _has_retirement_evidence(STORE))
             return None
 
         stream = stack.enter_context(os.fdopen(os.open(
@@ -197,6 +210,8 @@ def locked():
             info = STORE.lstat()
             _require(stat.S_ISDIR(info.st_mode) and _private(info))
             lock = STORE / 'guarded-turn.lock'
+            if _has_retirement_evidence(STORE):
+                _require(os.path.lexists(lock))
             flags = os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW
             try:
                 fd = os.open(lock, flags | os.O_CREAT | os.O_EXCL | getattr(os, "O_EXLOCK", 0), 0o600)

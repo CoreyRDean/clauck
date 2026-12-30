@@ -1,5 +1,12 @@
 # Studio changes
 
+## 0.1.11 · Mac preview · build 12
+
+- In Runs, select an uncertain model step whose later retry stopped locally. Review permanent hold offers a separate Mac confirmation. Recording that the result is permanently unknown preserves the original evidence and blocks replay. It keeps Codex requests and model schedules on hold.
+- Try the fixed Three herbs example once offline after recording the decision. It uses one sample reply. The live test stays unavailable because the current adapter cannot guarantee included-only use.
+- Run, Step once and Run again now ask macOS to preserve exact typed input. Duplicate JSON keys and incomplete file reads block Start and identify the input to fix.
+- A busy run no longer looks like a broken link to its original. The link becomes available after verification. Review close saves, pin changes and skipped records with more context. Recorded answers retain their labels through nested Cycles.
+
 ## 0.1.10 · Mac preview · build 11
 
 - An interrupted hold update now blocks both inspection and ordinary use until the stored records agree. Studio will not silently select an earlier state.

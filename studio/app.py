@@ -11,6 +11,7 @@ import privacy
 import provider
 import trial_state
 import recovery_preview
+import unknown_actions
 import rehearsal
 import ref_grants
 import ref_tools
@@ -94,6 +95,8 @@ class Studio:
         self.stopping = False
         self.previews = {}
         self.review_nonce = secrets.token_hex(32)
+        self.confirm_unknown = None
+        self.unknown_review = None
         self.changed = threading.Condition(self.mutex)
         self.workspace = workspace.Workspace(
             self, Path.home() / '.clauck-registries' if home == HOME else home / 'registries')
@@ -379,6 +382,9 @@ class Studio:
     def request(self, op, data, *, local_log=False):
         graph.require(type(data) is dict, 'Expected a JSON object')
         # Only the authenticated HTTP handler opts in. Tool arguments cannot enable this.
+        if op in unknown_actions.OPS:
+            graph.require(local_log, 'Open the selected run in Studio to review this hold.')
+            return unknown_actions.request(self, op, data)
         if op in ('fork-preview', 'fork-stage'):
             import rerun_node
             graph.require(local_log, 'Use the local run inspector')
@@ -678,6 +684,8 @@ class Studio:
                     review = recovery_preview.preview(result, marker)
                     if local_log and review['candidate'] and review['holdBinding'] == 'unbound':
                         review['evidence'] = dict(snapshotHash=graph.digest(result), markerHash=graph.digest(marker))
+                    elif local_log and review['candidate'] and unknown_actions.retired(result, marker):
+                        review['retired'] = True
                     result['recoveryReview'] = review
                     result['replayBlocked'] = sorted(paths)
                     result['blockedReady'] = any(result['states'][k]['status'] == 'ready' for k in paths)
@@ -875,7 +883,8 @@ class Handler(BaseHTTPRequestHandler):
             graph.require(0 < size <= 4_100_000, 'Invalid request size')
             graph.require(self.path.startswith('/api/'), 'Unknown operation')
             data = graph.loads(self.rfile.read(size).decode())
-            if self.path in ('/api/read', '/api/operator-note', '/api/fork-preview', '/api/fork-stage'):
+            if (self.path in ('/api/read', '/api/operator-note', '/api/fork-preview', '/api/fork-stage')
+                    or self.path[5:] in unknown_actions.OPS):
                 result = self.server.studio.request(self.path[5:], data, local_log=True)
             else:
                 result = self.server.studio.request(self.path[5:], data)
@@ -997,6 +1006,11 @@ def main():
         except (ValueError, RecursionError, TypeError):
             parser.error('Invalid graph file')
     studio = Studio(args.home, route, initial, args.inbox)
+    if args.watch_stdin and args.no_open and args.home == HOME and not args.native_trial:
+        import update_mac
+        if Path(__file__).resolve() == update_mac.TARGET / 'Contents/Resources/studio/app.py':
+            import unknown_native
+            studio.confirm_unknown = unknown_native.confirm
     with Server(('127.0.0.1', args.port), Handler) as server:
         server.studio = studio
         server.session = secrets.token_urlsafe(32)

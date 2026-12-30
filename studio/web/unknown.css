@@ -1,0 +1,12 @@
+#unknownPanel{max-width:38rem;overflow-wrap:anywhere;line-height:1.5}
+#unknownStatus{font-weight:650;color:var(--text)}
+#unknownStatus:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+#unknownPanel .unknownCheck,#unknownPanel .unknownChoices{display:flex;gap:.75rem;align-items:flex-start;margin-block:1rem}
+#unknownPanel .unknownCheck{color:var(--text);cursor:pointer}
+#unknownClosed{flex:none;margin-top:.25rem}
+#unknownPanel .unknownChoices{flex-wrap:wrap;align-items:center;padding-block:1rem;border-block:1px solid var(--line)}
+#unknownLive{flex:1 1 15rem;color:var(--muted)}
+#unknownReason{margin:4px 0 0}
+#unknownPanel pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow:auto}
+#unknownPanel button,#unknownReview{white-space:normal;min-height:36px;max-width:100%}
+#unknownReview{margin-top:.6rem}

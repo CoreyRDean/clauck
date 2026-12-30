@@ -46,9 +46,10 @@ window.ProviderHold=(()=>{
     function recovery(){
       const help=add('details','',section,'holdHelp');
       add('summary','What if I can’t verify it?',help);
-      add('p','Leave the hold in place. Do not retry the request or record a review.',help);
+      add('p','Keep the hold. Do not retry or claim you verified the result.',help);
       const steps=add('ol','',help);
       add('li','In Runs, open the step and check Log and Output around the time above. For a builder request, look for the reply in the conversation.',steps);
+      add('li','If a retry was blocked, select the failed step in Runs and choose Review permanent hold. It preserves the unknown result and keeps Codex blocked. You can also leave this decision for later.',steps);
       add('li','Check usage and credits in your personal Codex account. A matching time or balance alone cannot prove what happened.',steps);
       add('p','Studio blocks Codex requests. A due schedule that needs Codex pauses when Studio checks it. You can still use Try safely or run local-only Cycles.',help);
       if(!viewRuns) return;

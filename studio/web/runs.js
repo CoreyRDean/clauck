@@ -485,11 +485,14 @@ const RunInspector=(()=>{
       box.setAttribute('aria-label','Original result unknown');
       box.innerHTML='<div id="callAdvice" role="status"><strong>Original result unknown · Replay blocked</strong>'+
         '<p>Studio cannot confirm the result of this step. Codex may have used allowance or credits.</p>'+
-        '<p>Leave the hold in place. You can read the Log without sending another request.</p></div>'+
+        (run.recoveryReview?.retired
+          ? '<p>Recorded as permanently unknown. Replay and new Codex requests remain blocked.</p>'
+          : '<p>Leave the hold in place. You can read the Log without sending another request.</p>')+'</div>'+
         '<details><summary>What Studio recorded</summary>'+recoveryEvidence(run.recoveryReview)+'</details>';
       if(retry){retry.disabled=true;retry.remove();}
       $('panel').querySelector(':scope > pre.bad')?.remove();
       $('panel').querySelector('.runMeter').before(box);
+      globalThis.UnknownHold?.mount(box,run,target);
       return;
     }
     const uncertain=s.status==='uncertain',blocked=!!run.providerHold;

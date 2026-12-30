@@ -61,6 +61,9 @@ class PackagingTests(unittest.TestCase):
                     if item.is_file() and item.suffix in ('.py', '.js', '.css', '.html', '.swift')}
         self.assertFalse(required - set(package_mac.FILES), sorted(required - set(package_mac.FILES)))
         recovery = {'studio/' + name + '.py' for name in (
+            'unknown_actions', 'unknown_store', 'unknown_native', 'unknown_snapshot', 'decision_contract',
+            'one_use', 'test_one_use', 'test_unknown_actions', 'test_unknown_store', 'test_unknown_native',
+            'test_unknown_snapshot', 'test_decision_contract',
             'recovery_evidence', 'recovery_preview', 'trial_state', 'test_quarantine_routes',
             'test_recovery_evidence', 'test_model_replay', 'test_nested_replay_cli',
             'test_schedule_provider_hold', 'test_workspace_allowance')}

@@ -8,6 +8,13 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = [
+    'studio/unknown_actions.py', 'studio/test_unknown_actions.py',
+    'studio/decision_contract.py', 'studio/test_decision_contract.py',
+    'studio/unknown_native.py', 'studio/test_unknown_native.py',
+    'studio/unknown_snapshot.py', 'studio/test_unknown_snapshot.py',
+    'studio/unknown_store.py', 'studio/test_unknown_store.py',
+    'studio/one_use.py', 'studio/test_one_use.py',
+    'studio/web/unknown.js', 'studio/web/unknown.css',
     'studio/test_quarantine_exit.py',
     'studio/test_quarantine_retention.py',
     'studio/test_worker_quarantine.py',

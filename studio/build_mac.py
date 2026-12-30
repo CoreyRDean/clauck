@@ -40,7 +40,7 @@ def build(destination, smoke=False):
     info = dict(CFBundlePackageType='APPL',CFBundleExecutable='ClauckStudio',
                 CFBundleName='Clauck Studio',CFBundleDisplayName='Clauck Studio',
                 CFBundleIdentifier='org.clauck.studio.preview',
-                CFBundleShortVersionString='0.1.10',CFBundleVersion='11',
+                CFBundleShortVersionString='0.1.11',CFBundleVersion='12',
                 ClauckLocalUpdate=not smoke,
                 NSHighResolutionCapable=True,LSMinimumSystemVersion='14.0',
                 CFBundleIconFile='Studio.icns',
