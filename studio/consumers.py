@@ -81,6 +81,21 @@ def impact(graphs, pin):
 _MAX_ENTRIES = 32768
 _MAX_RUNS = 4096
 _MAX_RESPONSE = 4_000_000
+_MAX_DETAILS = 40
+
+
+def _invalid_snapshot(item, key):
+    """Call only after matching the computed digest to the snapshot ID."""
+    details = dict(digest=key, reason='definition')
+    if type(item) is dict:
+        version = item.get('version')
+        if type(item.get('format')) is not int or item.get('format') != 1:
+            details['reason'] = 'format'
+        elif type(version) is not str or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+            details['reason'] = 'version'
+        if type(version) is str and re.fullmatch(r'[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}', version):
+            details['version'] = version
+    return details
 
 
 def workspace(library, service, current, pin):
@@ -95,6 +110,7 @@ def workspace(library, service, current, pin):
     # Keep legacy warning categories separate from actual record counts.
     warnings = set()
     omitted = dict(saved=0, runs=0, missing=0, repairs=[])
+    invalid = []
     for directory, is_run in ((library, False), (service.root, True)):
         with os.scandir(directory) as entries:
             for entry in entries:
@@ -120,6 +136,7 @@ def workspace(library, service, current, pin):
                     continue
                 require(info.st_size <= remaining, 'Workspace too large for a complete lookup.')
                 remaining -= info.st_size
+                matched = False
                 try:
                     if is_run:
                         r = service.peek(path.stem, limit=info.st_size)
@@ -137,6 +154,7 @@ def workspace(library, service, current, pin):
                         item = loads(data)
                         key = digest(item)
                         require(key == path.stem, 'Changed snapshot')
+                        matched = True
                         try:
                             validate(item)
                         except EmptyCriterion:
@@ -148,7 +166,9 @@ def workspace(library, service, current, pin):
                             continue
                         saved.add(key)
                     graphs[key] = item
-                except (OSError, ValueError, KeyError, TypeError, RecursionError, IndexError):
+                except (OSError, ValueError, KeyError, TypeError, RecursionError, IndexError, OverflowError):
+                    if matched:
+                        invalid.append(_invalid_snapshot(item, key))
                     warnings.add(error)
                     omitted[category] += 1
     omitted['repairs'].sort(key=lambda entry: entry['digest'])
@@ -163,5 +183,8 @@ def workspace(library, service, current, pin):
         runs = sorted(frozen.get(key, []), key=lambda x:x['id'])
         info.update(saved=key in saved, runs=runs)
     result = dict(report, current=chosen, warnings=sorted(warnings), omitted=omitted)
+    if invalid:
+        invalid.sort(key=lambda row: row['digest'])
+        result['skippedRecords'] = dict(invalid=len(invalid), snapshots=invalid[:_MAX_DETAILS])
     require(len(encode(result)) <= _MAX_RESPONSE, 'Too many references to display.')
     return result

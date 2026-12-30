@@ -7,6 +7,10 @@ function control(id, tag='') {
   const el = {id, dataset:{}, isConnected:true, disabled:false, hidden:false,
     checked:/\bchecked\b/.test(tag), value:tag.match(/\bvalue="([^"]*)"/)?.[1] || '',
     setAttribute(name, value){ this[name]=value; }, addEventListener(){}};
+  if(/^value\d+$/.test(id)&&tag.startsWith('<textarea')){
+    for(const attr of ['autocorrect="off"','autocapitalize="off"','spellcheck="false"','autocomplete="off"'])
+      assert.ok(tag.includes(attr),id+' lacks '+attr);
+  }
   if (tag.startsWith("<textarea")) Object.defineProperty(el, "value", {
     get(){return this.text || "";}, set(value){this.text=String(value).replace(/\r\n?/g,"\n");}
   });
@@ -147,5 +151,26 @@ async function grant(){
   onRead=()=>{ evaluate('providerChoice={...provider,revision:34}'); return copy(prior); };
   await get('begin').onclick();
   assert.ok(!operations().includes('start'),'Policy changed while checking the previous run');
-  console.log('Run again checks passed');
+  // Fresh and repeated runs share the exact-value textarea. Use the real
+  // bindings and a stubbed Start boundary. No native keyboard is present.
+  context.freshGraph=copy(frozen);
+  evaluate('closeModal();snapshot=null;run=null;locked=false;graph=freshGraph');
+  validation.effects=[];
+  validation.plan.calls=[];
+  validation.plan.turns=0;
+  for(const required of [false,true]){
+    context.freshGraph.nodes[0].config=required?{required:true}:{};
+    calls.length=0;
+    await evaluate('startDialog()');
+    get('value0').value='before';
+    get('value0').oninput();
+    get('value1').value='false';
+    get('value1').oninput();
+    assert.equal(get('begin').disabled,false);
+    await get('begin').onclick();
+    assert.deepEqual(operations(),['validate','start']);
+    assert.equal(calls[1][1].rawInputs.note,'before');
+  }
+  assert.doesNotMatch(evaluate("field('note','Notes','',3)"),/autocorrect|autocapitalize|spellcheck|autocomplete/);
+  console.log('Run again and exact text input checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

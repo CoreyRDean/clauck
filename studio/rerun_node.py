@@ -11,6 +11,10 @@ from graph import require
 LOCAL = {'script', 'check', 'loop'}
 
 
+class SnapshotBusy(ValueError):
+    """A writer holds the run lock. No snapshot has been verified yet."""
+
+
 def _snapshot(runtime, run_id):
     """Like peek, but refuse untracked or half-committed snapshots, even if final."""
     path = runtime._path(run_id)
@@ -18,7 +22,10 @@ def _snapshot(runtime, run_id):
     try:
         with os.fdopen(os.open(lock, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
             fd = stream.fileno()
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise SnapshotBusy('The run is changing. Refresh and try again.') from exc
             require(os.path.samestat(os.fstat(fd), lock.lstat()), 'Run lock changed')
             run, checksum = runtime._checked(path, limit=8_000_000)
             latest, pending = retention._head(lock, engine._binding(run))

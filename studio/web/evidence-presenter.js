@@ -183,7 +183,11 @@ const EvidencePresenter = (() => {
       const options = new Map(field.options.map(option => [option.value, option.label]));
       const values = field.kind === 'choice' ? [value] : value;
       if (Array.isArray(values) && values.length && values.every(v => options.has(v))) {
-        if (field.kind === 'choice') return text(options.get(value));
+        if (field.kind === 'choice') {
+          const label = options.get(value);
+          if (typeof label !== 'string') return present(host, value, 1);
+          return text(label.trim() === 'No answer' ? JSON.stringify(label) : label);
+        }
         const list = element('ul', 'evList');
         for (const v of values) list.append(element('li', '', options.get(v)));
         host.append(list);

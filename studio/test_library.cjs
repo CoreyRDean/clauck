@@ -175,8 +175,8 @@ function add(g,pin,origin='saved'){
   await run('libraryModal()');
   search('Two saves');
   assert.doesNotMatch(get('graphPreview').html,/snapshotChange/,'No date for the highest version');
-  const selector=get('versionPick');
-  selector.value=selector.children[1].value;
+  const selector=get('snapshotChoice1');
+  assert.ok(selector&&!get('versionPick'),'One picker for mixed versions and close saves');
   selector.onchange({target:selector});
   const stamp=new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',
     hour:'numeric',minute:'2-digit',second:'2-digit'});
@@ -194,6 +194,83 @@ function add(g,pin,origin='saved'){
   await get('openSelected').click();
   assert.equal(effects.pop()[1],second);
 
+  // Two exact-name saves in one second must be distinguishable without
+  // opening a menu, revealing input text or guessing from a short hash.
+  const closePin='ab'.repeat(31);
+  function nearby(num,ms,arg){
+    const g=fixture('Garden signs');
+    g.nodes.push({id:'find',label:'Find',kind:'check',out:'text',config:{op:'contains',arg}});
+    g.edges.push({from:'item',to:'find',port:'item'});
+    add(g,closePin+num);
+    data.graphSources.at(-1).modified=time+ms;
+    return g;
+  }
+  const priorSign=nearby('01',21,'private earlier phrase');
+  const laterSign=nearby('02',89,'private later phrase');
+  await run('libraryModal()');
+  search('Garden signs');
+  const shortStamp=new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',
+    hour:'numeric',minute:'2-digit',second:'2-digit',fractionalSecondDigits:3});
+  const pair=()=>panel().split('<details')[0];
+  assert.ok(pair().includes(shortStamp.format(time+21))&&pair().includes(shortStamp.format(time+89)));
+  assert.match(pair(),/Search text changed/);
+  assert.ok(!pair().includes(closePin.slice(0,12)));
+  assert.doesNotMatch(panel(),/private (earlier|later)/);
+  assert.match(pair(),/id="snapshotChoice0"[^>]* checked/);
+  const earlier=get('snapshotChoice1');
+  earlier.onchange({target:earlier});
+  assert.equal(document.activeElement,get('snapshotChoice1'));
+  assert.ok(get('graphStatus').textContent.includes(shortStamp.format(time+21)));
+  assert.ok(!get('graphStatus').textContent.includes(closePin.slice(0,12)));
+  assert.match(pair(),/id="snapshotChoice1"[^>]* checked/);
+  assert.ok(panel().indexOf(closePin+'01')<panel().indexOf(closePin+'02'));
+  await get('openSelected').click();
+  assert.equal(effects.pop()[1],priorSign);
+  data.graphSources.at(-1).modified=time+21;
+  await run('libraryModal()');
+  search('Garden signs');
+  assert.match(pair(),/Same time, order unknown/);
+  assert.doesNotMatch(pair(),/Later|Earlier/);
+  search(closePin+'02');
+  assert.ok(!get('snapshotChoice0'));
+  await get('openSelected').click();
+  assert.equal(effects.pop()[1],laterSign);
+  await run("chooseChild('cycle')");
+  search('Garden signs');
+  assert.ok(get('versionPick')&&!get('snapshotChoice0'),'Keep the Cycle picker unchanged');
+  // A third save and older history must not hide close saves in a menu.
+  const thirdSign=nearby('03',77,'private third phrase');
+  const oldSign=nearby('04',-120000,'private archived phrase');
+  await run('libraryModal()');
+  search('Garden signs');
+  const options=()=>get('snapshotOptions').querySelectorAll('input');
+  assert.equal(options().length,4);
+  assert.ok(!get('versionPick'));
+  assert.ok(options().every(it=>it.type==='radio'&&it.name==='savedSnapshot'));
+  assert.equal((pair().match(/ checked/g)||[]).length,1);
+  assert.match(pair(),/Same time, order unknown/);
+  assert.ok(pair().includes(shortStamp.format(time+77)));
+  assert.doesNotMatch(panel(),/private (third|archived|earlier|later)/);
+  const stale=options()[0];
+  const archived=options()[3];
+  archived.onchange({target:archived});
+  assert.equal(document.activeElement,get('snapshotChoice3'));
+  stale.onchange({target:stale});
+  assert.match(pair(),/id="snapshotChoice3"[^>]* checked/);
+  await get('openSelected').click();
+  assert.equal(effects.pop()[1],oldSign);
+  await run('libraryModal()');
+  search('Garden signs');
+  const tied=options()[2];
+  tied.onchange({target:tied});
+  assert.ok(panel().includes('Selected · #3'));
+  assert.ok(panel().indexOf(closePin+'02')<panel().indexOf(closePin+'04'));
+  await get('openSelected').click();
+  assert.equal(effects.pop()[1],laterSign);
+  await run('libraryModal()');
+  search('Garden signs');
+  await get('openSelected').click();
+  assert.equal(effects.pop()[1],thirdSign);
   const newerCopy=savedCopy('4','8'.repeat(64),time+22000);
   newerCopy.nodes[1].label='Unpublished detail';
   newerCopy.nodes[1].x=100;

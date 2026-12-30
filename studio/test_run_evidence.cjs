@@ -82,4 +82,43 @@ render({...state,output:text},textInfo);
 assert.equal(mounts.length,0);
 render({...state,output:{other:'right'},formEvidence:{form:{fields}}},{...info,kind:'human'});
 assert.equal(result().fields,null);
+
+// A qualified result must resolve the recorded child, not an unrelated root
+// step with the same short ID or the currently edited graph.
+const child={nodes:[{id:'step',kind:'script',config:{op:'collect'}}]};
+const section={nodes:[{id:'inner',kind:'cycle',config:{pin:'form'}}],packages:{form:child}};
+run.graph={nodes:[{id:'repeat',kind:'repeat',config:{pin:'section',limit:2}},
+  {id:'step',kind:'script',config:{op:'template',arg:text}}],packages:{section}};
+env.graph={nodes:[{id:'step',kind:'script',config:{op:'template',arg:'literal'}}]};
+env.runNode='repeat:2/inner/step';
+const source='repeat:2/inner/upstream';
+run.trace[source]={...run.trace.upstream,label:'Recorded question'};
+run.states[source]={...run.states.upstream};
+const nestedInfo={...info,kind:'script',ports:[{...input,source}]};
+render(output,nestedInfo);
+assert.equal(result().groups?.get('answers')?.fields,fields,'Nested record lost the recorded form');
+assert.equal(result().groups.get('answers').label,'Recorded question');
+child.nodes[0].config={op:'template',arg:'{answers}'};
+render({...state,output:text},nestedInfo);
+assert.equal(result().preview,answers);
+child.nodes[0].config.arg=text;
+render({...state,output:text},nestedInfo);
+assert.equal(mounts.length,0,'Literal JSON-looking text must remain text');
+child.nodes[0].config={op:'collect'};
+run.states[source].formEvidence={form:{fields:[{...fields[0],id:'newQuestion'}]}};
+render(output,nestedInfo);
+assert.equal(result().groups.size,0,'Changed keys must not relabel recorded results');
+delete run.states[source].formEvidence;
+render(output,nestedInfo);
+assert.equal(result().groups.size,0,'Missing form evidence must remain unlabeled');
+run.states[source].formEvidence={form:{fields}};
+for(const path of ['repeat:3/inner/step','repeat/inner/step','repeat:1/inner:2/step','missing/inner/step']){
+  env.runNode=path;
+  render(output,nestedInfo);
+  assert.equal(result().groups,undefined,'Unresolved paths must not borrow metadata');
+}
+env.runNode='repeat:2/inner/step';
+run.states[source].version='changed';
+render(output,nestedInfo);
+assert.equal(result().groups.size,0,'Do not borrow metadata from a later attempt');
 console.log('Run evidence checks passed');

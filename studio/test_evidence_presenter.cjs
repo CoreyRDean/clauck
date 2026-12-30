@@ -138,4 +138,20 @@ assert.deepEqual(read('dd'), ['Second draft','No answer','No','0']);
 show({a:false,b:'No'}, {result:{fields:[{id:'a',label:'Same'},{id:'b',label:'Same'}]}});
 assert.deepEqual(read('small'), ['a','b']);
 assert.deepEqual(read('dd'), ['No','"No"']);
+
+// An optional recorded choice can legitimately have the same label as the
+// absence marker. Its selected state must remain distinguishable.
+const optional={result:{fields:[{id:'reply',kind:'choice',label:'Status?',options:[
+  {value:'none',label:'No answer'},{value:'yes',label:'Answered'}]}]}};
+show({reply:null},optional);
+assert.deepEqual(read('dd'),['No answer']);
+show({reply:'none'},optional);
+assert.deepEqual(read('dd'),['"No answer"']);
+show({reply:'not-in-form'},optional);
+assert.deepEqual(read('dd'),['not-in-form']);
+const sameTitle=[{id:'first',kind:'text',label:'Choice'},{id:'second',kind:'text',label:'Choice'}];
+const literalJson='{"pick":"yes"}';
+show({first:literalJson,second:'No answer'},{result:{fields:sameTitle}});
+assert.deepEqual(read('small'),['first','second']);
+assert.deepEqual(read('dd'),[JSON.stringify(literalJson),'"No answer"']);
 console.log('Evidence presenter checks passed');

@@ -77,3 +77,30 @@ test('complete legacy and current reports have no omission alert', async()=>{
 test('discard a late response after an edit and restore the control', async()=>{
   await display({warnings:[privateWarning],omitted:{...none,runs:1}},true);
 });
+
+test('inspect only matched snapshots and give separate run guidance',async()=>{
+  const text=await display({omitted:{...none,saved:4,missing:1},
+    skippedRecords:{invalid:3,snapshots:[
+      {digest:parent,version:'2.0.1',reason:'definition',name:privateWarning},
+      {digest:pin,version:privateWarning,reason:'version',path:privateWarning}
+    ]}});
+  assert.match(text,/5 records skipped/);
+  assert.match(text,/1 verified reference across 1 local graph version/);
+  assert.match(text,/Inspect skipped records/);
+  assert.match(text,/v2\.0\.1/);
+  assert.match(text,/Version unavailable/);
+  assert.match(text,/Check the version number/);
+  assert.match(text,/Showing 2 of 3 invalid graphs/);
+  assert.match(text,/Check Runs/);
+  assert.doesNotMatch(text,/Make a Copy/);
+});
+
+test('ignore untrusted diagnostics, invalid snapshot IDs and raw version strings',async()=>{
+  const text=await display({omitted:{...none,saved:1},
+    skippedRecords:{invalid:1,snapshots:[{digest:privateWarning,reason:privateWarning}]}});
+  assert.match(text,/Check that the files are readable/);
+  assert.doesNotMatch(text,/These snapshot IDs/);
+  const legacy=await display({omitted:{...none,repairs:[{...repair,version:privateWarning}]}});
+  assert.match(legacy,/Version unavailable/);
+  assert.match(legacy,/Make a Copy/);
+});

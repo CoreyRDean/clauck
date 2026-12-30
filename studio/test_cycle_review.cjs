@@ -146,6 +146,35 @@ async function test(overrides={}) {
     assert.match(html,/child.title → card.line/);
     assert.match(html,/Source output/);
   });
+  // A removed named wire needs a deliberate choice, even with one same-type addition.
+  ctx.graph.nodes.push({id:'card',label:'Editor <preview>',kind:'script',config:{op:'trim'}});
+  const renamed={before:{...ports,type:'object',outputs:{title:'text',count:'number'}},
+    after:{...ports,type:'object',outputs:{caps_v2:'text',count:'number'}},changes:[],
+    error:'Missing title',conflicts:[{index:2,message:'Output title was removed'}]};
+  await inspect(renamed,html=>{
+    assert.match(html,/Affected parent connections[\s\S]*Editor &lt;preview&gt;[\s\S]*child.title → card.line/);
+    assert.match(html,/No matching output[\s\S]*Uppercase[\s\S]*caps_v2/);
+    assert.match(html,/No replacement was selected/);
+    assert.ok(!$('applyUpdate')&&$('draftRepair'));
+    assert.equal(child.config.pin,'a');
+  });
+  const wire=ctx.graph.edges[2];
+  delete wire.outlet;
+  wire.type='object';
+  const reader=ctx.graph.nodes.at(-1);
+  reader.config={op:'field',arg:'title'};
+  const fieldChange={...renamed,conflicts:[],error:'',changes:['Result fields changed']};
+  await inspect(fieldChange,html=>{
+    assert.match(html,/child → card.line/);
+    assert.match(html,/Missing field[\s\S]*title[\s\S]*Field name/);
+    assert.ok($('applyUpdate').disabled);
+    assert.match(html,/a step reads a missing field/);
+    assert.doesNotMatch(html,/fitNotice/);
+    assert.equal(reader.config.arg,'title');
+  });
+  reader.config.arg='count';
+  await inspect(fieldChange,html=>assert.doesNotMatch(html,/Missing field|No matching output/));
+  ctx.graph.nodes.pop();
   ctx.graph.edges.pop();
   ctx.graph.packages.a.nodes.push({id:'caps',label:'Uppercase'});
   const renamedOutput={before:{inputs:{source:'text'},outputs:{caps:'text'},type:'text'},

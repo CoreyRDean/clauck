@@ -266,7 +266,7 @@ const CycleEditor=(()=>{
     const label=(g,key)=>g.nodes?.find(n=>n.id===key)?.label||'';
     const port=(g,key,type)=>`${label(g,key)?'<bdi>'+esc(label(g,key))+'</bdi> · ':''}<code>${esc(key)}</code> · ${esc(type)}`;
     const rows=[];
-    let reassigned=false;
+    let reassigned=false,missingField=false;
     function row(e,previous,next,hint){
       const from=label(base,e?.from||id),to=e?(label(base,e.to)||e.to):'Parent result';
       rows.push(`<li><strong><bdi>${esc(from||e?.from||id)}</bdi> → <bdi>${esc(to)}</bdi></strong>
@@ -294,14 +294,33 @@ const CycleEditor=(()=>{
       row(e,port(old,was,before.inputs[was]),now?port(candidate,now,type):'No matching input',hint);
     }
     const prior=Object.keys(before.outputs);
+    // An added output is evidence of a change, not proof of a rename.
+    const added=outs.filter(key=>!Object.hasOwn(before.outputs,key));
+    const addition=added.length===1?' · Added '+port(candidate,added[0],after.outputs[added[0]]):'';
     const whole=(g,keys,ports)=>keys.length===1?port(g,keys[0],ports[keys[0]]):'Whole result · object';
     for(const e of outgoing.length?outgoing:[null]){
       if(e?.outlet){
         const key=e.outlet;
-        if(!Object.hasOwn(after.outputs,key)||before.outputs[key]!==after.outputs[key]) continue; // Listed under repairs.
+        if(!Object.hasOwn(after.outputs,key)){
+          row(e,port(old,key,before.outputs[key]),'No matching output'+addition,
+            'This wire needs a new source. No replacement was selected.');
+          continue;
+        }
+        if(before.outputs[key]!==after.outputs[key]) continue; // Listed under repairs.
         if(label(old,key)!==label(candidate,key)) row(e,port(old,key,before.outputs[key]),
           port(candidate,key,after.outputs[key]),'This wire still selects the same named output.');
         continue;
+      }
+      // A whole-object wire can still fit while its reader loses a field.
+      const reader=e&&base.nodes.find(n=>n.id===e.to);
+      if(prior.length>1&&outs.length>1&&reader?.kind==='script'&&reader.config.op==='field'){
+        const key=reader.config.arg;
+        if(Object.hasOwn(before.outputs,key)&&!Object.hasOwn(after.outputs,key)){
+          missingField=true;
+          row(e,port(old,key,before.outputs[key]),'Missing field <code>'+esc(key)+'</code>'+addition,
+            'The wire still carries an object. Change Field name on the receiving step before running it.');
+          continue;
+        }
       }
       const single=prior.length===1&&outs.length===1;
       const fieldsMatch=prior.length===outs.length&&prior.every(key=>before.outputs[key]===after.outputs[key]);
@@ -313,9 +332,10 @@ const CycleEditor=(()=>{
       row(e,whole(old,prior,before.outputs),whole(candidate,outs,after.outputs),hint);
     }
     const note=repeat&&step.config.limit===0?'<p>With zero repeats, the input passes through. Studio still checks the child interface.</p>':'';
-    return {invalidRepeat,reassigned,html:rows.length?`<section class="updateWires"><h3>Affected parent connections</h3>${note}<ul>${rows.join('')}</ul></section>`:''};
+    return {invalidRepeat,reassigned,missingField,html:rows.length?`<section class="updateWires"><h3>Affected parent connections</h3>${note}<ul>${rows.join('')}</ul></section>`:''};
   }
-  function conflictSummary(result,problems,invalidRepeat){
+  function conflictSummary(result,problems,{invalidRepeat,missingField}){
+    if(!result.error&&missingField) return '<p class="broken">The parent passes validation, but a step reads a missing field. Fix it before running the draft.</p>';
     if(!result.error) return '<p class="fitNotice">The parent passes validation with this version.</p>';
     const inputs=Object.entries(result.after.inputs);
     const incoming=graph.edges.filter(e=>e.to===result.id);
@@ -362,7 +382,7 @@ const CycleEditor=(()=>{
     const chain=versions.get(result.previous)||[];
     const problems=result.conflicts.map(item=>{const e=graph.edges[item.index];return {...item,port:e.port,from:e.from,outlet:e.outlet,to:e.to};});
     const impact=wireImpact(base,result,old,candidate);
-    const verdict=conflictSummary(result,problems,impact.invalidRepeat);
+    const verdict=conflictSummary(result,problems,impact);
     const consent=result.changes.length>0||impact.reassigned;
     // Do not promise that an incompatible or skipped input will receive a value.
     const warnings=result.changes.map(message=>

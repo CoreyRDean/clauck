@@ -217,6 +217,47 @@ const GraphLibrary=(()=>{
       return cache.get(entry);
     };
   }
+  // Use one native radio group for the whole result set when a menu would
+  // conceal close saves. A time tie says nothing about which was saved first.
+  function snapshotChoices(entry,group,history){
+    if(group.length<2) return '';
+    const minutes=new Set(),times=new Map();
+    let collision=false;
+    for(const item of group){
+      if(timeKey(item)===unknownTime) continue;
+      const minute=JSON.stringify([item.g.name,item.g.version,Math.floor(item.modified/60000)]);
+      if(minutes.has(minute)) collision=true;
+      minutes.add(minute);
+      times.set(item.modified,(times.get(item.modified)||0)+1);
+    }
+    if(!collision) return '';
+    const choice=(it,i)=>{
+      const dated=timeKey(it)!==unknownTime;
+      const title=[it.g.name===entry.g.name?'':it.g.name,'v'+it.g.version,
+        it.origin==='saved'&&dated?stamp(it.modified):titles[it.origin]||titles.unknown].filter(Boolean).join(' · ');
+      const change=history(it);
+      const notes=[it.missing?'Needs search text':'',
+        dated&&times.get(it.modified)>1?'Same time, order unknown':'',
+        change?.base.g.version===it.g.version?change.text:''].filter(Boolean);
+      return '<label><input type="radio" name="savedSnapshot" id="snapshotChoice'+i+
+        '" value="'+it.i+'"'+(it===entry?' checked':'')+'><span><strong>#'+(i+1)+'</strong> · '+
+        esc(title)+(notes.length?'<small>'+esc(notes.join(' · '))+'</small>':'')+'</span></label>';
+    };
+    const comparison=history(entry);
+    const other=comparison?.base||group.find(it=>it!==entry&&it.g.name===entry.g.name&&it.g.version===entry.g.version);
+    const details=it=>'<code>'+esc(contentID(it))+'</code>'+
+      (timeKey(it)!==unknownTime?'<small>'+esc(new Date(it.modified).toISOString())+'</small>':'');
+    const number=it=>'#'+(group.indexOf(it)+1);
+    const reference=it=>group.includes(it)?number(it):'v'+esc(it.g.version)+' · '+esc(stamp(it.modified));
+    return '<fieldset class="snapshotChoices"><legend>Choose a snapshot</legend><div id="snapshotOptions">'+
+      group.map(choice).join('')+'</div></fieldset>'+
+      (comparison?'<div class="snapshotChange">'+esc(comparison.text)+
+        '<small>'+number(entry)+' compared with '+reference(other)+'</small></div>':'')+
+      (contentID(entry)?'<details class="graphID"><summary>Full snapshot ID'+(other?'s':'')+'</summary>'+
+        '<strong>Selected · '+number(entry)+'</strong>'+details(entry)+
+        (other&&contentID(other)?'<strong>'+(comparison?'Compared with · ':'')+reference(other)+'</strong>'+details(other):'')+
+        '</details>':'');
+  }
   function provenance(entry,group,history){
     const id=contentID(entry),date=modifiedLabel(entry),comparison=history(entry);
     const option=it=>{
@@ -299,30 +340,44 @@ const GraphLibrary=(()=>{
       const {g,stats,ins,outs,origin,missing}=chosen;
       const row=list.querySelectorAll('button[role=option]')[active];
       row.querySelector('.entryStats').textContent=stats;
-      row.querySelector('.entryOrigin').textContent=sourceLabel(chosen);
+      const choices=!kind&&snapshotChoices(chosen,group,history);
+      const originText=choices&&modifiedLabel(chosen)?
+        titles.saved+' · '+modifiedLabel(chosen)+' · #'+(group.indexOf(chosen)+1):sourceLabel(chosen);
+      row.querySelector('.entryOrigin').textContent=originText;
       row.querySelector('strong').textContent=g.name;
       const badge=row.querySelector('.rowBadge');
       badge.className='rowBadge '+origin;
       badge.innerHTML=icon(origin==='pinned'?'cycle':'graph',17);
       const self=!!kind&&g.name===graph.name;
       status.textContent=singular(groups.length,'result')+'. Selected '+g.name+' v'+g.version+
-        ', '+sourceLabel(chosen)+(missing?'. Needs search text.':'')+(self?'. Choose a different graph name.':'');
+        ', '+originText+(missing?'. Needs search text.':'')+(self?'. Choose a different graph name.':'');
       preview.innerHTML=`<h3>${esc(g.name)}</h3><p>${esc(stats)}</p>
         ${origin==='example'&&chosen.sample?.summary?`<p class="sampleSummary">${esc(chosen.sample.summary)}</p>`:''}
         ${missing?`<p class="bad">Fill in Text to find for “${esc(missing.label)}” before running.
           ${kind?'Open Graphs to repair this version before adding it.':'Choose Make a Copy to fix it without changing the original.'}</p>`:''}
+        ${choices||''}
         ${chart(g)}
-        ${provenance(chosen,group,history)}
+        ${choices?'':provenance(chosen,group,history)}
         ${ports('In',ins)}${ports('Out',outs)}
         ${self?'<p class="bad">This name matches the open graph. Choose another graph or make a copy with a different name.</p>':
           kind?'<small>This version stays pinned until you choose to update it.</small>':''}`;
       $('openSelected').disabled=self||!!(kind&&missing);
-      if($('versionPick')) $('versionPick').onchange=e=>{
-        chosen=group.find(it=>it.i===Number(e.target.value));
+      function choose(e){
+        const id=e.target.id;
+        if($(id)!==e.target||!alive()) return;
+        const next=group.find(it=>String(it.i)===String(e.target.value));
+        if(!next) return;
+        chosen=next;
         selections.set(key(chosen.g.name),chosen.pin);
         renderPreview();
-        $('versionPick').focus();
-      };
+        $(id).focus();
+      }
+      if(choices){
+        const options=$('snapshotOptions');
+        for(const input of options.querySelectorAll('input')) input.onchange=choose;
+        const selectedInput=$('snapshotChoice'+group.indexOf(chosen));
+        options.scrollTop=Math.max(0,selectedInput.offsetTop-options.clientHeight/2);
+      }else if($('versionPick')) $('versionPick').onchange=choose;
     }
     function selectRow(i,focus=false){
       if(active!==i) preview.scrollTop=0;

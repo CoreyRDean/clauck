@@ -104,6 +104,41 @@ class ConsumerOmissions(unittest.TestCase):
             (self.library / (graph.digest(item) + '.json')).write_bytes(raw)
         self.assertEqual(self.report()['omitted'], dict(saved=2, runs=0, missing=0, repairs=[]))
 
+    def test_invalid_versions_offer_verified_ids_without_names_or_data(self):
+        expected = []
+        for version, reason in [('HiddenPayload', 'version'), (['HiddenLabel'], 'version'),
+                                ('2.3.4', 'definition'), ('8.1.2', 'format')]:
+            item = dict(self.current, name='HiddenName', version=version, nodes=[])
+            if reason == 'format':
+                item['format'] = 12
+            key = graph.digest(item)
+            (self.library / (key + '.json')).write_bytes(graph.encode(item))
+            expected.append(dict(digest=key, reason=reason, **(
+                {'version':version} if reason != 'version' else {})))
+        # A valid-looking ID is not sufficient evidence of identity.
+        (self.library / ('f'*64 + '.json')).write_bytes(graph.encode(item))
+        (self.library / 'private-corrupt.json').write_bytes(b'HiddenPayload')
+        before = {file:file.read_bytes() for file in self.library.iterdir()}
+        report = self.report()
+        self.assertEqual(report['instances'], 0)
+        self.assertEqual(report['omitted']['saved'], 6)
+        self.assertEqual(report['skippedRecords'], dict(
+            invalid=4, snapshots=sorted(expected, key=lambda r:r['digest'])))
+        self.assertEqual(before, {file:file.read_bytes() for file in self.library.iterdir()})
+
+    def test_invalid_details_are_bounded_without_reducing_counts(self):
+        from unittest.mock import patch
+        keys = []
+        for i in range(3):
+            item = dict(self.current, nodes=[], version='123456.1.' + str(i))
+            keys.append(graph.digest(item))
+            (self.library / (keys[-1] + '.json')).write_bytes(graph.encode(item))
+        with patch.object(consumers, '_MAX_DETAILS', 1):
+            report = self.report()
+        self.assertEqual(report['omitted']['saved'], 3)
+        self.assertEqual(report['skippedRecords'], dict(
+            invalid=3, snapshots=[dict(digest=min(keys), reason='definition')]))
+
     def test_bad_journals_and_missing_journals_are_disjoint(self):
         for stem in ('HiddenJournal1', 'HiddenJournal2', 'HiddenJournal3'):
             (self.service.root / (stem + '.head')).touch()

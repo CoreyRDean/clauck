@@ -176,7 +176,19 @@ const RunInspector=(()=>{
       return fields;
     }
     if(info.kind==='human') return {fields:questions(current)};
-    const step=run.graph?.nodes.find(n=>n.id===runNode);
+    // Resolve only the pinned instance in this recording, including repeat rounds.
+    const path=runNode.split('/'),leaf=path.pop();
+    let scope=run.graph;
+    for(const part of path){
+      const [id,round,...extra]=part.split(':');
+      const owner=scope?.nodes?.find(n=>n.id===id);
+      if(extra.length||!owner) return {};
+      if(owner.kind==='repeat'){
+        if(!/^[1-9]\d*$/.test(round)||!(Number(round)<=owner.config.limit)) return {};
+      }else if(owner.kind!=='cycle'||round!==undefined) return {};
+      scope=scope.packages?.[owner.config.pin];
+    }
+    const step=scope?.nodes?.find(n=>n.id===leaf);
     const groups=new Map();
     if(step?.kind!=='script'||!['collect','template'].includes(step.config.op)) return {};
     for(const p of info.ports){

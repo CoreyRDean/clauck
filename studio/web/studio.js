@@ -745,8 +745,9 @@ async function pinUses(pin){
       const fallback='<p role="alert" class="bad">Incomplete results · Some local records could not be checked.</p>';
       if(!skipped) return result.warnings.length?fallback:'';
       const {saved,runs,missing,repairs}=skipped;
+      const safeId=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
       if(![saved,runs,missing].every(n=>Number.isSafeInteger(n)&&n>=0)||!Array.isArray(repairs)||
-         repairs.some(r=>typeof r?.digest!=='string'||!/^[a-f0-9]{64}$/.test(r.digest))) return fallback;
+         repairs.some(r=>!safeId(r?.digest))) return fallback;
       const total=saved+runs+missing+repairs.length;
       if(!total) return result.warnings.length?fallback:'';
       const reasons=[];
@@ -754,19 +755,38 @@ async function pinUses(pin){
       if(runs) reasons.push(runs+(runs===1?' run snapshot':' run snapshots')+' could not be verified.');
       if(missing) reasons.push(missing+(missing===1?' run journal is missing.':' run journals are missing.'));
       if(repairs.length) reasons.push(repairs.length+(repairs.length===1?' saved graph needs':' saved graphs need')+' text in a Contains step.');
-      const ids=repairs.map(({digest,version})=>{
-        const label=typeof version==='string'&&/^\d+\.\d+\.\d+$/.test(version)?'v'+esc(version)+' · ':'';
-        return '<li>'+label+'<code class="mono">'+esc(digest)+'</code></li>';
-      }).join('');
+      const versionLabel=value=>typeof value==='string'&&/^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/.test(value)
+        ? 'v'+esc(value) : 'Version unavailable';
+      const ids=repairs.map(({digest,version})=>
+        '<li>'+versionLabel(version)+' · <code class="mono">'+esc(digest)+'</code></li>').join('');
+      const issues=result.skippedRecords;
+      const known=Number.isSafeInteger(issues?.invalid)&&issues.invalid>0&&issues.invalid<=saved&&
+        Array.isArray(issues.snapshots)&&issues.snapshots.length<=Math.min(40,issues.invalid)&&
+        issues.snapshots.every(row=>safeId(row?.digest));
+      const explain=reason=>reason==='version'?'Check the version number. Use three numbers such as 1.2.3.':
+        reason==='format'?'Check which Studio version created this graph.':'Check the graph definition against a trusted copy.';
+      const records=known?issues.snapshots.map(row=>
+        '<li>Saved graph · '+versionLabel(row.version)+'<br>'+explain(row.reason)+
+        '<br><code class="mono">'+esc(row.digest)+'</code></li>').join(''):'';
+      const inspect=saved||runs||missing?'<details><summary>Inspect skipped records</summary>'+
+        (saved?'<p>Keep the originals unchanged. Compare saved graphs with a trusted backup before changing this pin.</p>':'')+
+        (records?'<p>These snapshot IDs match the saved files, but Studio could not validate the graphs.</p>'+
+          '<ul>'+records+'</ul>'+(issues.invalid>issues.snapshots.length?
+            '<p>Showing '+issues.snapshots.length+' of '+issues.invalid+' invalid graphs.</p>':''):'')+
+        (saved>(known?issues.invalid:0)?'<p>Some saved graph IDs are unavailable. Check that the files are readable and unchanged.</p>':'')+
+        (runs||missing?'<p>Check Runs against your backup. Keep the run history intact. Starting a new run cannot restore an earlier record.</p>':'')+
+        '</details>':'';
       return `<p role="alert" class="bad">Incomplete results · ${total} ${total===1?'record':'records'} skipped. ${reasons.join(' ')}</p>
-        <p>Skipped records may also use this pin.</p>`+
+        <p>Skipped records may also use this pin.</p>`+inspect+
         (ids?`<details><summary>Find the snapshots that need search text</summary>
           <p>Search Graphs for each snapshot ID. Choose Make a Copy and fill in Text to find. The original stays unchanged and remains outside this count.</p>
           <ul>${ids}</ul></details>`:'');
     }
+    const notice=omissions();
+    const count=result.instances+' '+(notice?'verified ':'')+(result.instances===1?'reference':'references');
     modal('Uses of this pin',`<p class="mono">${esc(pin)}</p>
-      <p class="scope">${result.instances} references across ${entries.length} local graph versions. A fork changes only the parent step you repin. Saved versions and existing runs keep their pins.</p>
-      ${omissions()}
+      <p class="scope">${count} across ${entries.length} local graph ${entries.length===1?'version':'versions'}. A fork changes only the parent step you repin. Saved versions and existing runs keep their pins.</p>
+      ${notice}
       <div class="reading" id="pinResults" tabindex="0">${entries.map(render).join('')}</div>
       <p>Includes the open graph, saved graphs and run snapshots in this workspace. Repeats count once per reference, even at zero. Other copies and registries are outside this search.</p>`);
     $('modal').classList.add('reader');
@@ -1923,7 +1943,7 @@ async function build(e,review=false,retry=null){
 function inputFields(inputs,collections,value){
   return inputs.map((n,i)=>Sources.controls(n,i,collections)+
     '<div id="fileInput'+i+'">'+field('value'+i,n.label+' · '+({boolean:'Yes or no',number:'Number',array:'List',object:'Named fields'}[n.out]||n.out)+
-      (n.out==='text'?(n.config?.required===true?' · Required':' · Optional'):''),value(n),n.out==='text'?3:2,n.out!=='text')+
+      (n.out==='text'?(n.config?.required===true?' · Required':' · Optional'):''),value(n),n.out==='text'?3:2,true)+
     (n.out==='text'&&n.config?.required===true?'<p id="requiredError'+i+'" class="bad" hidden></p>':'')+
     '<div class="loadFile">'+
       '<input id="file'+i+'" type="file" hidden accept=".txt,.md,.json">'+
@@ -1931,6 +1951,38 @@ function inputFields(inputs,collections,value){
       '<span id="fileName'+i+'" role="status" class="fileOrigin"></span>'+
       '<button id="keepValue'+i+'" type="button" hidden>Keep current value</button></div>'+
     '<p id="fileError'+i+'" role="status" hidden></p></div>').join('');
+}
+
+// Check the original JSON without rewriting numbers or imposing the visual editor's limits.
+function runJSONProblem(text,type){
+  if(!text.trim()) return 'Enter a '+type+' value.';
+  let keys=0,parsed;
+  try{
+    parsed=JSON.parse(text,(key,value)=>{
+      if(typeof value==='number'){
+        if(!Number.isFinite(value)) throw Error('Enter a finite number.');
+        if(Math.abs(value)>Number.MAX_SAFE_INTEGER) throw Error('Use numbers between −9007199254740991 and 9007199254740991.');
+      }
+      if(/[\ud800-\udfff]/u.test(key)||(typeof value==='string'&&/[\ud800-\udfff]/u.test(value)))
+        throw Error('Enter valid Unicode text for each field name and value.');
+      if(value&&typeof value==='object'&&!Array.isArray(value)) keys+=Object.keys(value).length;
+      return value;
+    });
+  }catch(error){
+    if(error instanceof SyntaxError) return 'Enter valid JSON for this '+type+'.';
+    if(error instanceof RangeError) return 'Use fewer levels of nested JSON.';
+    return error.message;
+  }
+  const kind=Array.isArray(parsed)?'array':parsed===null?'null':typeof parsed;
+  if(kind!==type) return 'Expected '+type+' but found '+kind+'.';
+  // Parsing collapses duplicate keys. Count original separators outside quoted strings.
+  let quoted=false;
+  for(let i=0;i<text.length;i++){
+    if(quoted&&text[i]==='\\') i++;
+    else if(text[i]==='"') quoted=!quoted;
+    else if(!quoted&&text[i]===':') keys--;
+  }
+  return keys?'Two fields have the same name. Give each field a unique name.':'';
 }
 
 function attachInputs(inputs,refresh){
@@ -1954,24 +2006,23 @@ function attachInputs(inputs,refresh){
     }
     const focus=()=>{
       if(source?.active()) return source.focus();
+      if(blocked.has(i)) return $('loadFile'+i).focus();
       if(!field.hidden) return field.focus();
       if(editor?.focus) return editor.focus();
       $('fileInput'+i).querySelector('[aria-invalid=true],.ve-toolbar button:not(:disabled)')?.focus();
     };
+    let lastText,lastProblem;
     function problem(){
       if(source?.active()) return source.problem();
       if(blocked.has(i)) return $('fileError'+i).textContent;
       if(editor&&field.hidden&&editor.problem()) return editor.problem();
       if(entry.out==='text') return i===firstMissing?missingText:'';
       const text=file.raw();
-      if(!text.trim()) return 'Enter a '+entry.out+' value.';
-      let parsed;
-      try{ parsed=JSON.parse(text); }
-      catch{ return 'Enter valid JSON for this '+entry.out+'.'; }
-      const kind=Array.isArray(parsed)?'array':parsed===null?'null':typeof parsed;
-      if(kind==='number'&&!Number.isFinite(parsed)) return 'Enter a finite number.';
-      if(kind!==entry.out) return 'Expected '+entry.out+' but found '+kind+'.';
-      return '';
+      if(text!==lastText){
+        lastProblem=runJSONProblem(text,entry.out);
+        lastText=text;
+      }
+      return lastProblem;
     }
     return {entry,source,editor,focus,problem,raw:()=>source?.active()?source.raw():file.raw()};
   });
@@ -2076,6 +2127,7 @@ function bindLocalFile(entry,i,fields,blocked,update,editor){
       if(file.size>2000000) throw Error();
       const bytes=await file.arrayBuffer();
       if(!active()) return;
+      if(bytes.byteLength!==file.size) throw Error();
       text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
     }catch{
       if(active()) status('Cannot read '+entry.label+'. Choose a UTF-8 file up to 2 MB or edit the value to continue.');
@@ -2821,6 +2873,7 @@ function runPanel(){
     ${run.needsBaseline?'<section role="alert"><h3>Check this older run</h3><p>This journal has no freshness record. Read the events and compare any prior calls or exports with your records. If an effect is unclear, leave this run on hold.</p><p class="mono">'+esc(run.needsBaseline)+'</p>'+button('baseline','Record my check')+'</section>':''}
     ${run.needsRecovery?'<section role="alert"><h3>Interrupted run</h3><p>The worker stopped. Check the log, then mark unfinished work for recovery. An uncertain model call needs a separate decision.</p>'+button('recover','Recover checkpoint')+'</section>':''}
     ${run.forkParent?'<p>Forked from '+esc(run.forkParent.node)+' · '+esc(run.forkParent.id)+'. Earlier values were copied. Approvals start fresh.</p>'+button('showOriginal','Open original run'):''}
+    ${run.forkPending?'<p class="stepHelp">Studio will check the original run link on the next refresh.</p>':''}
     ${run.forkWarning?'<p role="alert">'+esc(run.forkWarning)+'</p>':''}
     ${run.hasRoadmap&&!run.needsBaseline?button('runPlanOpen','Inspect work list') : ''}
     ${run.workerWarning?'<p role="alert" class="bad">'+esc(run.workerWarning)+'</p>':''}

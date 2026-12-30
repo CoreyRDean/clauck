@@ -36,3 +36,12 @@ check('running',['running'],'Check needed',false,{needsBaseline:'token'},'unveri
 for(const [status,label] of Object.entries({ready:'Ready',waiting:'Waiting for input',uncertain:'Check result',
   failed:'Failed',completed:'Finished',cancelled:'Cancelled',rejected:'Rejected',limited:'Attempt limit'}))
   check(status,[status],label);
+check('running',['running','running'],'2 running',true,{forkPending:true});
+assert.match(panel.innerHTML,/check the original run link on the next refresh/);
+assert.doesNotMatch(panel.innerHTML,/Cannot verify|Open original run/);
+check('completed',['completed'],'Finished',false,{forkParent:{id:'original',node:'card'}});
+assert.match(panel.innerHTML,/Open original run/);
+assert.doesNotMatch(panel.innerHTML,/next refresh/);
+check('completed',['completed'],'Finished',false,{forkWarning:'Cannot verify the link to the original run.'});
+assert.match(panel.innerHTML,/role="alert">Cannot verify/);
+assert.doesNotMatch(panel.innerHTML,/Open original run/);

@@ -52,6 +52,41 @@ class RerunTests(unittest.TestCase):
         data = packet.evidence(done)
         self.assertEqual(set(packet.verify(data, packet.sha(data))), {'graph.json', 'journal.json'})
 
+    def test_fork_display_during_checkpoint_write(self):
+        import app
+        import rerun_node
+        rid = self.title()
+        before = self.files(rid)
+        plan = preview(self.e, rid, 'card')
+        stage(self.e, rid, 'card', self.child, graph.digest(plan))
+        service = object.__new__(app.Studio)
+        service.engine, service.errors, service.delivery = self.e, {}, Mock(root=self.e.root)
+        read = lambda **kw: service.request('read', dict(id=self.child, display=True, **kw), local_log=True)
+        compute = graph.compute
+        observations = []
+
+        def while_running(node, values):
+            # Hold the writer lock only between the display peek and the origin recheck.
+            def busy(runtime, key):
+                with engine._lock(runtime._path(key).with_suffix('.lock')):
+                    return origin(runtime, key)
+
+            with patch.object(rerun_node, 'origin', busy):
+                pending = read()
+            observations.append((pending, read(since=pending['frame'])))
+            return compute(node, values)
+
+        with patch.object(graph, 'compute', while_running):
+            self.assertEqual(self.e.advance(self.child)['status'], 'completed')
+        (pending, refreshed), = observations
+        self.assertEqual(pending['status'], 'running')
+        self.assertNotIn('forkWarning', pending)
+        self.assertNotIn('forkParent', pending)
+        self.assertTrue(pending['forkPending'])
+        self.assertEqual(refreshed['forkParent'], dict(id=rid, node='card'))
+        self.assertEqual(read()['forkParent'], refreshed['forkParent'])
+        self.assertEqual(self.files(rid), before)
+
     def test_template_change_requires_new_approval(self):
         rid = self.e.create(examples.library_welcome(), {'name': 'River Library'}, [])
         prior = self.e.advance(rid)['states']['review']['token']

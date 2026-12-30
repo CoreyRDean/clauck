@@ -689,6 +689,8 @@ class Studio:
                     try:
                         parent = rerun_node.origin(self.engine, key)
                         result['forkParent'] = dict(id=parent['parent'], node=parent['step'])
+                    except rerun_node.SnapshotBusy:
+                        result['forkPending'] = True
                     except (OSError, ValueError, KeyError, IndexError, TypeError, RecursionError):
                         result['forkWarning'] = 'Cannot verify the link to the original run.'
             result['providerHold'] = provider_review.reason(self) if 'inference' in result['grants'] else ''

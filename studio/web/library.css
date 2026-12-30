@@ -336,3 +336,22 @@ dialog.graphPicker {
 #graphPreview .graphID :is(strong, small) { display: block; margin-top: 4px }
 #graphPreview .graphID strong { margin-top: 10px; color: var(--lib-ink) }
 #graphPreview .graphID code { direction: ltr; unicode-bidi: isolate }
+
+#graphPreview .snapshotChoices {border:0;min-width:0;padding:0;margin:12px 0 0}
+#graphPreview .snapshotChoices legend {padding:0;color:var(--lib-ink);font-weight:600}
+#graphPreview .snapshotChoices label {
+  display:flex;gap:9px;align-items:flex-start;margin:6px 0 0;padding:9px;
+  border:1px solid var(--lib-edge);border-radius:9px;background:var(--lib-base);
+  color:var(--lib-ink);cursor:pointer;font-size:13px;font-variant-numeric:tabular-nums
+}
+#graphPreview .snapshotChoices input {width:16px;height:16px;margin:2px 0 0;flex:none;accent-color:var(--lib-accent)}
+#graphPreview .snapshotChoices label:has(:checked) {border-color:var(--lib-accent);background:var(--lib-selected)}
+#graphPreview .snapshotChoices label:focus-within {outline:2px solid var(--lib-accent);outline-offset:1px}
+
+#graphPreview #snapshotOptions {
+  position:relative;max-height:clamp(140px,27vh,240px);overflow:auto;
+  padding:4px;scroll-padding:6px;scrollbar-gutter:stable
+}
+#graphPreview .snapshotChoices label:first-child {margin-top:0}
+#graphPreview .snapshotChoices span {min-width:0;overflow-wrap:anywhere}
+#graphPreview .snapshotChoices small {display:block;margin-top:3px}
