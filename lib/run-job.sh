@@ -25,11 +25,9 @@
 #
 # Logging: the job log file is created BEFORE any pre-flight check so that
 # missing-prompt, missing-claude-CLI, and unreachable-cwd failures are captured
-# in the per-run log instead of vanishing into the scheduler's DEVNULL'd stdio.
+# in the per-run log. Earlier startup errors go to the scheduler dispatch log.
 #
-# Log rotation: caps log files at 100 per job-name prefix. Before creating
-# the new log, if 100+ matching logs already exist, deletes the oldest
-# (N - 99) so this run brings the count to exactly 100.
+# Rotate new logs by exact job name. Preserve running jobs and older layouts.
 
 set -u
 setopt NULL_GLOB
@@ -59,42 +57,23 @@ TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 # Append PID to disambiguate invocations that fire within the same second
 # (e.g. three rapid-fire ad-hoc triggers); otherwise they'd share a filename
 # and later writes would overwrite the earlier tombstone.
-LOG_FILE="$JOBS_DIR/${JOB_NAME}-${TIMESTAMP}-${$}.log"
-
-# --- Log rotation: keep at most 100 logs for this job name ---
-# Pattern `<name>-[0-9]*.log` requires a digit after the dash to avoid
-# matching logs for a different job whose name is a prefix of this one.
-# Run BEFORE creating the new log so we don't accidentally delete it.
-# Collect matching log files into an array. With NULL_GLOB set at the top
-# of the script, a zero-match glob expands to an empty array — crucially, we
-# must NOT pipe the bare pattern into `ls`, because with zero args ls would
-# list the cwd and wildly overcount. Zsh note: ${~PATTERN} enables glob
-# expansion inside parameter substitution.
-# The pattern `<name>-[0-9]*.log` requires a digit after the dash to avoid
-# matching logs for a different job whose name is a prefix of this one.
-LOG_PATTERN="${JOBS_DIR}/${JOB_NAME}-[0-9]*.log"
-EXISTING_LOGS=( ${~LOG_PATTERN} )
-EXISTING_COUNT=${#EXISTING_LOGS[@]}
-if [ "$EXISTING_COUNT" -ge 100 ]; then
-  NEED_DELETE=$(( EXISTING_COUNT - 99 ))
-  # ls -t: newest first; tail -n NEED_DELETE: the oldest NEED_DELETE entries.
-  # Safe here because EXISTING_LOGS is non-empty.
-  ls -t "${EXISTING_LOGS[@]}" | tail -n "$NEED_DELETE" | while IFS= read -r f; do
-    rm -f -- "$f"
-  done
+LOG_FILE="$JOBS_DIR/logs/${JOB_NAME}-${TIMESTAMP}-${$}.log"
+# The helper creates this file exclusively, before testing either prompt.
+EXISTING_COUNT="$(/usr/bin/python3 -I -B "${0:A:h}/log_history.py" -- "$JOBS_DIR" "$JOB_NAME" "$TIMESTAMP" "$$")" || exit 7
+if [ -n "${CLAUCK_LOG_RECEIPT:-}" ]; then
+  print -r -- "clauck-log:$CLAUCK_LOG_RECEIPT:${LOG_FILE:t}"
 fi
-
-# --- Create log file FIRST so all subsequent failures are observable ---
-mkdir -p "$JOBS_DIR"
 {
-  echo "=== scheduled-job start: $JOB_NAME @ $TIMESTAMP ==="
+  print -r -- "=== scheduled-job start: $JOB_NAME @ $TIMESTAMP ==="
   echo "stage=init"
+  echo "attempt=${CLAUCK_LOG_RECEIPT:-}"
   echo "prompt_config=$PROMPT_FILE"
   echo "global_config=$GLOBAL_PROMPT"
   echo "cwd_config=$JOB_CWD"
   echo "max_turns=$MAX_TURNS max_budget_usd=$MAX_BUDGET_USD effort=$EFFORT"
   echo "existing_logs_before_rotation=$EXISTING_COUNT"
-} > "$LOG_FILE"
+} >> "$LOG_FILE" || exit 7
+unset CLAUCK_LOG_RECEIPT
 
 # die <reason> <exit_code>: write a tombstone to the log and exit.
 die() {
@@ -136,7 +115,14 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
     echo "stage=concurrent_skip holder_pid=$OLD_PID" >> "$LOG_FILE"
     skip "concurrent run in progress (PID $OLD_PID)"
   fi
-  # Stale lock (PID file missing or process dead): reclaim.
+  # Allow another process to write its PID after mkdir. An incomplete
+  # lock older than this short initialization window can be reclaimed.
+  if [ -z "$OLD_PID" ]; then
+    LOCK_TIME="$(/usr/bin/stat -f %m "$LOCK_DIR" 2>/dev/null || date +%s)"
+    if [ $(( $(date +%s) - LOCK_TIME )) -lt 15 ]; then
+      skip "concurrent run starting"
+    fi
+  fi
   echo "stage=stale_lock_cleanup old_pid=${OLD_PID:-unknown}" >> "$LOG_FILE"
   rm -rf "$LOCK_DIR"
   mkdir "$LOCK_DIR" || die "failed to reclaim stale lock dir" 7
@@ -373,13 +359,20 @@ fi
 
 # --- Inject producer outputs if this job was invoked as part of a pipeline ---
 PRODUCER_OUTPUTS=""
-# Find the most recent producer-outputs file for this job (left by dag-runner.py)
-PRODUCER_FILE=$(ls -t "$STATE_DIR/${JOB_NAME}.producer-outputs-"*.json 2>/dev/null | head -1)
-if [ -n "$PRODUCER_FILE" ] && [ -f "$PRODUCER_FILE" ]; then
-  PRODUCER_OUTPUTS=$(/usr/bin/python3 -c "
+# A manual run must never consume another pipeline's inputs.
+if [ "$TRIGGER" = "pipeline" ] && [ "${CLAUCK_EXPECT_PRODUCERS:-}" = "1" ]; then
+  case "${CLAUDE_DAG_INVOCATION_ID:-}" in
+    ""|*/*) die "invalid pipeline invocation" 8 ;;
+  esac
+  PRODUCER_FILE="$STATE_DIR/${JOB_NAME}.producer-outputs-${CLAUDE_DAG_INVOCATION_ID}.json"
+  [ -f "$PRODUCER_FILE" ] && [ ! -L "$PRODUCER_FILE" ] || die "missing pipeline inputs" 8
+  PRODUCER_OUTPUTS=$(/usr/bin/python3 -I -B -c "
 import json, sys
 try:
-    data = json.load(open('$PRODUCER_FILE'))
+    with open(sys.argv[1]) as stream:
+        data = json.load(stream)
+    if data.get('invocation') != sys.argv[2] or not data.get('producers'):
+        raise ValueError('mismatched pipeline inputs')
     parts = []
 
     # Producer outputs section
@@ -412,13 +405,14 @@ try:
     print('\n'.join(parts))
 except Exception as e:
     print(f'[producer output parse error: {e}]', file=sys.stderr)
-" 2>/dev/null)
+    sys.exit(1)
+" "$PRODUCER_FILE" "$CLAUDE_DAG_INVOCATION_ID" 2>/dev/null) || die "invalid pipeline inputs" 8
 
   # Clean up the producer file after reading (one-time delivery)
   rm -f "$PRODUCER_FILE"
 
   if [ -n "$PRODUCER_OUTPUTS" ]; then
-    echo "stage=pipeline_inputs producer_file=$(basename $PRODUCER_FILE)" >> "$LOG_FILE"
+    echo "stage=pipeline_inputs producer_file=$(basename "$PRODUCER_FILE")" >> "$LOG_FILE"
   fi
 fi
 

@@ -54,7 +54,9 @@ Usage:
     clauck broken                        List jobs that tripped the budget/turn circuit breaker
     clauck revive <name> [--budget <usd>] [--turns <n>]  Resume a broken job session
     clauck discard <name>                Discard a broken job tombstone
-    clauck peek                          Live-tail all job logs (Ctrl+C to stop)
+    clauck peek                          Follow job, DAG and scheduler logs (Ctrl+C to stop)
+    clauck studio --help                 Show optional Studio commands
+    clauck studio mcp                    Start the Studio MCP stdio server
     clauck mcp                           Start the MCP stdio server
                                          (Registration is handled by the clauck
                                          plugin; see install.sh or
@@ -62,6 +64,10 @@ Usage:
     clauck version                       Show version
     clauck work <text>                   Explicit semantic command (alias)
     clauck <anything else>               Natural-language command (uses Claude)
+
+Logs:
+    New logs go to ~/.clauck/logs/. DAG and scheduler logs use dag/ and scheduler/.
+    The CLI also reads earlier logs in ~/.clauck/ and ~/.clauck/.dag-logs/.
 
 Examples:
     clauck every morning check my PRs and post to slack
@@ -75,11 +81,31 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import json
+import math
 import os
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+# Dispatch explicit Studio requests before loading scheduler configuration or
+# allowing natural-language interpretation. The paired server owns app verification.
+if __name__ == "__main__" and sys.argv[1:2] == ["studio"]:
+    import runpy
+
+    here = Path(__file__).resolve().parent
+    if here.name == "lib":
+        server = here / "clauck-mcp"
+    elif here.parts[-2:] == (".local", "bin"):
+        server = here.parent.parent / ".clauck" / "clauck-mcp"
+    else:
+        sys.exit("Unknown Clauck location. Use the checkout or installed Studio launcher.")
+    if not server.is_file() or server.resolve() != server:
+        sys.exit("Missing Studio launcher. Restore the matching clauck-mcp file.")
+    launch = runpy.run_path(str(server)).get("launch_studio")
+    if launch is None:
+        sys.exit("Studio needs a matching version of clauck-mcp.")
+    launch("cli.py", sys.argv[2:])
 
 # Sizing helpers — shared with scheduler.py. Looked up in either the installed
 # location (~/.clauck/sizing.py, where install.sh places it) or the dev-tree
@@ -96,7 +122,16 @@ finally:
 
 HOME = Path(os.environ.get("HOME", str(Path.home())))
 JOBS_DIR = HOME / ".clauck"
-DAG_LOGS_DIR = JOBS_DIR / ".dag-logs"
+# The standalone CLI is installed under .local/bin. Import our sibling
+# from source builds and the matching private runtime after installation.
+_support = Path(__file__).resolve().parent
+sys.path.insert(0, str(_support if (_support / "log_history.py").is_file() else JOBS_DIR))
+try:
+    import log_history
+finally:
+    del sys.path[0]
+
+DAG_LOGS_DIR = JOBS_DIR / "logs" / "dag"
 STATE_DIR = JOBS_DIR / ".state"
 BROKEN_DIR = JOBS_DIR / ".broken"
 MANIFEST = JOBS_DIR / ".manifest.json"
@@ -115,7 +150,7 @@ BROKEN_RETENTION_HOURS = 72
 KNOWN_COMMANDS = {
     "list", "status", "fire", "pause", "resume", "edit", "logs",
     "marketplace", "install", "update", "uninstall", "config", "version",
-    "doctor", "report", "peek", "work", "mcp",
+    "doctor", "report", "peek", "work", "mcp", "studio",
     "add", "validate", "inspect", "remove", "delete", "rm", "rename", "mv", "next",
     "cost", "size",
     "history", "trace",
@@ -487,6 +522,8 @@ def cmd_list(tag_filter: str = "") -> None:
 def cmd_status() -> None:
     version = VERSION_FILE.read_text().strip() if VERSION_FILE.exists() else "unknown"
     config = load_config()
+    if not isinstance(config, dict):
+        config = {}
 
     # Check if scheduler is loaded
     result = subprocess.run(
@@ -499,9 +536,10 @@ def cmd_status() -> None:
     job_count = len(m.get("jobs", []))
 
     # Count logs
-    log_count = len(list(JOBS_DIR.glob("*-[0-9]*.log")))
+    log_count = len(log_history.list_logs(JOBS_DIR))
 
     auto_update = config.get("auto_update", {})
+    checks = isinstance(auto_update, dict) and auto_update.get("enabled") is True
     repo = config.get("repo", "CoreyRDean/clauck")
 
     print(f"  clauck {version}")
@@ -509,8 +547,7 @@ def cmd_status() -> None:
     print(f"  jobs: {job_count}")
     print(f"  logs: {log_count}")
     print(f"  repo: {repo}")
-    print(f"  auto-update: {'enabled' if auto_update.get('enabled', True) else 'disabled'}"
-          f" (auto-apply: {'on' if auto_update.get('auto_apply', False) else 'off'})")
+    print(f"  update checks configured: {'yes' if checks else 'no'} (auto-apply: off)")
     notif = config.get("notifications", False)
     print(f"  notifications: {'on' if notif else 'off'} (toggle: clauck config set notifications true/false)")
 
@@ -547,21 +584,37 @@ def _age_str(ts: "datetime", now: "datetime") -> str:
     return f"{secs // 86400}d ago"
 
 
+def _log_amount(line):
+    """Read the top-level result envelope, ignoring embedded model text."""
+    if '"total_cost_usd"' not in line and '"cost_usd"' not in line:
+        return None
+    try:
+        record = json.loads(line)
+        if not isinstance(record, dict):
+            return None
+        amount = record.get("total_cost_usd")
+        if amount is None:
+            amount = record.get("cost_usd")
+        if type(amount) in (float, int) and amount >= 0 and math.isfinite(amount):
+            return float(amount)
+    except (OverflowError, ValueError, RecursionError):
+        pass
+    return None
+
+
 def cmd_cost(name: str = "", days: int = 30, all_time: bool = False) -> None:
     """Show spend aggregated from job run logs."""
     import re as _re
 
-    log_pat = _re.compile(r'^(.+?)-(\d{8}T\d{6}Z)-\d+\.log$')
-    result_pat = _re.compile(r'"total_cost_usd":([\d.]+)')
-    reason_pat = _re.compile(r'"terminal_reason":"([^"]+)"')
+    reason_pat = _re.compile(r'"terminal_reason":\s*"([^"]+)"')
 
     now = datetime.now(timezone.utc)
     cutoff = None if all_time else now - timedelta(days=days)
 
     stats: dict[str, dict] = {}
 
-    for log_file in JOBS_DIR.glob("*-[0-9]*T[0-9]*Z-[0-9]*.log"):
-        m = log_pat.match(log_file.name)
+    for log_file in log_history.list_logs(JOBS_DIR, name or None):
+        m = log_history.parse(log_file.name)
         if not m:
             continue
         job_name, ts_str = m.group(1), m.group(2)
@@ -577,15 +630,15 @@ def cmd_cost(name: str = "", days: int = 30, all_time: bool = False) -> None:
         spend = None
         terminal_reason = "unknown"
         try:
-            with open(log_file) as f:
+            with log_history.reader(log_file) as f:
                 for line in f:
-                    mc = result_pat.search(line)
+                    amount = _log_amount(line)
                     mr = reason_pat.search(line)
-                    if mc:
-                        spend = float(mc.group(1))
+                    if amount is not None:
+                        spend = amount
                     if mr:
                         terminal_reason = mr.group(1)
-        except OSError:
+        except (OSError, ValueError):
             continue
 
         if spend is None:
@@ -776,7 +829,7 @@ def cmd_remove(name: str) -> None:
 
     for r in removed:
         print(f"  removed: {r}")
-    print(f"  (logs preserved at {JOBS_DIR}/{name}-*.log)")
+    print(f"  (logs preserved in {JOBS_DIR}/logs and any earlier locations)")
 
 
 def cmd_rename(old_name: str, new_name: str) -> None:
@@ -942,53 +995,66 @@ def _active_log(name: str) -> "Path | None":
     """
     import os as _os
 
+    if not log_history.valid_name(name):
+        return None
     pid_file = STATE_DIR / f"{name}.lock.d" / "pid"
     if not pid_file.exists():
         return None
     try:
         pid = int(pid_file.read_text().strip())
-        _os.kill(pid, 0)  # OSError if process is dead or not ours
-    except (OSError, ValueError):
+        if pid <= 0:
+            return None
+        _os.kill(pid, 0)
+    except (OSError, ValueError, OverflowError):
         return None
-    pattern = f"{name}-[0-9]*.log"
-    logs = sorted(JOBS_DIR.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
-    for log in logs:
-        if "exit_code=" not in log.read_text():
+    fallback = None
+    for log in log_history.list_logs(JOBS_DIR, name):
+        exact = log.name.endswith(f"-{pid}.log")
+        if not exact and (log.parent != JOBS_DIR or fallback):
+            continue
+        try:
+            tail = log_history.tail(log)
+        except (OSError, ValueError):
+            continue
+        if any(line.startswith(("--- exit_code=", "--- preflight_fail:", "--- noop_skip:"))
+               for line in tail.splitlines()):
+            continue
+        if exact:
             return log
-    return None
+        fallback = log
+    return fallback
 
 
 def _active_dag_log(name: str) -> "Path | None":
     """Return the currently-running DAG orchestration log for *name*, or None.
 
-    DAG logs: ~/.clauck/.dag-logs/<name>-<ts>-<pid>.log
+    DAG logs include both dedicated directories and older flat files.
     Active detection: most recent log without an exit_code tombstone whose
     pid= header line refers to a live process.
     """
     import os as _os
 
-    logs = sorted(
-        DAG_LOGS_DIR.glob(f"{name}-[0-9]*.log"),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
+    logs = log_history.list_logs(JOBS_DIR, name, dag=True)
     for log in logs:
-        text = log.read_text()
+        try:
+            text = log_history.read(log)
+        except (ValueError, OSError):
+            continue
         if "--- exit_code=" in text:
             continue
         for line in text.splitlines()[:6]:
             if line.startswith("pid="):
                 try:
                     pid = int(line[4:].strip())
-                    _os.kill(pid, 0)
-                    return log
-                except (OSError, ValueError):
+                    if pid > 0:
+                        _os.kill(pid, 0)
+                        return log
+                except (OSError, ValueError, OverflowError):
                     pass
-        break  # no tombstone but pid is dead — stale run
     return None
 
 
-def _follow_dag_log(path: "Path") -> None:
+def _follow_dag_log(path: "Path", *, live=True) -> None:
     """Stream a DAG orchestration log, annotating stage events as they land."""
     import json as _json
     import time as _time
@@ -1019,11 +1085,11 @@ def _follow_dag_log(path: "Path") -> None:
         return line
 
     done = False
-    with open(path) as fh:
+    with log_history.reader(path) as fh:
         content = fh.read()
         for line in content.splitlines():
             print(_annotate(line), flush=True)
-        done = "--- exit_code=" in content
+        done = not live or "--- exit_code=" in content
         while not done:
             chunk = fh.read()
             if chunk:
@@ -1039,7 +1105,7 @@ def _follow_log(path: "Path", lock_dir: "Path") -> None:
     """Stream a log file to stdout, exiting when the exit_code tombstone lands."""
     import time as _time
 
-    with open(path) as fh:
+    with log_history.reader(path) as fh:
         content = fh.read()
         print(content, end="", flush=True)
         if "exit_code=" in content:
@@ -1060,10 +1126,8 @@ def _follow_log(path: "Path", lock_dir: "Path") -> None:
 
 
 def cmd_logs(name: str, last: int = 5, show: int = 0, follow: bool = False) -> None:
-    import re as _re
 
-    pattern = f"{name}-[0-9]*.log"
-    logs = sorted(JOBS_DIR.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
+    logs = log_history.list_logs(JOBS_DIR, name)
 
     active = _active_log(name)
 
@@ -1072,19 +1136,15 @@ def cmd_logs(name: str, last: int = 5, show: int = 0, follow: bool = False) -> N
         # The DAG log captures cross-job coordination, stage transitions, and the full
         # pipeline timeline — none of which appears in a single node's log.
         dag_active = _active_dag_log(name)
-        dag_logs = sorted(
-            DAG_LOGS_DIR.glob(f"{name}-[0-9]*.log"),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
+        dag_logs = log_history.list_logs(JOBS_DIR, name, dag=True)
         if dag_active:
             print(f"  tailing active DAG run: {dag_active.name}  (Ctrl-C to stop)", flush=True)
             _follow_dag_log(dag_active)
             return
-        if dag_logs:
+        if dag_logs and not active:
             dag_target = dag_logs[0]
             print(f"  no active DAG run — tailing most recent: {dag_target.name}", flush=True)
-            _follow_dag_log(dag_target)
+            _follow_dag_log(dag_target, live=False)
             return
         # No DAG logs: fall back to the individual job log.
         target = active or (logs[0] if logs else None)
@@ -1106,23 +1166,25 @@ def cmd_logs(name: str, last: int = 5, show: int = 0, follow: bool = False) -> N
         if idx >= len(logs):
             print(f"  only {len(logs)} log(s) available for: {name}")
             return
-        print(logs[idx].read_text(), end="")
+        print(log_history.read(logs[idx]), end="")
         return
     for log in logs[:last]:
-        text = log.read_text()
+        try:
+            text = log_history.read(log)
+        except (ValueError, OSError):
+            continue
         exit_line = ""
         cost = ""
         if log == active:
             exit_line = "[active]"
         else:
             for line in text.splitlines():
-                if "exit_code=" in line:
+                if line.startswith(("--- exit_code=", "--- preflight_fail:", "--- noop_skip:")):
                     exit_line = line.strip()
-                if '"total_cost_usd"' in line:
-                    m = _re.search(r'"total_cost_usd":([\d.]+)', line)
-                    if m:
-                        cost = f"${float(m.group(1)):.4f}"
-        ts = log.stem.split("-", 1)[1] if "-" in log.stem else "?"
+                amount = _log_amount(line)
+                if amount is not None:
+                    cost = f"${amount:.4f}"
+        ts = log.stem[len(name)+1:]
         print(f"  {ts:<30} {exit_line:<25} {cost:<10}  {log}")
 
 
@@ -1130,7 +1192,7 @@ def _parse_log_summary(path: "Path") -> "dict | None":
     """Extract name, invocation_id, exit_code, cost, terminal_reason from a log path."""
     import re as _re
 
-    m = _re.search(r'^(.+?)-(\d{8}T\d{6}Z)-(\d+)$', path.stem)
+    m = log_history.parse(path.name)
     if not m:
         return None
     result: dict = {
@@ -1144,22 +1206,24 @@ def _parse_log_summary(path: "Path") -> "dict | None":
         "path": path,
     }
     try:
-        for line in path.read_text().splitlines():
-            if result["exit_code"] is None and "exit_code=" in line:
+        for line in log_history.read(path).splitlines():
+            if line.startswith(("--- preflight_fail:", "--- noop_skip:")):
+                result["terminal_reason"] = line[4:].split(":", 1)[0]
+            if line.startswith("--- exit_code="):
                 em = _re.search(r"exit_code=(\d+)", line)
                 if em:
                     result["exit_code"] = int(em.group(1))
-            if result["cost_usd"] is None and '"total_cost_usd"' in line:
-                cm = _re.search(r'"total_cost_usd":([\d.]+)', line)
-                if cm:
-                    result["cost_usd"] = float(cm.group(1))
+            amount = _log_amount(line)
+            if amount is not None:
+                result["cost_usd"] = amount
             if result["terminal_reason"] is None and '"terminal_reason"' in line:
                 tm = _re.search(r'"terminal_reason":\s*"([^"]+)"', line)
                 if tm:
                     result["terminal_reason"] = tm.group(1)
-    except OSError:
-        pass
-    result["running"] = result["exit_code"] is None
+    except (OSError, ValueError):
+        return None
+    result["running"] = (result["exit_code"] is None and
+                         result["terminal_reason"] not in ("preflight_fail", "noop_skip"))
     return result
 
 
@@ -1171,8 +1235,7 @@ def cmd_history(
 ) -> None:
     """Cross-job invocation timeline sorted by most recent first."""
 
-    # Glob all log files, sorted newest first by mtime
-    logs = sorted(JOBS_DIR.glob("*-[0-9]*.log"), key=lambda p: p.stat().st_mtime, reverse=True)
+    logs = log_history.list_logs(JOBS_DIR, job_filter or None)
 
     cutoff_mtime: "float | None" = None
     if days and not all_time:
@@ -1181,9 +1244,12 @@ def cmd_history(
 
     summaries = []
     for log in logs:
-        if cutoff_mtime and log.stat().st_mtime < cutoff_mtime:
-            # Logs are sorted newest-first; once we go past the cutoff we're done
-            break
+        if cutoff_mtime:
+            try:
+                if log.stat().st_mtime < cutoff_mtime:
+                    continue
+            except FileNotFoundError:
+                continue
         meta = _parse_log_summary(log)
         if not meta:
             continue
@@ -1204,9 +1270,12 @@ def cmd_history(
     print(f"  {'invocation':<{id_w}}  {'job':<{name_w}}  {'result':<{result_w}}  {'cost':>10}")
     print(f"  {'─' * id_w}  {'─' * name_w}  {'─' * result_w}  {'─' * 10}")
 
+    active = {}
     for s in display:
         if s["running"]:
-            result = "[active]"
+            if s["name"] not in active:
+                active[s["name"]] = _active_log(s["name"])
+            result = "[active]" if active[s["name"]] == s["path"] else "[incomplete]"
         elif s["exit_code"] == 0:
             result = "ok"
         else:
@@ -1221,11 +1290,15 @@ def cmd_history(
 
 def cmd_trace(invocation_id: str) -> None:
     """Print the full log for a specific invocation ID (e.g. 20260418T010005Z-27481)."""
-    matches = list(JOBS_DIR.glob(f"*-{invocation_id}.log"))
+    matches = [p for p in log_history.list_logs(JOBS_DIR)
+               if '-'.join(p.stem.rsplit('-', 2)[-2:]) == invocation_id]
+    if len(matches) > 1:
+        print("  ambiguous invocation. List clauck logs <job>, then use --show N.", file=sys.stderr)
+        sys.exit(1)
     if not matches:
         print(f"  no log found for invocation: {invocation_id}", file=sys.stderr)
         sys.exit(1)
-    print(matches[0].read_text(), end="")
+    print(log_history.read(matches[0]), end="")
 
 
 def cmd_marketplace(filter_tag: str = "") -> None:
@@ -1883,49 +1956,18 @@ def cmd_peek() -> None:
 
     print("  clauck peek — live log stream (Ctrl+C to stop)\n")
 
-    # Build the tail command: scheduler stdout/stderr + all job logs
-    targets = [
-        str(JOBS_DIR / ".scheduler-stdout.log"),
-        str(JOBS_DIR / ".scheduler-stderr.log"),
-    ]
-    # tail -f on existing + future log files via a glob trick:
-    # we tail the scheduler logs and use a polling loop to pick up new job logs
+    import time
+    positions = {}
     try:
-        proc = subprocess.Popen(
-            ["tail", "-f"] + targets + ["-n", "0"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-        )
-        # Also start a background tail on the most recent job logs
-        import threading
-        import glob
-        import time
-
-        seen_files: set = set()
-
-        def watch_new_logs():
-            while True:
-                current = set(glob.glob(str(JOBS_DIR / "*-[0-9]*.log")))
-                current.update(glob.glob(str(DAG_LOGS_DIR / "*-[0-9]*.log")))
-                new = current - seen_files
-                for f in sorted(new):
-                    seen_files.add(f)
-                    # Start a tail on the new file
-                    subprocess.Popen(
-                        ["tail", "-f", "-n", "5", f],
-                        stderr=subprocess.DEVNULL,
-                    )
-                time.sleep(2)
-
-        watcher = threading.Thread(target=watch_new_logs, daemon=True)
-        watcher.start()
-
-        # Stream scheduler output to terminal
-        for line in proc.stdout:
-            print(line, end="", flush=True)
+        # Open one file at a time. A large history must not spawn hundreds
+        # of tail processes or exhaust the per-process descriptor limit.
+        list(log_history.updates(JOBS_DIR, positions, initial=True))
+        while True:
+            time.sleep(1)
+            for path, chunk in log_history.updates(JOBS_DIR, positions):
+                print(f"==> {path.relative_to(JOBS_DIR)} <==")
+                print(chunk, end="", flush=True)
     except KeyboardInterrupt:
-        proc.terminate()
         print("\n  peek stopped.")
 
 
@@ -3023,12 +3065,12 @@ The human will re-run with --unsafe or apply the fix manually. This is a feature
 
 Priority order — not a mandatory checklist:
 1. **LaunchAgent** — `launchctl list | grep claude-scheduler`. If not loaded, that's a blocker.
-2. **Scheduler output** — `tail -50 {JOBS_DIR}/.scheduler-stderr.log` and `{JOBS_DIR}/.scheduler-stdout.log`.
+2. **Scheduler output** — check `{JOBS_DIR}/logs/scheduler/` and older `{JOBS_DIR}/.scheduler-*.log` files.
 3. **Manifest freshness** — `stat {MANIFEST}` and compare mtime to now; if older than ~2 minutes the scheduler isn't ticking.
 4. **Manifest errors** — read `{MANIFEST}` and check for `dag_errors` key (cycle detection or missing-producer errors).
 5. **Auto-disabled jobs** — `ls {STATE_DIR}/*.auto-disabled 2>/dev/null`; read each file for the reason.
-6. **Recent failures** — scan `{JOBS_DIR}/*.log` for recent non-zero exit_code tombstones.
-7. **DAG invocation logs** — `{DAG_LOGS_DIR}/*.log` for pipeline failures.
+6. **Recent failures** — use `clauck history` and `clauck trace <invocation-id>` to check both log locations.
+7. **DAG invocation logs** — check `{DAG_LOGS_DIR}/`, `{JOBS_DIR}/.dag-logs/` and earlier `{JOBS_DIR}/*-dag-*.log` files with a dag-runner header.
 8. **Frontmatter errors** — parse each job .md; report malformed YAML.
 9. **Version / update state** — `cat {JOBS_DIR}/.version` and `{STATE_DIR}/.update-available` if present.
 
@@ -3675,7 +3717,7 @@ Available operations (and ONLY these):
 - Read the marketplace at `{MARKETPLACE_DIR}/`
 - Read/write config at `{CONFIG_FILE}`
 - Fire jobs via `{TRIGGER_SCRIPT}`
-- Read logs at `{JOBS_DIR}/<name>-*.log`
+- Read logs with `clauck logs <name>`
 
 Produce the actionable result directly. No preamble. No explanation of your process. No sign-off.
 If you attempt to use a native scheduling tool, you have failed."""
@@ -4609,14 +4651,23 @@ def main() -> None:
         follow = False
         if "--last" in rest:
             idx = rest.index("--last")
-            if idx + 1 < len(rest):
+            try:
                 last = int(rest[idx + 1])
+                if last < 1:
+                    raise ValueError
+            except (IndexError, ValueError):
+                die("--last requires a positive integer")
             rest = [r for i, r in enumerate(rest) if i != idx and i != idx + 1]
         if "--show" in rest:
             idx = rest.index("--show")
             # Optional N after --show; default to 1 (most recent)
-            if idx + 1 < len(rest) and rest[idx + 1].isdigit():
-                show = int(rest[idx + 1])
+            if idx + 1 < len(rest) and rest[idx + 1] not in ("--follow", "--tail"):
+                try:
+                    show = int(rest[idx + 1])
+                    if show < 1:
+                        raise ValueError
+                except ValueError:
+                    die("--show requires a positive integer")
                 rest = [r for i, r in enumerate(rest) if i != idx and i != idx + 1]
             else:
                 show = 1
@@ -4624,6 +4675,8 @@ def main() -> None:
         if "--follow" in rest or "--tail" in rest:
             follow = True
             rest = [r for r in rest if r not in ("--follow", "--tail")]
+        if len(rest) != 1:
+            die("usage: clauck logs <job> [--last N] [--show [N]] [--follow]")
         cmd_logs(rest[0], last, show, follow)
     elif cmd == "marketplace":
         if rest and rest[0] == "updates":

@@ -262,31 +262,29 @@ migrate_legacy() {
         [ -f "$legacy/$meta" ] && cp -p "$legacy/$meta" "$target/$meta"
     done
 
-    # Job logs
-    for f in "$legacy"/*-[0-9]*.log; do
-        [ -f "$f" ] || continue
-        cp -p "$f" "$target/$(basename "$f")"
+    # Keep previous histories in the flat layout. Never replace an existing log.
+    local log_dst
+    for f in "$legacy"/*-[0-9]*.log "$legacy"/.scheduler-*.log; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        log_dst="$target/${f##*/}"
+        if [ -e "$log_dst" ] || [ -L "$log_dst" ]; then
+            warn "preserved both copies of ${f##*/} in their original locations"
+            continue
+        fi
+        cp -pn "$f" "$log_dst"
     done
 
     # Global prompt (was at a separate path)
     [ -f "$HOME/.claude/scheduled-jobs-prompt.md" ] && \
         cp -p "$HOME/.claude/scheduled-jobs-prompt.md" "$target/prompt.md"
 
-    # Scheduler logs
-    for f in "$legacy"/.scheduler-*.log; do
-        [ -f "$f" ] || continue
-        cp -p "$f" "$target/$(basename "$f")"
-    done
-
     # Leave breadcrumb
     cat > "$legacy/MIGRATED.md" <<MIGEOF
 # clauck has moved
 
-All clauck data has been migrated to \`~/.clauck/\`.
-
-This directory is no longer used. You can safely delete it:
-
-    rm -rf ~/.claude/scheduled-jobs
+The scheduler now uses \`~/.clauck/\`. The installer left the originals here.
+Check both locations before removing anything. If two logs had the same name,
+the installer kept each copy in its original location.
 
 Migration date: $(date -u +%Y-%m-%dT%H:%M:%SZ)
 MIGEOF
@@ -310,6 +308,8 @@ install_files() {
         ok "installed: $dst"
     }
 
+    install_file "$repo/lib/log_history.py"           "$HOME/.clauck/log_history.py"  644
+    /usr/bin/python3 -I -B "$HOME/.clauck/log_history.py" "$HOME/.clauck" || die "Cannot prepare private logs" 3
     install_file "$repo/lib/scheduler.py"             "$HOME/.clauck/scheduler.py"   755
     install_file "$repo/lib/sizing.py"                "$HOME/.clauck/sizing.py"      644
     install_file "$repo/lib/run-job.sh"               "$HOME/.clauck/run-job.sh"     755
@@ -743,39 +743,39 @@ verify() {
     local trigger="$HOME/.clauck/trigger-job.sh"
     [ -x "$trigger" ] || die "trigger-job.sh not executable at $trigger" 3
 
-    # Snapshot existing logs so we can detect a new one.
-    local before_count
-    before_count=$(ls "$HOME/.clauck/"heartbeat-*.log 2>/dev/null | wc -l | tr -d ' ')
-
-    "$trigger" heartbeat >/dev/null 2>&1 \
+    # A count does not change when rotation is full. Match this attempt.
+    local receipt
+    receipt="$(/usr/bin/python3 -I -B -c 'import uuid;print(uuid.uuid4().hex)')" || die "No heartbeat receipt" 3
+    CLAUCK_LOG_RECEIPT="$receipt" "$trigger" heartbeat >/dev/null 2>&1 \
         || die "trigger-job.sh heartbeat failed to dispatch" 3
 
-    # Poll for a new log to appear and complete. Up to 90s.
-    local elapsed=0 interval=3 max=90 latest=""
+    local elapsed=0 interval=3 max=90 latest="" file
     while [ "$elapsed" -lt "$max" ]; do
         sleep "$interval"
         elapsed=$((elapsed + interval))
-        latest=$(ls -t "$HOME/.clauck/"heartbeat-*.log 2>/dev/null | head -1 || true)
-        if [ -n "$latest" ]; then
-            local current_count
-            current_count=$(ls "$HOME/.clauck/"heartbeat-*.log 2>/dev/null | wc -l | tr -d ' ')
-            if [ "$current_count" -gt "$before_count" ] && grep -q "exit_code=" "$latest"; then
+        for file in "$HOME/.clauck/logs/"heartbeat-[0-9]*.log; do
+            [ -f "$file" ] && [ ! -L "$file" ] || continue
+            if [ "$(sed -n '3p;3q' "$file")" = "attempt=$receipt" ]; then
+                latest="$file"
                 break
             fi
+        done
+        if [ -n "$latest" ] && grep -q '^--- exit_code=' "$latest"; then
+            break
         fi
     done
 
-    if [ -z "$latest" ] || ! grep -q "exit_code=" "$latest"; then
+    if [ -z "$latest" ] || ! grep -q '^--- exit_code=' "$latest"; then
         fail "heartbeat did not complete within ${max}s"
-        fail "check: $latest"
-        fail "check: $HOME/.clauck/.scheduler-stderr.log"
+        fail "check: ${latest:-$HOME/.clauck/logs/scheduler/dispatch.log}"
+        fail "check: $HOME/.clauck/logs/scheduler/stderr.log"
         die "verification failed" 3
     fi
 
     local exit_line
-    exit_line=$(grep "exit_code=" "$latest" | tail -1)
+    exit_line=$(grep "^--- exit_code=" "$latest" | tail -1)
     case "$exit_line" in
-        *"exit_code=0"*)
+        "--- exit_code=0 ===")
             ok "heartbeat completed: $exit_line"
             ok "log: $latest"
             local result
@@ -814,6 +814,7 @@ ${C_BOLD}═══════════════════════�
   Version         $(cat "$HOME/.clauck/.version" 2>/dev/null | tr -d '[:space:]' || echo unknown)
   Scheduler       com.$USER.claude-scheduler (loaded, tick interval 60s)
   Jobs directory  ~/.clauck/
+  New logs        ~/.clauck/logs/ (earlier logs stay in place)
 ${plugin_line}
   Job marketplace ~/.claude/skills/clauck/marketplace/
   Config          ~/.clauck/.clauck.config.json
@@ -913,13 +914,14 @@ confirm_plan() {
     local legacy_note=""
     if [ -d "$HOME/.claude/scheduled-jobs" ] && [ ! -f "$HOME/.clauck/.version" ]; then
         legacy_note="
-  ${C_BOLD}${C_WARN}migrate${C_RESET}  Migrate jobs, state, and logs from ~/.claude/scheduled-jobs → ~/.clauck"
+  ${C_BOLD}${C_WARN}migrate${C_RESET}  Copy jobs, state, and logs from ~/.claude/scheduled-jobs → ~/.clauck"
     fi
 
     cat <<EOF
 
 ${C_BOLD}This installer will:${C_RESET}
   ${C_DIM}core${C_RESET}  Place scheduler + executor scripts in ~/.clauck/
+  ${C_DIM}core${C_RESET}  Write new logs under ~/.clauck/logs/ and keep earlier logs in place
   ${C_DIM}core${C_RESET}  Register a LaunchAgent (com.$USER.claude-scheduler, ticks every 60s)
   ${C_DIM}core${C_RESET}  Install a pre-made job marketplace at ~/.claude/skills/clauck/marketplace/
   ${C_DIM}opt ${C_RESET}  Register the clauck plugin with Claude Code (delivers skill, hook, and

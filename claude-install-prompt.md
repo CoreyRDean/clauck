@@ -30,9 +30,9 @@ and report cleanly.
    - If it's a preflight failure (missing `claude` CLI, missing python3),
      tell the user exactly what to install and stop.
    - If it's the verification step (`exit_code=3`), the files are placed but
-     the heartbeat didn't complete. Tail `~/.clauck/heartbeat-*.log`
-     and `~/.clauck/.scheduler-stderr.log`, explain the root
-     cause, and recommend a fix.
+     the heartbeat didn't complete. Check `clauck logs heartbeat --show`.
+     Inspect `~/.clauck/logs/scheduler/stderr.log` and `dispatch.log` in the same directory.
+     Explain the failure and recommend a fix.
 
 4. After success, ask the user one question: **"What would you like to
    schedule first?"** Have the `scheduled-jobs` skill loaded and be ready to

@@ -44,6 +44,15 @@ finally:
 
 HOME = Path(os.environ.get("HOME", str(Path.home())))
 JOBS_DIR = HOME / ".clauck"
+# The standalone CLI is installed under .local/bin. Import our sibling
+# from source builds and the matching private runtime after installation.
+_support = Path(__file__).resolve().parent
+sys.path.insert(0, str(_support if (_support / "log_history.py").is_file() else JOBS_DIR))
+try:
+    import log_history
+finally:
+    del sys.path[0]
+
 STATE_DIR = JOBS_DIR / ".state"
 GLOBAL_PROMPT = JOBS_DIR / "prompt.md"
 MANIFEST_PATH = JOBS_DIR / ".manifest.json"
@@ -52,24 +61,12 @@ DAG_RUNNER = JOBS_DIR / "dag-runner.py"
 UPDATE_CHECK = JOBS_DIR / "update-check.sh"
 CONFIG_PATH = JOBS_DIR / ".clauck.config.json"
 UPDATE_LAST_CHECK = STATE_DIR / ".update-last-check"
-DISPATCH_LOG = JOBS_DIR / ".scheduler-dispatch.log"
-_DISPATCH_LOG_MAX_BYTES = 100 * 1024  # rotate at 100 KB
+
 
 
 def _open_dispatch_log():
-    """Open the dispatch log in append mode, rotating if it exceeds the size cap.
-
-    Returns an open file object (binary append). Caller is responsible for
-    closing it after the subprocess is launched (child retains its own copy
-    of the fd after fork).
-    """
-    if DISPATCH_LOG.exists() and DISPATCH_LOG.stat().st_size > _DISPATCH_LOG_MAX_BYTES:
-        rotated = DISPATCH_LOG.with_suffix(".log.1")
-        try:
-            DISPATCH_LOG.replace(rotated)
-        except OSError:
-            pass  # best-effort; if rename fails, continue appending
-    return open(DISPATCH_LOG, "ab")
+    """The child keeps its copy of the file descriptor after dispatch."""
+    return log_history.service(JOBS_DIR)
 
 
 # Files with these stems are skipped even if they live in jobs dir.
@@ -886,17 +883,16 @@ def fire(job: dict, trigger: str = "scheduled") -> None:
     # Job name is passed via env (CLAUDE_JOB_NAME) not as a shell argument,
     # preventing injection from maliciously-named .md files.
     # stderr → dispatch log so failures before the job log is created are visible.
-    dispatch_log = _open_dispatch_log()
-    subprocess.Popen(
-        ["/bin/zsh", "-lc", str(RUN_JOB)],
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=dispatch_log,
-        start_new_session=True,
-        close_fds=True,
-    )
-    dispatch_log.close()
+    with _open_dispatch_log() as dispatch_log:
+        subprocess.Popen(
+            ["/bin/zsh", "-lc", 'exec "$1"', "clauck-run", str(RUN_JOB)],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=dispatch_log,
+            start_new_session=True,
+            close_fds=True,
+        )
 
 
 def fire_dag(job: dict, trigger: str = "scheduled") -> None:
@@ -917,17 +913,16 @@ def fire_dag(job: dict, trigger: str = "scheduled") -> None:
     env["CLAUDE_JOB_MODEL"] = job.get("model", "")
     env["CLAUDE_JOB_TRIGGER"] = trigger
     env["CLAUDE_JOB_FIRED_AT"] = datetime.now(timezone.utc).isoformat()
-    dispatch_log = _open_dispatch_log()
-    subprocess.Popen(
-        ["/usr/bin/python3", str(DAG_RUNNER), job["name"]],
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=dispatch_log,
-        start_new_session=True,
-        close_fds=True,
-    )
-    dispatch_log.close()
+    with _open_dispatch_log() as dispatch_log:
+        subprocess.Popen(
+            ["/usr/bin/python3", str(DAG_RUNNER), job["name"]],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=dispatch_log,
+            start_new_session=True,
+            close_fds=True,
+        )
 
 
 # ---------- update check ----------
@@ -936,13 +931,13 @@ def fire_dag(job: dict, trigger: str = "scheduled") -> None:
 def load_config() -> dict:
     """Read ~/.clauck/.clauck.config.json.
 
-    Returns defaults (auto-check enabled, hourly, no auto-apply) if the file
+    Returns defaults (no automatic checks or installation) if the file
     is absent or unparseable. The installer ships a default config file so
     this fallback is mostly relevant during upgrades-in-place.
     """
     defaults = {
         "auto_update": {
-            "enabled": True,
+            "enabled": False,
             "check_interval_seconds": 3600,
             "auto_apply": False,
         },
@@ -953,6 +948,8 @@ def load_config() -> dict:
     try:
         data = json.loads(CONFIG_PATH.read_text())
     except (OSError, ValueError):
+        return defaults
+    if not isinstance(data, dict):
         return defaults
     # Merge (shallow) onto defaults so partially-specified configs still work.
     merged = defaults.copy()
@@ -972,10 +969,20 @@ def maybe_check_for_updates() -> None:
     comparison logic in the shell script (single source of truth).
     """
     cfg = load_config().get("auto_update", {})
-    if not cfg.get("enabled", True):
+    if not isinstance(cfg, dict) or cfg.get("enabled") is not True or cfg.get("channel") == "local":
         return
-    interval = int(cfg.get("check_interval_seconds", 3600))
-    auto_apply = bool(cfg.get("auto_apply", False))
+    interval = cfg.get("check_interval_seconds", 3600)
+    if type(interval) is not int or interval < 0:
+        return
+    # A local reinstall can keep the previous stable config.
+    try:
+        build = json.loads((JOBS_DIR / ".build-source").read_text())
+    except FileNotFoundError:
+        build = {}
+    except (ValueError, OSError):
+        return
+    if not isinstance(build, dict) or build.get("channel") == "local":
+        return
 
     last = 0
     if UPDATE_LAST_CHECK.exists():
@@ -992,20 +999,17 @@ def maybe_check_for_updates() -> None:
 
     # Detached so a slow network check can't block the scheduler tick.
     args = [str(UPDATE_CHECK), "--quiet"]
-    if auto_apply:
-        args.append("--apply")
     try:
-        dispatch_log = _open_dispatch_log()
-        subprocess.Popen(
-            args,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=dispatch_log,
-            start_new_session=True,
-            close_fds=True,
-        )
-        dispatch_log.close()
-    except OSError as e:
+        with _open_dispatch_log() as dispatch_log:
+            subprocess.Popen(
+                args,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=dispatch_log,
+                start_new_session=True,
+                close_fds=True,
+            )
+    except (OSError, ValueError) as e:
         print(f"[scheduler] update-check dispatch failed: {e}", file=sys.stderr)
 
 
@@ -1022,14 +1026,10 @@ def _cleanup_stale_tombstones(retention_hours: int = 72) -> None:
     """
     cutoff = datetime.now().timestamp() - retention_hours * 3600
     for sub in (JOBS_DIR / ".broken", JOBS_DIR / ".state" / ".dag-invocations"):
-        if not sub.exists():
+        try:
+            log_history.expire_state(sub, cutoff)
+        except OSError:
             continue
-        for p in sub.glob("*.json"):
-            try:
-                if p.stat().st_mtime < cutoff:
-                    p.unlink()
-            except OSError:
-                pass
 
 
 def tick() -> None:
@@ -1083,41 +1083,33 @@ def tick() -> None:
             continue
 
         # --- Evaluate triggers and cron ---
-        fired = False
-
-        # External triggers first.
         if evaluate_external_triggers(job):
-            set_last_run(name, minute_start)
-            print(f"[scheduler] firing {name} @ {now.isoformat()} (external trigger)")
-            if job.get("producers"):
-                fire_dag(job, trigger="external")
-            else:
-                fire(job, trigger="external")
-            fired = True
+            trigger_kind = "external"
+        elif job["cron"]:
+            try:
+                if not cron_matches(job["cron"], now):
+                    continue
+            except ValueError as e:
+                print(f"[scheduler] bad cron for {name}: {e}", file=sys.stderr)
+                continue
+            trigger_kind = "scheduled"
         else:
-            # Cron evaluation.
-            if job["cron"]:
-                try:
-                    if cron_matches(job["cron"], now):
-                        set_last_run(name, minute_start)
-                        print(f"[scheduler] firing {name} @ {now.isoformat()}")
-                        if job.get("producers"):
-                            fire_dag(job, trigger="scheduled")
-                        else:
-                            fire(job)
-                        fired = True
-                except ValueError as e:
-                    print(f"[scheduler] bad cron for {name}: {e}", file=sys.stderr)
+            continue
 
-        # --- Post-fire temporal bookkeeping ---
-        if fired:
-            if job.get("run_once"):
-                auto_disable(name, "run_once=true (one-shot job)")
+        # Keep the minute reservation before dispatch to avoid concurrent retries.
+        set_last_run(name, minute_start)
+        try:
+            launch = fire_dag if job.get("producers") else fire
+            launch(job, trigger=trigger_kind)
+        except (ValueError, OSError) as e:
+            print(f"[scheduler] dispatch failed for {name}: {e}", file=sys.stderr)
+            continue
+        print(f"[scheduler] dispatched {name} @ {now.isoformat()} ({trigger_kind})")
 
-            if mr > 0:
-                new_remaining = decrement_runs_remaining(name)
-                if new_remaining <= 0:
-                    auto_disable(name, f"max_runs exhausted (max_runs={mr})")
+        if job.get("run_once"):
+            auto_disable(name, "run_once=true (one-shot job)")
+        if mr > 0 and decrement_runs_remaining(name) <= 0:
+            auto_disable(name, f"max_runs exhausted (max_runs={mr})")
 
 
 def trigger(name: str) -> None:

@@ -27,8 +27,34 @@ fi
 [ "$(uname -s)" = "Darwin" ] || { echo "macOS only" >&2; exit 1; }
 [ -n "${HOME:-}" ] && [ -n "${USER:-}" ] || { echo "HOME/USER not set" >&2; exit 1; }
 
-say "Unloading and removing LaunchAgent"
+# Check affected parent directories before the first removal or service change.
+case "$HOME" in
+    /|*//*|*/./*|*/.|*/../*|*/..) echo "Unsafe home directory" >&2; exit 1 ;;
+    /*) ;;
+    *) echo "Expected an absolute home directory" >&2; exit 1 ;;
+esac
+case "$USER" in */*) echo "Invalid username" >&2; exit 1 ;; esac
+# Check every home component, including links higher in the path.
+parent="$HOME"
+while [ -n "$parent" ] && [ "$parent" != "/" ]; do
+    if [ -L "$parent" ]; then
+        echo "Uninstall stopped before changes. Review the symbolic link at $parent" >&2
+        exit 1
+    fi
+    parent="${parent%/*}"
+done
 PLIST="$HOME/Library/LaunchAgents/com.$USER.claude-scheduler.plist"
+for target in "$HOME" "$HOME/Library" "$HOME/Library/LaunchAgents" "$PLIST" \
+    "$HOME/.clauck" "$HOME/.local" "$HOME/.local/bin" "$HOME/.claude" \
+    "$HOME/.claude/hooks" "$HOME/.claude/skills" "$HOME/.claude/skills/clauck" \
+    "$HOME/.claude/settings.json"; do
+    if [ -L "$target" ]; then
+        echo "Uninstall stopped before changes. Review the symbolic link at $target" >&2
+        exit 1
+    fi
+done
+
+say "Unloading and removing LaunchAgent"
 if [ -f "$PLIST" ]; then
     launchctl unload "$PLIST" 2>/dev/null || true
     rm -f "$PLIST"
@@ -39,6 +65,7 @@ fi
 
 say "Removing runtime scripts and legacy integration files"
 FILES=(
+    "$HOME/.clauck/log_history.py"
     "$HOME/.clauck/scheduler.py"
     "$HOME/.clauck/sizing.py"
     "$HOME/.clauck/run-job.sh"
@@ -197,7 +224,11 @@ if [ "$WIPE" -eq 1 ]; then
     # Also try to clean an empty hooks dir
     [ -d "$HOME/.claude/hooks" ] && rmdir "$HOME/.claude/hooks" 2>/dev/null && ok "removed empty dir: ~/.claude/hooks"
 else
-    warn "Kept ~/.clauck/ (job files, state, logs, config). Use --wipe to remove."
+    warn "Kept job files, state, config and logs under ~/.clauck/."
+    warn "Newer logs stay in logs/, logs/dag/ and logs/scheduler/. Older logs stay in place."
+    if [ -e "$HOME/.clauck/clauck-mcp" ]; then
+        warn "Retained ~/.clauck/clauck-mcp. Check its origin before removing it."
+    fi
 fi
 
 printf "\n%s%s✓ clauck uninstalled%s\n\n" "$C_BOLD" "$C_OK" "$C_RESET"
