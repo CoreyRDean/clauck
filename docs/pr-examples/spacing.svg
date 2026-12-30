@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="244" viewBox="0 0 600 244" role="img" aria-labelledby="title desc">
+  <title id="title">Spacing after the last saved copy</title>
+  <desc id="desc">Synthetic design for a completed run. Two Recheck copy buttons are 10 pixels apart. A 20 pixel gap separates the last button from All runs.</desc>
+  <rect width="600" height="244" rx="14" fill="#f6f8fc"/>
+  <g font-family="system-ui, sans-serif" fill="#202735">
+    <text x="24" y="33" font-size="17" font-weight="650">Completed run</text>
+    <text x="576" y="33" text-anchor="end" font-size="14" fill="#46536b">Synthetic design</text>
+    <g fill="#e6edff">
+      <rect x="24" y="52" width="328" height="42" rx="8"/>
+      <rect id="last" x="24" y="104" width="328" height="42" rx="8"/>
+    </g>
+    <g font-size="16" fill="#183da8">
+      <text x="40" y="79">Recheck copy · 1234567890ab</text>
+      <text x="40" y="131">Recheck copy · abcdef123456</text>
+    </g>
+    <rect id="navigation" x="24" y="166" width="112" height="42" rx="8" fill="#dfe4ee"/>
+    <text x="80" y="193" text-anchor="middle" font-size="16" font-weight="600">All runs</text>
+    <g fill="none" stroke="#08705b">
+      <path d="M352 146H401 M136 166H401" stroke-dasharray="4 4"/>
+      <path d="M385 146H401 M393 146V166 M385 166H401" stroke-width="2"/>
+    </g>
+    <text x="414" y="162" fill="#075e50" font-size="18" font-weight="700">20 px</text>
+    <text x="414" y="124" font-size="14" fill="#46536b">Last receipt</text>
+    <text x="414" y="193" font-size="14" fill="#46536b">Navigation</text>
+  </g>
+</svg>
