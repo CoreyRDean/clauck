@@ -1,5 +1,12 @@
 # Studio changes
 
+## 0.1.10 · Mac preview · build 11
+
+- An interrupted hold update now blocks both inspection and ordinary use until the stored records agree. Studio will not silently select an earlier state.
+- A schedule rechecks permission after reserving a run and before sending it to a worker. If a hold intervenes, inspect the unstarted run in Schedules. Resume applies only to future triggers.
+- Workers check for a hold before counting a model attempt. A hold that arrives after a recorded start can still use a local attempt slot. The adapter checks again before starting a provider process.
+- The original uncertainty remains on record. This update grants no permission to retire an attempt, run a model or resume any schedule.
+
 ## 0.1.9 · Mac preview · build 10
 
 - Start with your inputs. Open **Run details** for the graph fingerprint and retry rules. Required permissions, possible credit use and attempt limits stay visible.

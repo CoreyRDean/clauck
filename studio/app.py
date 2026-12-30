@@ -85,7 +85,7 @@ class Studio:
                 self.provider_error = err.code
         self.picker = ref_grants.Picker()
         self.engine = engine.Engine(self.runs, self.infer, authorize=self.authorize_run,
-                                    reader_factory=self.open_references)
+                                    reader_factory=self.open_references, model_ready=self.model_ready)
         self.inbox = decisions.Inbox(home,self.engine)
         self.pool = ThreadPoolExecutor(4)
         self.errors = {}
@@ -183,6 +183,10 @@ class Studio:
         graph.shape(data, 'graph pin', 'Pin lookup')
         current = graph.validate(data['graph'])
         return consumers.workspace(self.library, self.engine, current, data['pin'])
+
+    def model_ready(self):
+        # No login or transport. Only the local receipt and active session.
+        return not provider_review.reason(self)
 
     def authorize_run(self, grants):
         self.inference_route()

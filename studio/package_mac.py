@@ -8,6 +8,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = [
+    'studio/test_quarantine_exit.py',
+    'studio/test_quarantine_retention.py',
+    'studio/test_worker_quarantine.py',
     'studio/recovery_evidence.py',
     'studio/test_nested_replay_cli.py',
     'studio/test_quarantine_routes.py',

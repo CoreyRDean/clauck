@@ -578,7 +578,8 @@ def _reference_summary(run, key, attempt):
 
 
 class Engine:
-    def __init__(self, root, invoke, *, authorize=None, reader_factory=None):
+    def __init__(self, root, invoke, *, authorize=None, reader_factory=None, model_ready=None):
+        self.model_ready = model_ready
         self.reader_factory = reader_factory
         self.authorize = authorize
         self.root = Path(root).absolute()
@@ -968,8 +969,11 @@ class Engine:
                     if run["status"] in FINAL | {"paused", "uncertain"}:
                         return run
                     uncertain = any(s["status"] == "uncertain" for s in run["states"].values())
-                    batch = [] if stepped or uncertain else self._schedule(run, plan, 1 if step else WORKERS)
+                    batch = [] if stepped or uncertain else self._schedule(
+                        run, plan, 1 if step else WORKERS, self.model_ready)
                     if not batch:
+                        if run["status"] == "paused":
+                            return run
                         status = _status(run)
                         if stepped:
                             run.pop("singleDispatch", None)
@@ -993,7 +997,10 @@ class Engine:
                 stepped = step
 
     @staticmethod
-    def _schedule(run, plan, limit):
+    def _schedule(run, plan, limit, model_ready=None):
+        # Admission can change between a schedule reservation and a worker.
+        # Check before persisting starts. The adapter still owns final admission.
+        hold = None
         states = run["states"]
         batch = []
         _require_replay_safe(run, plan)
@@ -1016,10 +1023,16 @@ class Engine:
                     changed = True
                     continue
                 values, versions = inputs
-                if budget and uses_model(node):
-                    if budget["used"] >= budget["maximum"]:
-                        blocked = blocked or key
+                model = uses_model(node)
+                if model and budget and budget["used"] >= budget["maximum"]:
+                    blocked = blocked or key
+                    continue
+                if model and model_ready is not None:
+                    if hold is None:
+                        hold = model_ready() is not True
+                    if hold:
                         continue
+                if budget and model:
                     # Persist this slot in the same transaction as 'started'.
                     # An interrupted or failed attempt never restores capacity.
                     budget["used"] += 1
@@ -1038,7 +1051,12 @@ class Engine:
                 batch.append((key, values))
                 if len(batch) == limit:
                     break
-        if not batch and blocked and "callHold" not in run:
+        if not batch and hold and not any(s["status"] in {"waiting", "failed"} for s in states.values()):
+            run.pop("nextStep", None)
+            run.pop("singleDispatch", None)
+            run["status"] = "paused"
+            _event(run, "settled", status="paused", reason="provider_hold")
+        elif not batch and blocked and "callHold" not in run:
             token = secrets.token_hex(16)
             run["callHold"] = dict(node=blocked, token=token)
             _event(run, "limited", blocked, maximum=budget["maximum"], hold=spec.digest(token))

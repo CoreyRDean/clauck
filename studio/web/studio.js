@@ -2577,6 +2577,8 @@ function commands(status){
   if(status==='limited') return run.callBudget.maximum<100000?['extend','cancel']:['cancel'];
   if(status==='ready') return ['continue','pause','cancel'];
   if(status==='running') return ['pause','cancel'];
+  if(status==='paused'&&typeof run!=='undefined'&&run?.providerHold&&run.events?.at(-1)?.reason==='provider_hold')
+    return ['cancel'];
   if(status==='paused') return ['step','resume','cancel'];
   if(['waiting','failed','uncertain'].includes(status)) return ['cancel'];
   return [];

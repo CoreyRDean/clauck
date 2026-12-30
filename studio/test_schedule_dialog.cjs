@@ -52,6 +52,13 @@ const context=vm.createContext({
   row.status='uncertain';
   await $('sc-refresh').onclick();
   assert.match(markup,/possible usage before you retry/);
+  row.status='ready';
+  row.paused=true;
+  row.events.push({event:'paused',reason:'provider_hold',occurrence:'current',time:135,revision:1});
+  await $('sc-refresh').onclick();
+  assert.match(markup,/The blocked start used no model attempt/);
+  assert.match(markup,/Resume only enables future triggers/);
+  assert.match(markup,/Open current run/);
   row.running=false;
   row.status='cancelled';
   row.paused=true;
@@ -89,7 +96,7 @@ const context=vm.createContext({
   assert.equal($('sc-in0')['aria-invalid'],undefined);
   assert.match($('sc-reviewView').innerHTML,/am · Revision 1/);
   assert.match($('sc-reviewView').innerHTML,/1\.00/);
-  assert.deepEqual(calls,['schedule-list','schedule-list','schedule-list','schedule-list','validate']);
+  assert.deepEqual(calls,['schedule-list','schedule-list','schedule-list','schedule-list','schedule-list','validate']);
   // Resolve a previous save while a different dialog owns the alert.
   for(const fails of [false,true]){
     const notices=[];

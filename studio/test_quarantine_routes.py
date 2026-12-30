@@ -11,9 +11,11 @@ from unittest.mock import patch
 import app
 import codex_adapter as adapter
 import graph
+from examples import cycle, node
 import provider
 import provider_review as review
 import retention
+import schedules
 import trial_state as state
 
 
@@ -35,13 +37,16 @@ class QuarantineRoutes(unittest.TestCase):
         mock = self.stack.enter_context(patch.object(module, name, side_effect=AssertionError(name)))
         self.addCleanup(mock.assert_not_called)
 
-    def seed(self):
+    def seed_marker(self):
         state.STORE.mkdir(mode=0o700)
         lock = state.STORE / 'guarded-turn.lock'
         lock.touch(mode=0o600, exist_ok=False)
         retention.commit(lock, state.BINDING, graph.digest(self.marker),
                          lambda: retention.atomic(lock.with_suffix('.json'), graph.encode(self.marker)),
                          new=True)
+
+    def seed(self):
+        self.seed_marker()
         self.block(retention, 'commit')
         self.block(retention, 'atomic')
 
@@ -147,3 +152,154 @@ class QuarantineRoutes(unittest.TestCase):
             with adapter._admit(None):
                 self.fail('Invalid source digest')
         self.assertEqual(before, self.snapshot())
+
+    def block_turns(self):
+        self.block(adapter, '_probe')
+        self.block(adapter._Server, 'invoke')
+        self.block(state.Ledger, 'begin')
+
+    def schedule_host(self, root, now):
+        host = app.Studio(self.root / root, invoke=adapter.GuardedTrial())
+        self.addCleanup(host.stop)
+        host.workspace.schedules.clock = lambda: now
+        return host
+
+    def enroll(self, host, *, local=False):
+        action = (node('work', 'Clean', 'script', 1, op='trim', arg='') if local else
+                  node('work', 'Label', 'agent', 1, out='object', prompt='Label text', fields=['name']))
+        definition = cycle('Fixture', [node('text', 'Text', 'input', 0), action], [('text', 'work')])
+        config = dict(id='local' if local else 'model', revision=1, graph=definition,
+                      inputs=dict(text=' Sample '), step=False, confirmed=True, automatic=True,
+                      grants=[] if local else ['inference'], rule=dict(type='cron', cron='* * * * *'))
+        if not local:
+            config['callLimit'] = 1
+        host.request('schedule-enroll', config)
+
+    def guard_snapshot(self):
+        return {p.name: (p.read_bytes(), p.stat().st_ino, p.stat().st_mtime_ns)
+                for p in state.STORE.iterdir() if p.is_file()}
+
+    def test_dormant_workspaces_honor_quarantine_and_run_local_control(self):
+        self.block_turns()
+        for root in ('window', 'explicit'):
+            before = self.schedule_host(root, 60)
+            self.enroll(before)
+            self.enroll(before, local=True)
+            self.assertFalse(list(before.runs.glob('*.json')))
+            before.stop()
+        self.assertFalse(state.STORE.exists())
+        self.seed_marker()
+        guard = self.guard_snapshot()
+        for root in ('window', 'explicit'):
+            with self.subTest(root=root):
+                host = self.schedule_host(root, 240)
+                with patch.object(adapter, '_admit', side_effect=AssertionError('No model admission')) as gate:
+                    if root == 'window':
+                        host.workspace.schedules.poll()
+                    else:
+                        host.request('schedule-tick', dict(confirmed=True))
+                    host.wait_for_work()
+                    gate.assert_not_called()
+                self.assertFalse(host.errors)
+                rows = {r['id']: r for r in host.request('schedule-list', {})['schedules']}
+                model = rows['model']
+                self.assertTrue(model['paused'])
+                self.assertIsNone(model['occurrence'])
+                self.assertEqual(model['events'][-1]['reason'], 'provider_hold')
+                self.assertNotIn('reserved', [e['event'] for e in model['events']])
+                local = rows['local']['occurrence']
+                self.assertEqual([p.stem for p in host.runs.glob('*.json')], [local])
+                result = host.engine.peek(local)
+                self.assertEqual(result['status'], 'completed')
+                self.assertEqual(result['states']['work']['output'], 'Sample')
+                self.assertEqual(guard, self.guard_snapshot())
+
+    def test_quarantine_after_reservation_preserves_unstarted_run(self):
+        self.block_turns()
+        host = self.schedule_host('reserved', 60)
+        self.enroll(host)
+        timers = host.workspace.schedules
+        timers.clock = lambda: 120
+        occurrence, step = timers._change('automatic', 'model', None, timers.clock())
+        original = host.engine.peek(occurrence)
+        self.assertEqual(original['status'], 'ready')
+        self.assertEqual(original['callBudget']['used'], 0)
+        self.seed_marker()
+        guard = self.guard_snapshot()
+        self.block(adapter, '_admit')
+        self.block(host, 'schedule')
+        timers._dispatch('model', occurrence, step)
+        reopened = self.schedule_host('reserved', 240)
+        self.block(reopened, 'schedule')
+        row, = reopened.request('schedule-list', {})['schedules']
+        self.assertTrue(row['paused'] and row['running'])
+        self.assertEqual((row['status'], row['occurrence']), ('ready', occurrence))
+        last = row['events'][-1]
+        self.assertEqual((last['event'], last['reason'], last['occurrence']),
+                         ('paused', 'provider_hold', occurrence))
+        self.assertNotIn('dispatched', [e['event'] for e in row['events']])
+        data = dict(id='model', expected=row['checkpoint'], confirmed=True)
+        with self.assertRaisesRegex(ValueError, 'on hold'):
+            reopened.request('schedule-resume', data)
+        reopened.workspace.schedules._dispatch('model', occurrence, step)
+        self.assertEqual(reopened.request('schedule-tick', dict(confirmed=True))['admitted'], [])
+        self.assertEqual(reopened.engine.peek(occurrence), original)
+        self.assertEqual(guard, self.guard_snapshot())
+
+    def test_nested_handoff_does_not_replay_when_resumed(self):
+        self.block_turns()
+        self.block(adapter, '_admit')
+        host = self.schedule_host('nested', 60)
+        self.block(host, 'schedule')
+        child = cycle('Label', [node('text', 'Text', 'input', 0),
+            node('label', 'Label', 'agent', 1, out='object', prompt='Label it', fields=['name'])],
+            [('text', 'label')])
+        parent = cycle('Wrapper', [node('text', 'Text', 'input', 0),
+            node('child', 'Child', 'cycle', 1, out='object', pin=graph.digest(child))],
+            [('text', 'child')], [child])
+        host.request('schedule-enroll', dict(id='nested', revision=1, graph=parent, step=False,
+                     inputs=dict(text='Example'), grants=['inference'], callLimit=1,
+                     rule=dict(type='cron', cron='* * * * *'), confirmed=True, automatic=True))
+        timers = host.workspace.schedules
+        timers.clock = lambda: 120
+        old, step = timers._change('automatic', 'nested', None, 120)
+        # Simulate the schedule authorization result only. No receipt is cleared.
+        with patch.object(timers, 'authorize', return_value=schedules.PAUSE_FOR_REVIEW):
+            timers._dispatch('nested', old, step)
+        row, = host.request('schedule-list', {})['schedules']
+        self.assertTrue(row['paused'])
+        self.assertEqual(host.engine.peek(old)['callBudget']['used'], 0)
+        host.engine.action(old, 'cancel')
+        review = dict(id='nested', expected=row['checkpoint'], confirmed=True)
+        row, = host.request('schedule-inspect', review)['schedules']
+        self.assertFalse(row['running'])
+        timers.clock = lambda: 240
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            host.request('schedule-resume', review)
+        review['expected'] = row['checkpoint']
+        result = host.request('schedule-resume', review)
+        self.assertEqual(result['admitted'], [])
+        self.assertEqual(result['schedules'][0]['cursor'], 240)
+        self.assertIsNone(timers._change('automatic', 'nested', None, 240))
+        new, _ = timers._change('automatic', 'nested', None, 300)
+        self.assertNotEqual(old, new)
+        timers._dispatch('nested', old, step)
+        self.assertEqual(host.engine.peek(old)['status'], 'cancelled')
+        self.assertEqual(host.engine.peek(new)['callBudget']['used'], 0)
+
+    def test_busy_handoff_keeps_unstarted_run_without_pausing(self):
+        self.block_turns()
+        self.block(adapter, '_admit')
+        host = self.schedule_host('busy', 60)
+        self.block(host, 'schedule')
+        self.enroll(host)
+        timers = host.workspace.schedules
+        timers.clock = lambda: 120
+        old, step = timers._change('automatic', 'model', None, 120)
+        with patch.object(state, 'automatic_inference_blocked', side_effect=state.StateError('busy')):
+            timers._dispatch('model', old, step)
+        row, = host.request('schedule-list', {})['schedules']
+        self.assertFalse(row['paused'])
+        self.assertEqual(row['events'][-1]['reason'], 'provider_busy')
+        timers._dispatch('model', old, step)
+        self.assertEqual(host.engine.peek(old)['callBudget']['used'], 0)

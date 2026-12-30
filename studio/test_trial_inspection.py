@@ -40,6 +40,46 @@ class GuardInspection(unittest.TestCase):
         with self.assertRaisesRegex(guard.StateError, '^' + reason + '$'):
             self.inspect()
 
+    @unittest.skipUnless(hasattr(os, 'O_EXLOCK'), 'Requires exclusive open support')
+    def test_first_writer_excludes_other_process_before_initializing(self):
+        import subprocess
+        import sys
+        original = os.open
+        child = """
+from pathlib import Path
+import sys
+sys.path[:0] = sys.argv[1:3]
+import trial_state as state
+state.STORE = Path(sys.argv[3])
+for context in (state.inspect_locked, state.locked):
+    try:
+        with context():
+            print('unexpected admission')
+    except state.StateError as exc:
+        print(str(exc))
+"""
+        observed = []
+
+        def pause_creator(path, flags, *args, **kwargs):
+            fd = original(path, flags, *args, **kwargs)
+            if path == self.lock and flags & os.O_EXCL:
+                # The creator has not reached its explicit flock yet.
+                try:
+                    result = subprocess.check_output(
+                        [sys.executable, '-IB', '-c', child, str(Path(guard.__file__).parent),
+                         str(Path(graph.__file__).parent), str(guard.STORE)], env={'HOME': str(guard.STORE.parent)},
+                        stdin=subprocess.DEVNULL, timeout=10, text=True)
+                    observed.extend(result.splitlines())
+                except BaseException:
+                    os.close(fd)
+                    raise
+            return fd
+
+        with patch.object(os, 'open', pause_creator), guard.locked() as ledger:
+            self.assertEqual(ledger.record['status'], 'ready')
+        self.assertEqual(observed, ['busy', 'busy'])
+        self.assertIsNone(self.inspect())
+
     def test_absent_and_each_incomplete_set(self):
         self.assertIsNone(self.inspect())
         self.assertFalse(guard.STORE.exists())
@@ -99,10 +139,11 @@ class GuardInspection(unittest.TestCase):
             self.marker.write_bytes(graph.encode(entry))
             self.unavailable()
             self.assertEqual(interrupted, self.head.read_bytes())
-        # The existing exclusive path can still reconcile the saved snapshot.
-        with guard.locked() as ledger:
-            self.assertEqual(pending, ledger.pending())
-        self.assertEqual(pending, self.inspect())
+            with self.assertRaisesRegex(guard.StateError, '^trial_storage$'):
+                with guard.locked():
+                    self.fail('Unexpected guard reconciliation')
+            self.assertEqual(interrupted, self.head.read_bytes())
+            self.assertEqual(graph.encode(entry), self.marker.read_bytes())
 
     def test_permissions_and_links(self):
         with guard.locked():

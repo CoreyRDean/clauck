@@ -327,11 +327,15 @@ class Schedules:
         if hit:
             return dict(instant=now, trigger=hit)
 
+    def _permission(self, config):
+        permission = _automatic_permission(config)
+        if permission is None and self.authorize:
+            permission = self.authorize(config['grants'])
+        return permission
+
     def _admit(self, rows, row, now, slot):
         c = row['config']
-        permission = _automatic_permission(c)
-        if permission is None and self.authorize:
-            permission = self.authorize(c['grants'])
+        permission = self._permission(c)
         if permission is False or permission is PAUSE_FOR_REVIEW:
             require('manual' not in slot, 'Provider on hold. Review Codex in Studio before running.')
             if permission is PAUSE_FOR_REVIEW:
@@ -406,6 +410,26 @@ class Schedules:
                 self._save(rows)
 
     def _dispatch(self, key, occurrence, step):
+        # Admission and handoff are separate. A guard can change between them.
+        # Leave the original run ready for inspection, never queue it on Resume.
+        with self._locked() as rows:
+            row = rows[key]
+            if (row['occurrence'] != occurrence or row['status'] != 'admitted'
+                    or row['paused'] or row['config']['step'] is not step):
+                return
+            if 'inference' in row['config']['grants']:
+                permission = self._permission(row['config'])
+                if permission is False or permission is PAUSE_FOR_REVIEW:
+                    run = self._verify(row)
+                    if run['status'] != 'ready' or len(run['events']) != 1:
+                        return
+                    row['status'] = 'ready'
+                    row['paused'] = permission is PAUSE_FOR_REVIEW
+                    _event(row, int(self.clock()), 'paused' if row['paused'] else 'blocked',
+                           reason='provider_hold' if row['paused'] else 'provider_busy',
+                           occurrence=occurrence)
+                    self._save(rows)
+                    return
         # An exception or process exit here leaves an admission for inspection.
         if self.dispatch is None:
             self.engine.advance(occurrence, step=step, expected=1)

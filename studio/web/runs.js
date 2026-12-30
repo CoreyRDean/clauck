@@ -133,6 +133,9 @@ const RunInspector=(()=>{
         <span class="${liveNow?'inFlight':''}">${esc(status)}</span></div>
       <progress aria-label="Settled steps including skipped branches" max="${total||1}" value="${done+skips}"></progress>
       <small>v${esc(run.graph.version)} · ${esc(run.digest.slice(0,10))} · Event #${run.events.at(-1).seq}</small>
+      ${run.status==='paused'&&run.events.at(-1)?.reason==='provider_hold'
+        ? '<p role="status">Paused before the next model step. No attempt was used for that step. '+
+          (run.providerHold?'Review the hold in Settings, then refresh this run.':'Review this run before you resume.')+'</p>':''}
       <div id="liveAlert" role="status" class="bad"></div></section>`;
   }
   const uses={waiting:'Waiting on an upstream step',inactive:'Inactive branch',used:'Received',prior:'Previous attempt',

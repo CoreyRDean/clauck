@@ -41,6 +41,15 @@ def _storage():
         raise StateError('trial_storage') from None
 
 
+def _settled_marker(lock):
+    # An interrupted replacement may be retiring an unknown turn. Neither
+    # adjacent snapshot can establish which decision was intended.
+    entry = Ledger._marker(lock.with_suffix('.json'))
+    latest, transition = retention._head(lock, BINDING)
+    _require(not transition and latest.hex() == graph.digest(entry))
+    return entry
+
+
 class Ledger:
     def __init__(self, lock, new):
         self.lock = lock
@@ -78,9 +87,7 @@ class Ledger:
         return entry
 
     def _read(self):
-        entry = self._marker(self.path)
-        retention.verify(self.lock, BINDING, graph.digest(entry))
-        return entry
+        return _settled_marker(self.lock)
 
     def _write(self, entry, new=False):
         # Normal receipt transitions must never clear a retired unknown.
@@ -171,11 +178,7 @@ def _inspection(stack, exclusive):
         except BlockingIOError:
             raise StateError('busy') from None
         _require(os.path.samestat(info, lock.lstat()))
-        entry = Ledger._marker(lock.with_suffix('.json'))
-        # verify(reconcile=False) accepts either side of a torn commit.
-        # A status check needs one settled head before it can report clear.
-        latest, transition = retention._head(lock, BINDING)
-        _require(not transition and latest.hex() == graph.digest(entry))
+        entry = _settled_marker(lock)
         _require(os.path.samestat(info, lock.lstat()) and os.path.samestat(directory, STORE.lstat()))
         return entry if entry['status'] in ('pending', 'quarantined_unknown') else None
 
@@ -196,7 +199,7 @@ def locked():
             lock = STORE / 'guarded-turn.lock'
             flags = os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW
             try:
-                fd = os.open(lock, flags | os.O_CREAT | os.O_EXCL, 0o600)
+                fd = os.open(lock, flags | os.O_CREAT | os.O_EXCL | getattr(os, "O_EXLOCK", 0), 0o600)
                 new = True
             except FileExistsError:
                 fd = os.open(lock, flags)

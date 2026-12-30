@@ -46,6 +46,11 @@ function showSchedules(){
   }));
   const outcome=s=>outcomes.get(s.status)||'Status unknown';
   function recovery(s){
+    if(s.running&&s.status==='ready'&&s.events.some(e=>e.occurrence===s.occurrence&&
+        ['provider_hold','provider_busy'].includes(e.reason))){
+      const next=s.paused&&!s.retired?' Resume only enables future triggers.':'';
+      return `<div class="sc-recovery"><p>Studio saved this run but could not start it. The blocked start used no model attempt. Check Codex in Settings and review the saved run.${next}</p>${control('current','Open current run')}</div>`;
+    }
     if(s.paused&&!s.retired&&s.events.at(-1)?.reason==='provider_hold')
       return '<div class="sc-recovery"><p>Studio paused this schedule because it could not confirm the previous Codex request. Check the request in Settings. Choose Resume to allow future triggers. Missed triggers are skipped.</p></div>';
     if(!s.running) return '';
