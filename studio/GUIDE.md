@@ -8,6 +8,20 @@ For the browser launcher, add `--open /path/to/graph.json` to select a graph. Us
 
 Studio requires an owner-only home. If a shared directory causes an error, select a new private directory. Do not put journals in a public checkout. For backup or rollback, stop Studio, preserve the whole home, then open a separate copy with `--home`. The old scheduler has a different installation and home.
 
+## Choose how far to go
+
+Right-click a top-level step on the canvas or in Outline. With the keyboard, focus the step and press Shift–F10.
+
+- **Try this step safely** previews the step and its inputs locally. You can supply sample answers. It never requests a model or saves a run. An unrelated Check with no wires can stay unfinished.
+- **Run to here** prepares a new run through the selected step. Check the inputs, included steps and permissions. Only **Start run** or **Step once** begins the run. Conditions can skip the target. Both the original graph and the selected part must validate. If an output would start other work inside a pinned Cycle, Studio asks you to rehearse instead.
+- **Package a branch** makes a reusable Cycle. You review it before saving.
+
+## Review a permanent hold
+
+Keep the hold pending if you are unsure. The installed Mac app looks for other Studio copies, common workers and loaded jobs for the current user. It checks when you open the review and before and after Mac confirmation. A loaded scheduler can run again even if it is idle. A custom launcher or a later start can escape the check. Save work before you close another copy. Leave other people's work alone.
+
+If a check is incomplete, leave the hold in place. **Check again** takes a new snapshot without stopping anything. The review cannot prove a past result or cost. A permanent decision keeps requests and model schedules blocked.
+
 ## Edit a Cycle
 
 Open **Graphs**. Search by graph name, version, step or snapshot ID. Choose **My graphs** to hide examples. Check the diagram and the input and output names. If you see several snapshots, select the version you want. Press Return or choose **Open graph**. You can also choose **New graph**.

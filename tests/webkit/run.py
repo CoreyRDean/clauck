@@ -19,6 +19,7 @@ ALLOWED = frozenset(('updates', 'parse', 'validate', 'save', 'inbox', 'pin',
 CASES = {
     'file-label.js': (),
     'run-setup.js': (),
+    'run-here.js': ('rehearse', 'run-to-plan', 'start', 'read'),
     'reserve.js': (),
     'hold-review.js': (),
     'unknown.js': (),
@@ -126,6 +127,18 @@ def verify_case(app, studio, case, result, pending):
     if case in ('rehearsal.js', 'run-setup.js'):
         if any(studio.runs.iterdir()) or any(studio.library.iterdir()):
             raise ValueError('The offline fixture created durable work')
+        return
+    if case == 'run-here.js':
+        ids = {row['id'] for row in result['results']}
+        if (len(ids) != 2 or ids != {p.stem for p in studio.runs.glob('*.json')}
+                or any(studio.library.iterdir())):
+            raise ValueError('Expected just two scoped runs and no saved graph')
+        for row, word, status in zip(result['results'], ['apple', 'Apple'], ['completed', 'skipped']):
+            snapshot = studio.engine.read(row['id'])
+            if (snapshot['status'] != 'completed' or snapshot['states']['match']['status'] != status or
+                    snapshot['states']['word']['output'] != word or
+                    set(snapshot['states']) != {'word','equal','match'}):
+                raise ValueError('Unexpected stored branch or scope')
         return
     if case == 'result.js':
         import webkit_result_seed

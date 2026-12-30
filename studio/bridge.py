@@ -74,6 +74,9 @@ _register('draft-list', 'read', 'List retained drafts without request text')
 _register('draft-load', 'read', 'Load one draft for a saved pin or the empty pin', 'pin')
 _register('draft-save', 'write', 'Keep a private local draft at its current revision', 'pin version graph:o intent')
 _register('draft-delete', 'operator', 'Discard the specified draft revision', 'pin version')
+_register('run-to-plan', 'read', 'Prepare a fresh run through a top-level step, including prerequisites',
+          'graph:o target', 'No run starts. Review the returned graph, effects and inputs before a separate start. '
+          'Conditional routes can skip the selected step.')
 _register('rehearse', 'read', 'Try a Cycle or one step offline without starting a run',
           'graph:o inputs?:o rawInputs?:o target? samples?:o rawSamples?:o',
           'Supply inputs keyed by input ID or rawInputs with text fields. Use {} for no inputs. '
@@ -317,6 +320,9 @@ class Session:
             self._authorize(name, arguments)
             if name == 'capabilities':
                 return _agent_guide(arguments.get('tool'))
+            if name == 'run-to-plan':
+                import run_to
+                return run_to.plan(arguments)
             if name == 'rehearse':
                 # Use only supplied data, even if the session already has a workspace.
                 import rehearsal

@@ -18,6 +18,16 @@ Use zero arguments for the sample. The shell wrapper rejects empty filenames and
 
 For a nested object and a list, try [Count seedlings from a tray record](../examples/portable/trays/README.md). Follow the examples to change the list and correct a type error.
 
+## Plan a run through one step
+
+Review the dependencies of the headline without creating a workspace or starting work.
+
+```sh
+python3 -B studio/cli.py run-to-plan --graph examples/portable/title.json --target headline --summary
+```
+
+Omit `--summary` for the scoped graph, its digest, the full source digest, permissions and counts. The equivalent MCP tool is `studio_run-to-plan`. Supply `graph` and `target`. This operation only prepares the graph. Starting it requires separate review and normal permissions. A condition can skip the target. The run stores the scoped graph. Keep the full source digest from the plan if you need to identify the original precisely.
+
 ## Rehearse one step or the whole Cycle
 
 Try the headline and its prerequisites without starting a run.

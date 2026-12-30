@@ -10,6 +10,7 @@ import decision_contract
 import graph
 import one_use
 import provider
+import quiescence
 import recovery_evidence
 import retention
 import trial_state
@@ -23,6 +24,12 @@ _UNAVAILABLE = 'Keep the hold. Studio could not verify the saved run, hold and e
 _BUSY = 'Finish other work in this window before reviewing the hold.'
 _RESERVED = 'The example was already reserved. It cannot run again.'
 _LIMIT = recovery_evidence.MAX_AGE
+_CLIENTS = 'No decision recorded. Check for other Clauck apps, workers and schedulers again.'
+
+
+def _clients(studio):
+    return studio.inspect_clients() if callable(studio.inspect_clients) else quiescence.unavailable()
+
 
 
 def _require(ok, message=_STALE):
@@ -108,10 +115,14 @@ def _preview(studio, key):
         _content(run, marker, ref, state)
         held = marker['version'] == 2
         progress = _progress(marker) if held else 'available'
-        studio.unknown_review = state
-        return dict(status='retired' if held else 'pending', ticket=ticket, expiresAt=challenge['expiresAt'],
-                    snapshotHash=ref['snapshotHash'], markerHash=ref['markerHash'], plan=one_use.plan(),
-                    canConfirm=not held and callable(studio.confirm_unknown), rehearsal=progress)
+    # Process inspection happens outside both evidence locks. The attestation
+    # and native prompt are still necessary even when no match is visible.
+    clients = None if held else _clients(studio)
+    state['eligible'] = callable(studio.confirm_unknown) and quiescence.clear(clients)
+    studio.unknown_review = state
+    return dict(status='retired' if held else 'pending', ticket=ticket, expiresAt=challenge['expiresAt'],
+                snapshotHash=ref['snapshotHash'], markerHash=ref['markerHash'], plan=one_use.plan(),
+                clients=clients, canConfirm=state['eligible'], rehearsal=progress)
 
 
 def _example_paths():
@@ -179,8 +190,10 @@ def _act(studio, op, key, data):
             _require(marker['version'] == 1)
             _content(run, marker, ref, session)
             summary = dict(key, snapshotHash=ref['snapshotHash'], markerHash=ref['markerHash'])
+        _require(session['eligible'] and quiescence.clear(_clients(studio)), _CLIENTS)
         _require(studio.confirm_unknown(summary) is True,
                  'No decision recorded. Close other Studio windows and confirm on this Mac when ready.')
+        _require(quiescence.clear(_clients(studio)), _CLIENTS)
     with studio.mutex:
         _require(not studio.stopping and not studio.active and not studio.builds, _BUSY)
         with _checked(studio, key, write=True) as (run, marker, ref):

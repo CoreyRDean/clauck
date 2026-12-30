@@ -529,7 +529,7 @@ function draw(){
     const update=CycleEditor.next(n),isMember=CycleEditor.chosen(n.id);
     const child=pinned(n)?graph.packages[n.config.pin]:null;
     const status=cardState(state,run);
-    return `<div role="button" tabindex="0" aria-pressed="${selection===n.id}" aria-label="${esc(stepTitle(n)+' '+Steps.label(n)+' · '+n.out+(child?' · v'+child.version:'')+(status?' · '+status.label:'')+(update?' · update available':'')+(isMember?' · selected for packaging':'')+Returns.badgeLabel(revisions,n))}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(status?.tone||'')} ${selection===n.id?'selected':''} ${isMember?'member':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
+    return `<div role="button" tabindex="0" ${locked?'':'aria-haspopup="menu" aria-keyshortcuts="Shift+F10"'} aria-pressed="${selection===n.id}" aria-label="${esc(stepTitle(n)+' '+Steps.label(n)+' · '+n.out+(child?' · v'+child.version:'')+(status?' · '+status.label:'')+(update?' · update available':'')+(isMember?' · selected for packaging':'')+Returns.badgeLabel(revisions,n))}" data-node="${esc(n.id)}" class="node ${esc(n.kind)} ${esc(status?.tone||'')} ${selection===n.id?'selected':''} ${isMember?'member':''}" style="left:${Number(n.x)}px;top:${Number(n.y)}px">
       ${renderNodeCard(n,state,child,update,{status,locked,snapshot,canOpen:child&&!locked&&!pending&&!CycleEditor.active()})}
       ${Returns.badgeMarkup(revisions,n)}
       ${n.kind!=='input'?'<span class="port in" title="Input"></span>':''}
@@ -539,7 +539,7 @@ function draw(){
   if(outline){
     $('outline').innerHTML='<h2>Nodes</h2>'+
       (graph.nodes.length?'':'<p>Add a node or describe a graph below.</p>')+graph.nodes.map(n=>
-      `<button class="item ${selection===n.id?'active':''} ${CycleEditor.chosen(n.id)?'member':''}" aria-pressed="${selection===n.id}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(stepTitle(n))}</span><small>${esc(Steps.label(n))} · ${esc(n.out)}</small>${CycleEditor.next(n)?'<b>Update available</b>':''}${displayState(n)?badge(displayState(n).status):''}</button>`
+      `<button class="item ${selection===n.id?'active':''} ${CycleEditor.chosen(n.id)?'member':''}" ${locked?'':'aria-haspopup="menu" aria-keyshortcuts="Shift+F10"'} aria-pressed="${selection===n.id}" data-node="${esc(n.id)}">${tile(n.kind)}<span class="grow cut">${esc(stepTitle(n))}</span><small>${esc(Steps.label(n))} · ${esc(n.out)}</small>${CycleEditor.next(n)?'<b>Update available</b>':''}${displayState(n)?badge(displayState(n).status):''}</button>`
     ).join('')+'<hr><h2>Wires</h2>'+graph.edges.map((e,i)=>
       `<button class="item ${selection===i?'active':''} ${CycleEditor.issuesFor(e)?'brokenWire':''}" aria-pressed="${selection===i}" data-edge="${i}">${esc(e.from+(e.outlet?'.'+e.outlet:'')+' → '+e.to+'.'+CycleEditor.inputLabel(e))}<span class="grow"></span>${esc(e.when)}</button>`
     ).join('')+Returns.outlineMarkup(revisions,selection);
@@ -578,7 +578,7 @@ function rewire(index,from,to,changes={}){
   selection=index;
 }
 function startPointer(e){
-  if(e.button!==0||drag) return;
+  if(e.button!==0||e.ctrlKey||drag) return;
   e.preventDefault();
   const box=e.target.closest('[data-node]'),line=e.target.closest('[data-edge]');
   const id=box?.dataset.node;
@@ -2315,15 +2315,23 @@ async function startDialog(){
   if(typeof EmptyCanvas!=='undefined'&&EmptyCanvas.guide('run')) return;
   return showRunSheet(graph);
 }
-async function showRunSheet(definition,prior=null){
+async function showRunSheet(definition,prior=null,through=null){
   const scope=epoch,rev=revision,draft=snapshot;
   const currentSheet=()=>scope===epoch&&rev===revision&&
+    (!through||(through.current()&&!parents.length&&!repair))&&
     (!prior||(snapshot===draft&&sameReplay(prior,run)&&!acting));
-  const {effects,digest,plan}=await api('validate',{graph:definition});
+  const result=through?await api('run-to-plan',{graph:definition,target:through.id}):
+    await api('validate',{graph:definition});
+  const {effects,digest,plan}=result;
   if(!currentSheet()||$('modal')?.open) return;
   if(prior&&digest!==prior.digest) throw Error('The saved graph could not be verified. No run started.');
+  if(through){
+    if(result.target!==through.id||!result.graph?.nodes?.some(n=>n.id===through.id))
+      throw Error('Could not verify the selected step. No run started.');
+    definition=result.graph;
+  }
   const inputs=definition.nodes.filter(n=>n.kind==='input');
-  const sample=!prior&&!effects.length&&GraphLibrary.sample?.(digest);
+  const sample=!through&&!prior&&!effects.length&&GraphLibrary.sample?.(digest);
   const value=n=>!sample?'':n.out==='text'?sample.inputs[n.id]:JSON.stringify(sample.inputs[n.id]);
   const copied=prior?inputs.filter(n=>!Object.hasOwn(plan.collections,n.id)&&
     Object.hasOwn(prior.replayInputs,n.id)&&typeof prior.replayInputs[n.id]==='string'):[];
@@ -2336,7 +2344,11 @@ async function showRunSheet(definition,prior=null){
     id:'grant'+i,name,label:name==='inference'?'Allow Codex requests for this run':'Allow '+name+' for this run'
   }));
   if(credits) permissions.push({id:'grantCredits',name:'usageCredits',label:'Allow Codex credit use after included usage runs out'});
-  modal((prior?'Run again · ':'Run ')+definition.name,'<div id="runSheet"><div id="runBody">'+
+  modal(through?'Run to here · '+node(through.id,definition).label:(prior?'Run again · ':'Run ')+definition.name,
+    '<div id="runSheet"><div id="runBody">'+
+    (through?'<section class="replayNotice"><strong>New run through '+esc(through.id)+'</strong>'+
+      '<p>Only this step and its dependencies are included. Earlier results are not reused. Conditions can still skip steps.</p>'+
+      '<small>Source graph · '+esc(result.originalDigest.slice(0,12))+'</small></section>':'')+
     (prior?'<section class="replayNotice"><strong>New run from '+esc(prior.id)+'</strong>'+
       '<p>Edit the recorded inputs below. The previous run and your draft stay unchanged. Permissions and file selections do not carry over.</p>'+
       (omitted.length?'<p>Supply again · '+esc(omitted.map(n=>n.label).join(', '))+'</p>':'')+
@@ -2345,7 +2357,7 @@ async function showRunSheet(definition,prior=null){
       (sample?'<p>Offline example · '+esc(sample.summary)+' Edit these values or use them as shown.</p>':'')+
       inputFields(inputs,plan.collections,value)+'</section>':'')+
     '<section class="runSection">'+planSummary(plan,definition,
-      (prior?'Recorded graph':'Current graph')+' · '+digest.slice(0,12))+'</section>'+
+      (through?'Included steps':prior?'Recorded graph':'Current graph')+' · '+digest.slice(0,12))+'</section>'+
     (inference?'<section class="runSection">'+field('callLimit','Maximum model attempts for this run',String(plan.turns))+
       '<p>Retries, revisions and failed attempts count. Set 0 to stop before a model step. Local steps can still run. You can add attempts later or cancel.</p></section>':'')+
     '<section class="runSection">'+(permissions.length?'<h3>Permissions for this run</h3>':'')+
@@ -2976,7 +2988,10 @@ function key(e){
   const index=e.target.closest('[data-edge]')?.dataset.edge;
   const focused=id??(index===undefined?selection:Number(index));
   const inGraph=e.target.closest('#stage,#outline');
-  if(inGraph&&id&&snapshot&&(k==='contextmenu'||(k==='f10'&&e.shiftKey))) return forkContext(e,id);
+  if(inGraph&&id&&(k==='contextmenu'||(k==='f10'&&e.shiftKey))){
+    if(snapshot) return forkContext(e,id);
+    if(!locked) return CycleEditor.actions(e,id);
+  }
   if(e.target.closest('[data-return]')&&['backspace','delete','p'].includes(k)){e.preventDefault();return;}
   if(inGraph&&k==='p'&&!locked&&typeof focused==='string'){e.preventDefault();CycleEditor.begin(focused);return;}
   if(['backspace','delete'].includes(k)){
@@ -3078,7 +3093,7 @@ function openCommands(){
 }
 
 function shortcuts(){
-  modal('Keyboard shortcuts','<pre>⌘ K          Find commands and nodes\n⌘ I          Decision inbox\n⌘ S          Save graph\n⇧ ⌘ S        Save As…\n⌘ ,          Settings\n⌘ Z          Undo\n⇧ ⌘ Z        Redo\nN            Add node\nO            Canvas or outline\nF            Fit graph\n+ / −        Zoom\nArrows       Move node or browse outline\n⇧ Arrows     Move 10 pixels\nShift F10    Fork a completed local step\nDelete       Remove selection\nEsc          Cancel or deselect</pre><p>Drag the background or scroll to pan. Pinch to zoom. Drag an output onto a node, or use Connect in the inspector. Drag the input end of a selected wire to move it.</p>');
+  modal('Keyboard shortcuts','<pre>⌘ K          Find commands and nodes\n⌘ I          Decision inbox\n⌘ S          Save graph\n⇧ ⌘ S        Save As…\n⌘ ,          Settings\n⌘ Z          Undo\n⇧ ⌘ Z        Redo\nN            Add node\nO            Canvas or outline\nF            Fit graph\n+ / −        Zoom\nArrows       Move node or browse outline\n⇧ Arrows     Move 10 pixels\nShift F10    Step actions or fork a completed local step\nDelete       Remove selection\nEsc          Cancel or deselect</pre><p>Drag the background or scroll to pan. Pinch to zoom. Drag an output onto a node, or use Connect in the inspector. Drag the input end of a selected wire to move it.</p>');
 }
 window.studioUpdateReadiness=async()=>{
   document.activeElement?.blur();

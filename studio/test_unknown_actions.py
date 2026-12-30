@@ -81,6 +81,7 @@ class UnknownActions(unittest.TestCase):
     def open_host(self):
         host = app.Studio(self.home)
         self.addCleanup(host.stop)
+        host.inspect_clients = lambda: dict(complete=True, apps=0, workers=0, schedulers=0)
         host.confirm_unknown = Mock(return_value=True)
         self.assertIsInstance(host.invoke, provider.Selected)
         self.assertEqual((host.invoke.reserve, host.invoke.credits), (0, False))
@@ -95,6 +96,33 @@ class UnknownActions(unittest.TestCase):
 
     def record(self, ticket):
         return self.local('record', ticket=ticket, clientsClosed=True, permanent=True)
+
+    def test_visible_activity_in_any_snapshot_blocks_the_decision(self):
+        ok = self.host.inspect_clients()
+        for position in range(3):
+            for issue in [dict(apps=1), dict(workers=2), dict(schedulers=1), dict(complete=False)]:
+                self.host.confirm_unknown.reset_mock()
+                self.host.inspect_clients = Mock(side_effect=[ok]*position + [dict(ok, **issue)])
+                preview = self.local('preview')
+                self.assertEqual(preview['canConfirm'], position != 0)
+                with self.assertRaisesRegex(ValueError, 'No decision recorded'):
+                    self.record(preview['ticket'])
+                self.assertEqual(self.host.confirm_unknown.call_count, int(position == 2))
+                self.assertEqual(self.host.inspect_clients.call_count, position+1)
+                with self.assertRaises(ValueError):
+                    self.record(preview['ticket'])
+                self.assertFalse(self.archive.exists())
+                self.assertEqual(guard.inspect_pending(), self.pending)
+                self.assertEqual(self.originals(), self.before)
+
+    def test_without_a_native_scanner_there_is_no_attestation(self):
+        self.host.inspect_clients = None
+        preview = self.local('preview')
+        self.assertIs(preview['canConfirm'], False)
+        self.assertIs(preview['clients']['complete'], False)
+        with self.assertRaises(ValueError):
+            self.record(preview['ticket'])
+        self.host.confirm_unknown.assert_not_called()
 
     def test_local_confirmation_decline_consumes_ticket(self):
         with self.assertRaises(ValueError):

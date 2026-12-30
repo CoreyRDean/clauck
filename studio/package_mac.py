@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FILES = [
     'studio/unknown_actions.py', 'studio/test_unknown_actions.py',
     'studio/decision_contract.py', 'studio/test_decision_contract.py',
+    'studio/quiescence.py', 'studio/test_quiescence.py',
     'studio/unknown_native.py', 'studio/test_unknown_native.py',
     'studio/unknown_snapshot.py', 'studio/test_unknown_snapshot.py',
     'studio/unknown_store.py', 'studio/test_unknown_store.py',
@@ -62,6 +63,7 @@ FILES = [
     'studio/archive_reader.py', 'studio/test_archive_reader.py', 'studio/web/archive.js',
     'studio/web/roadmap.js', 'studio/web/roadmap.css',
     'studio/audit.py', 'studio/app.py', 'studio/examples.py', 'studio/builder.py',
+    'studio/run_to.py', 'studio/test_run_to.py',
     'studio/rerun_node.py', 'studio/test_rerun_node.py',
     'studio/retention.py', 'studio/test_retention.py',
     'studio/delivery.py', 'studio/inspection.py', 'studio/engine.py', 'studio/graph.py', 'studio/program.py',

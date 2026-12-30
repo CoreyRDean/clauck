@@ -10,3 +10,6 @@
 #unknownPanel pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow:auto}
 #unknownPanel button,#unknownReview{white-space:normal;min-height:36px;max-width:100%}
 #unknownReview{margin-top:.6rem}
+#unknownPanel .unknownBlockers{padding:.75rem 1rem .75rem 2rem;background:var(--wash);border:1px solid var(--line);border-radius:10px}
+#unknownPanel .unknownBlockers li+li{margin-top:.45rem}
+#unknownPanel #unknownRefresh{margin-top:.75rem}

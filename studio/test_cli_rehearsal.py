@@ -27,6 +27,19 @@ class RehearsalCLI(unittest.TestCase):
         self.flags = ['rehearse', '--graph', str(self.file), '--input', '-']
         self.data = {'graph': '  Private input  '}
 
+    def test_plan_without_reading_piped_input_or_creating_a_workspace(self):
+        plan = ['run-to-plan', '--graph', str(self.file), '--target', 'trim']
+        result = json.loads(self.invoke(*plan, '--json', data='invalid stdin'))
+        self.assertEqual([n['id'] for n in result['graph']['nodes']], ['graph','trim'])
+        self.assertEqual(result, json.loads(self.invoke('run-to-plan', '--json',
+                                                       data=dict(graph=self.graph, target='trim'))))
+        view = self.invoke(*plan, '--summary')
+        self.assertIn('through trim', view)
+        self.assertIn('No steps ran', view)
+        self.assertNotIn('Private label', view)
+        for bad in [plan[:-2], plan + ['--target','graph'], plan + ['--input','-']]:
+            self.assertIn('run-to-plan', self.invoke(*bad, code=1))
+
     def invoke(self, *flags, data=None, code=0):
         out, err = io.StringIO(), io.StringIO()
         raw = data if type(data) is str else json.dumps(self.data if data is None else data)

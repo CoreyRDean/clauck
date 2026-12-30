@@ -481,19 +481,96 @@ const CycleEditor=(()=>{
       draw();
     });
   }
+  // Keep the saved-run fork separate. This menu is for editable steps only.
+  let dismissMenu,menuVersion=0;
+  function actions(e,id){
+    e.preventDefault();
+    if(e.repeat||e.isComposing||locked||snapshot||drag||$('modal').open||!finishInspectorEdit()) return;
+    dismissMenu?.();
+    const anchor=e.target.closest('[data-node]'),surface=e.target.closest('#stage,#outline');
+    const step=node(id);
+    if(!step||!anchor?.isConnected||!surface) return;
+    if(branch) return notify('Finish or cancel packaging before choosing another action.');
+    const scope=epoch,rev=revision,version=++menuVersion;
+    const current=()=>version===menuVersion&&scope===epoch&&rev===revision&&
+      !locked&&!snapshot&&!branch&&node(id)===step;
+    const blocked=parents.length?'Return to the main graph first.':repair?'Repair the graph first.':'';
+    const noBranch=saving?'Wait for the save to finish.':
+      step.kind==='input'&&!graph.edges.some(edge=>edge.from===id)?'Connect a step to this input first.':'';
+    const items=[
+      ['play','Run to here',blocked||'Review inputs and permissions for a new run.',!blocked,
+        ()=>showRunSheet(copy(graph),null,{id,current})],
+      ['check','Try this step safely',blocked||'Use samples without model calls or a new run.',
+        !!globalThis.Rehearsal?.available(),()=>Rehearsal.open(id)],
+      ['cycle','Package a branch',noBranch||'Choose steps to reuse in a Cycle.',!noBranch,()=>begin(id)]
+    ];
+    const menu=document.createElement('div');
+    menu.id='nodeActions';
+    menu.setAttribute('role','menu');
+    menu.setAttribute('aria-label','Actions for '+step.label);
+    menu.innerHTML='<div class="cut" aria-hidden="true">'+esc(step.label)+'</div>'+
+      items.map(([symbol,label,hint,enabled],i)=>
+        '<button type="button" role="menuitem" tabindex="-1" aria-label="'+label+'" aria-describedby="actionHint'+i+'" aria-disabled="'+!enabled+'">'+
+        icon(symbol,17)+'<span>'+label+'<small id="actionHint'+i+'">'+hint+'</small></span></button>').join('');
+    document.body.append(menu);
+    const bounds=surface.getBoundingClientRect(),card=anchor.getBoundingClientRect();
+    const keyboard=!!e.key||(!e.clientX&&!e.clientY);
+    const x=Math.max(0,bounds.left)+4,y=Math.max(0,bounds.top)+4;
+    const right=Math.min(innerWidth,bounds.right)-4,bottom=Math.min(innerHeight,bounds.bottom)-4;
+    menu.style.maxWidth=Math.max(1,right-x)+'px';
+    menu.style.maxHeight=Math.max(1,bottom-y)+'px';
+    menu.style.left=Math.max(x,Math.min(keyboard?card.left+16:e.clientX,right-menu.offsetWidth))+'px';
+    menu.style.top=Math.max(y,Math.min(keyboard?card.top+24:e.clientY,bottom-menu.offsetHeight))+'px';
+
+    const buttons=[...menu.querySelectorAll('button')],events=new AbortController();
+    function close(restore=false){
+      events.abort();
+      dismissMenu=null;
+      menu.remove();
+      if(restore) (anchor.isConnected?anchor:surface).focus({preventScroll:true});
+    }
+    dismissMenu=close;
+    buttons.forEach((button,i)=>{
+      button.onclick=guard(()=>{
+        if(!menu.isConnected||!items[i][3]) return;
+        close(true);
+        if(!current()||$('modal').open) return;
+        return items[i][4]();
+      });
+    });
+    menu.onkeydown=event=>{
+      event.stopPropagation();
+      if(event.isComposing) return;
+      const key=event.key,index=buttons.indexOf(document.activeElement);
+      if(key==='Tab') return close(true);
+      if(['Enter',' '].includes(key)){
+        if(event.repeat) event.preventDefault();
+        return;
+      }
+      event.preventDefault();
+      if(key==='Escape') return close(true);
+      if(key==='Home'||key==='End') buttons[key==='Home'?0:buttons.length-1].focus();
+      if(key==='ArrowDown'||key==='ArrowUp')
+        buttons[(index+(key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus();
+    };
+    const options={capture:true,signal:events.signal};
+    for(const type of ['pointerdown','focusin','scroll'])
+      window.addEventListener(type,event=>{if(!menu.contains(event.target)) close();},options);
+    for(const type of ['blur','resize']) window.addEventListener(type,()=>close(),{signal:events.signal});
+    (buttons.find((_,i)=>items[i][3])||buttons[0]).focus({preventScroll:true});
+  }
   function init(){
     for(const el of [$('stage'),$('outline')]){
       el.oncontextmenu=guard(e=>{
         const id=e.target.closest('[data-node]')?.dataset.node;
         if(id&&locked&&snapshot) return forkContext(e,id);
         if(!id||locked) return;
-        e.preventDefault();
-        begin(id);
+        return actions(e,id);
       });
     }
     window.addEventListener('focus',refresh);
   }
-  return {init,refresh,outputOf,ports,returnValue,wireType,summary,mount,begin,panel,toggle,next,editNext,
+  return {init,refresh,actions,outputOf,ports,returnValue,wireType,summary,mount,begin,panel,toggle,next,editNext,
     inputLabel,inputField,aliasSummary,changedVersion,issuesFor,selectOutlet,track,remember,review,
     reset:()=>{branch=null;},active:()=>!!branch,chosen:id=>!!branch?.keys.has(id)};
 })();

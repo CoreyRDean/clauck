@@ -30,14 +30,14 @@ def request(data):
     spec.require(('inputs' in data) != ('rawInputs' in data), 'Choose one input format.')
     spec.require(not ('samples' in data and 'rawSamples' in data), 'Choose one sample format.')
     # Raw JSON fields are escaped in the envelope. Charge the 2 MB input
-    # budget only after parsing, in preview().
+    # budget only after parsing, in _preview().
     if 'rawInputs' in data or 'rawSamples' in data:
         spec.require(len(spec.encode(data)) <= REQUEST_BYTES, 'Invalid request size')
-    g = data['graph']
+    target = data.get('target')
+    g, ranks = _prepare(data['graph'], target)
     inputs = data.get('inputs')
     samples = data.get('samples')
     if 'rawInputs' in data:
-        spec.validate(g)
         raw = _mapping(data['rawInputs'], 'inputs', raw=True)
         # A single step can be tried without unrelated inputs.
         subset = [n for key, n in spec.input_nodes(g).items() if key in raw]
@@ -50,7 +50,7 @@ def request(data):
                 samples[key] = spec.loads(text)
             except (ValueError, RecursionError):
                 raise ValueError('Check the sample JSON for ' + key[:48] + '.') from None
-    return preview(g, inputs, target=data.get('target'), samples=samples)
+    return _preview(g, inputs, target, samples, ranks)
 
 
 def _dependencies(plan, key):
@@ -177,10 +177,39 @@ def _report(plan, states, target):
     return dict(mode='rehearsal', target=target, status=status, simulated=simulated, steps=steps)
 
 
+def _prepare(g, target):
+    """An unwired Check elsewhere on the canvas cannot affect the selected step."""
+    ranks = {}
+    inspection.safe_numbers(g)
+    if spec.slug(target) and type(g) is dict and type(g.get('nodes')) is list and type(g.get('edges')) is list:
+        # Charge the original bytes before setting aside any unfinished steps.
+        spec.require(len(spec.encode(g)) <= spec.LIMIT, 'Graph exceeds 2 MB')
+        wired = {e[k] for e in g['edges'] if type(e) is dict
+                 for k in ('from', 'to') if spec.slug(e.get(k))}
+        isolated = [n for n in g['nodes'] if type(n) is dict and n.get('kind') == 'check'
+                    and spec.slug(n.get('id')) and n['id'] != target and n['id'] not in wired]
+        if isolated:
+            for n in isolated:
+                spec.shape(n.get('config'), 'op arg', n['id'] + ' config')
+                spec.require(spec.string(n['config']['op']) and type(n['config']['arg']) is str,
+                             n['id'] + ': check operation and argument')
+            omitted = {id(n) for n in isolated}
+            # Reserve the same IDs, coordinates and expanded node budget. These
+            # stand-ins never reach input parsing, planning or execution.
+            counted = [dict(n, kind='input', config={}) if id(n) in omitted else n for n in g['nodes']]
+            spec.validate(dict(g, nodes=counted), step_ranks=ranks)
+            return dict(g, nodes=[n for n in g['nodes'] if id(n) not in omitted]), ranks
+    spec.validate(g, step_ranks=ranks)
+    return g, ranks
+
+
 def preview(graph, inputs, *, target=None, samples=None):
     """Try all steps or one top-level step and its prerequisites without dispatch."""
-    ranks = {}
-    spec.validate(inspection.safe_numbers(graph), step_ranks=ranks)
+    g, ranks = _prepare(graph, target)
+    return _preview(g, inputs, target, samples, ranks)
+
+
+def _preview(graph, inputs, target, samples, ranks):
     roots = spec.input_nodes(graph)
     _mapping(inputs, 'inputs')
     spec.require(inputs.keys() <= roots.keys(), 'Check the input names.')

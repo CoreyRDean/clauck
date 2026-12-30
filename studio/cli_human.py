@@ -75,6 +75,11 @@ def _run(report):
     yield 'Omit --summary for output values and error details. These can contain private data.'
 
 
+def _through(result):
+    yield 'New run through ' + _line(result['target']) + '. Conditions can skip the target.'
+    yield from _validate(result, result['graph'])
+
+
 def _provider(info):
     yield 'Local Codex policy. Studio did not check account availability.'
     if info.get('reason') or info.get('configured') is not True:
@@ -113,7 +118,7 @@ def _open(result):
         yield 'Studio could not verify that this decision is still pending.'
 
 
-_VIEWS = {'run': _run, 'rehearse': _rehearse, 'describe': _describe, 'provider': _provider,
+_VIEWS = {'run-to-plan': _through, 'run': _run, 'rehearse': _rehearse, 'describe': _describe, 'provider': _provider,
           'handoff-submit': _submit, 'handoff-list': _list, 'handoff-open': _open}
 COMMANDS = frozenset(_VIEWS) | {'validate'}
 

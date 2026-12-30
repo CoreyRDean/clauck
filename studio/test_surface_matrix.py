@@ -15,10 +15,12 @@ import cli
 import mcp
 import packet
 import workspace
+import unknown_actions
 
 
 BRIDGE_ONLY = {'capabilities'}
-WINDOW_POST = {'fork-preview', 'fork-stage', 'operator-note', 'reference-preview', 'provider-ack', 'provider-hold', 'provider-compare', 'provider-reserve', 'save-appearance'}
+WINDOW_POST = {'unknown-preview', 'unknown-record', 'unknown-live', 'unknown-rehearse',
+               'fork-preview', 'fork-stage', 'operator-note', 'reference-preview', 'provider-ack', 'provider-hold', 'provider-compare', 'provider-reserve', 'save-appearance'}
 WINDOW_GET = {'activity', 'bootstrap'}
 CLI_ONLY = set("""
 status select-provider draft-list draft-load draft-save draft-delete defer baseline report
@@ -28,7 +30,7 @@ catalog-connect catalog-disconnect publish-preview publish-status publish-submit
 """.split())
 # Review every new tool, even if the registry assigns a familiar mode.
 SHARED = set("""
-graph-list graph-read graph-edit validate rehearse pin parse script-config form contract capture
+graph-list graph-read graph-edit validate rehearse run-to-plan pin parse script-config form contract capture
 consumers extract-preview updates update-preview update-readiness legacy-preview provider
 build-check proposals proposal inbox read decision handoff-list handoff-open preview-answers
 run-roadmap inspect-evidence reconcile schedule-list schedule-preview catalog-search
@@ -49,7 +51,8 @@ def routes(method, expression):
             found.add(ast.literal_eval(value))
         elif isinstance(item.ops[0], ast.In):
             if isinstance(value, ast.Attribute) and value.attr == 'OPS':
-                found.update(workspace.OPS)
+                source = {'workspace': workspace, 'unknown_actions': unknown_actions}[value.value.id]
+                found.update(source.OPS)
             else:
                 found.update(ast.literal_eval(value))
     return found

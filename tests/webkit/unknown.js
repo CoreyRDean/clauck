@@ -8,6 +8,11 @@ await until(() => find('#stepPath')?.textContent === 'label' && find('#unknownRe
 check(find('#panel .runID').textContent === id && !find('#cmd-retry') &&
       /replay blocked/i.test(find('#panel').innerText), 'Wrong run or replay offered');
 press('unknownReview');
+await until(()=>find('#unknownRefresh')&&find('.unknownBlockers'),'No client guidance');
+check(!find('#unknownClosed')&&!find('#unknownRecord')&&
+      find('.unknownBlockers').children.length===3&&/start again while idle/.test(find('#unknownPanel').innerText),
+      'Clients can be ignored or the scheduler is not explained');
+press('unknownRefresh');
 
 async function submitReview() {
   await until(() => find('dialog[open] #unknownClosed:not(:disabled)'), 'Missing fresh review');

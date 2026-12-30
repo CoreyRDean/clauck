@@ -95,6 +95,7 @@ class Studio:
         self.stopping = False
         self.previews = {}
         self.review_nonce = secrets.token_hex(32)
+        self.inspect_clients = None
         self.confirm_unknown = None
         self.unknown_review = None
         self.changed = threading.Condition(self.mutex)
@@ -405,6 +406,9 @@ class Studio:
             graph.require(event['seq'] == seq and note is not None, 'This note is unavailable.')
             privacy.screen(note)
             return dict(note=note)
+        if op == 'run-to-plan':
+            import run_to
+            return run_to.plan(data)
         if op == 'rehearse':
             return rehearsal.request(data)
         if op == 'reference-preview':
@@ -1009,7 +1013,9 @@ def main():
     if args.watch_stdin and args.no_open and args.home == HOME and not args.native_trial:
         import update_mac
         if Path(__file__).resolve() == update_mac.TARGET / 'Contents/Resources/studio/app.py':
+            import quiescence
             import unknown_native
+            studio.inspect_clients = quiescence.inspect
             studio.confirm_unknown = unknown_native.confirm
     with Server(('127.0.0.1', args.port), Handler) as server:
         server.studio = studio

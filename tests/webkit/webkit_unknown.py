@@ -21,14 +21,14 @@ def fixture(app, home, refused, deny):
     store.mkdir(mode=0o700)
     stack = ExitStack()
     calls, prompts, previews, outputs = [], [], [], []
-    expected = ['unknown-preview', 'unknown-record'] * 2 + ['unknown-rehearse']
+    expected = ['unknown-preview'] + ['unknown-preview', 'unknown-record'] * 2 + ['unknown-rehearse']
 
     def snapshot(root):
         return {p.name: p.read_bytes() for p in root.iterdir() if p.is_file()}
 
     def confirm(summary):
         if (summary != dict(base, markerHash=app.graph.digest(pending), snapshotHash=checksum)
-                or snapshot(store) != prior or len(calls) != 2 * (len(prompts) + 1)):
+                or snapshot(store) != prior or len(calls) != 1 + 2 * (len(prompts) + 1)):
             refused.append('unexpected native confirmation')
             return False
         prompts.append(summary)
@@ -62,7 +62,7 @@ def fixture(app, home, refused, deny):
             return view
 
         def verify_unknown(self, result):
-            if (calls != expected or len(prompts) != 2 or len(set(previews)) != 2
+            if (calls != expected or len(prompts) != 2 or len(set(previews)) != 3
                     or len(outputs) != 1 or self.active or snapshot(self.runs) != original
                     or any((folder / k).read_bytes() != v for k, v in choices.items())):
                 raise ValueError('Expected two independent reviews and no changes to run or provider choice')
@@ -115,6 +115,9 @@ def fixture(app, home, refused, deny):
         checksum = run['checksum']
         base = dict(id=key, seq=seq, digest=run['digest'])
         studio = UnknownFixture(folder)
+        studio.inspect_clients = lambda: (dict(complete=True, apps=3, workers=3, schedulers=1)
+                                         if len(calls) == 1 else
+                                         dict(complete=True, apps=0, workers=0, schedulers=0))
         studio.confirm_unknown = confirm
         if not isinstance(studio.invoke, provider.Selected) or studio.invoke.reserve or studio.invoke.credits:
             raise ValueError('Expected saved personal choice with 0% reserve and credits off')

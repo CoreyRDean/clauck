@@ -1,5 +1,11 @@
 # Studio changes
 
+## 0.1.12 · Mac preview · build 13
+
+- See other known Studio apps, workers and loaded background jobs before a permanent hold decision. Check again after you close them. If the check is incomplete or finds activity, confirmation remains unavailable. The check stops nothing. A snapshot can miss custom launchers or a later start.
+- Right-click a step or press Shift–F10 to choose **Run to here**, **Try this step safely** or **Package a branch**. Run to here opens a new run setup with that step and its prerequisites. Review permissions before starting. A conditional branch can still skip the step.
+- Try an individual step while an unrelated Check has no wires. Running the graph still requires valid connections.
+
 ## 0.1.11 · Mac preview · build 12
 
 - In Runs, select an uncertain model step whose later retry stopped locally. Review permanent hold offers a separate Mac confirmation. Recording that the result is permanently unknown preserves the original evidence and blocks replay. It keeps Codex requests and model schedules on hold.

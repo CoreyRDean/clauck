@@ -37,6 +37,7 @@ Examples
   clauck studio validate --graph cycle.json
   clauck studio rehearse --summary --graph cycle.json --input inputs.json
   clauck studio rehearse --graph cycle.json --input - --target title
+  clauck studio run-to-plan --graph cycle.json --target title --summary
   clauck studio run --graph cycle.json --input inputs.json
   clauck studio --json graph-edit --input edit.json
   clauck studio ask --graph cycle.json < request.txt
@@ -121,14 +122,14 @@ def parser():
     p.add_argument('--next', action='store_true',
                    help='Wrap one operation in JSON with result and optional read-only nextSteps.')
     p.add_argument('--summary', action='store_true',
-                   help='Show a short report for validate, rehearse, run, describe, provider, '
+                   help='Show a short report for validate, rehearse, run-to-plan, run, describe, provider, '
                         'handoff-submit, handoff-list or handoff-open.')
     p.add_argument('--stable', action='store_true',
                    help='Sort run report keys and omit the unique run ID for comparisons.')
     p.add_argument('--input', '-i', action=FileOrTarget, metavar='FILE', help='Read FILE or - for standard input.')
     p.add_argument('--graph', action=FileOrTarget, type=Path, metavar='FILE', help='Supply a Cycle from a JSON file.')
     p.add_argument('--target', action=FileOrTarget, metavar='ID',
-                   help='Rehearse one top-level step and its prerequisites with --graph.')
+                   help='Choose a step with --graph for rehearse or run-to-plan.')
     p.add_argument('--max-nodes', type=int, metavar='N',
                    help='Limit expanded nodes for run (1 to 256, default 256).')
     p.add_argument('--call-limit', type=int, metavar='0',
@@ -140,8 +141,12 @@ def parser():
 
 
 def check_options(args):
-    if args.target is not None and (args.command != 'rehearse' or args.graph is None or not args.target.strip()):
-        raise ValueError('Use --target ID with rehearse --graph FILE.')
+    if args.target is not None and (args.command not in ('rehearse', 'run-to-plan')
+                                    or args.graph is None or not args.target.strip()):
+        raise ValueError('Use --target ID with rehearse or run-to-plan and --graph FILE.')
+    if args.command == 'run-to-plan' and (getattr(args, 'repeated', False) or
+            (args.graph is not None and (args.input is not None or args.graph == Path('-') or args.target is None))):
+        raise ValueError('Use run-to-plan --graph cycle.json --target ID or supply one request via --input.')
     if args.command == 'rehearse':
         if getattr(args, 'repeated', False):
             raise ValueError('Supply each rehearsal option only once.')
@@ -199,8 +204,11 @@ def object_input(text):
 
 
 def arguments(args):
-    raw = read_input(args.input)
-    if args.command == 'ask' and args.graph is not None:
+    direct = args.command == 'run-to-plan' and args.graph is not None
+    raw = None if direct else read_input(args.input)
+    if direct:
+        data = dict(target=args.target)
+    elif args.command == 'ask' and args.graph is not None:
         data = {'intent': raw}
     elif args.input is None and not raw:
         data = {}

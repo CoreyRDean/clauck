@@ -19,6 +19,59 @@ def tidy():
 
 
 class Rehearsal(unittest.TestCase):
+    def test_equals_ignores_only_an_unrelated_unwired_check(self):
+        g = cycle('Try equals', [
+            node('word', 'Word', 'input', 0),
+            node('equal', 'Equals text', 'script', 1, out='boolean', op='equals', arg='mint')
+        ], [('word', 'equal')])
+        g['nodes'].insert(0, node('check', 'Check', 'check', 2, op='nonempty', arg=''))
+        original = copy.deepcopy(g)
+        request = dict(graph=g, rawInputs={'word': 'mint'}, target='equal')
+        with patch('engine.Engine', side_effect=AssertionError), patch('intake.capture', side_effect=AssertionError):
+            result = rehearsal.request(request)
+            self.assertEqual(result['status'], 'completed')
+            self.assertEqual([s['id'] for s in result['steps']], ['word', 'equal'])
+            self.assertIs(result['steps'][-1]['output'], True)
+            self.assertIs(rehearsal.preview(g, {'word': 'tea'}, target='equal')['steps'][-1]['output'], False)
+        self.assertEqual(g, original)
+        for target in (None, 'check'):
+            with self.assertRaisesRegex(ValueError, 'check: connect an input'):
+                rehearsal.request(dict(request, target=target))
+        with self.assertRaisesRegex(ValueError, 'check: connect an input'):
+            graph.validate(g)
+        for change in [{'grants': ['inference']}, {'rawInputs': {'check': 'mint'}}, {'target': 'missing'}]:
+            with self.assertRaises(ValueError):
+                rehearsal.request({**request, **change})
+        g['edges'][0]['from'] = 'check'
+        with self.assertRaisesRegex(ValueError, 'check: connect an input'):
+            rehearsal.request(request)
+        g['edges'][0]['from'] = 'word'
+        g['edges'].append({'from':'word', 'to':'check', 'port':'word', 'type':'text', 'when':'always'})
+        self.assertEqual(rehearsal.request(dict(request, target=None))['status'], 'completed')
+
+    def test_unwired_check_still_costs_bytes_and_expanded_nodes(self):
+        child = cycle('Inner', [node('value', 'Value', 'input', 0)], [])
+        g = cycle('Outer', [node('word', 'Word', 'input', 0),
+                            node('nested', 'Nested', 'cycle', 1, pin=graph.digest(child))],
+                  [('word', 'nested')], [child])
+        loose = node('check', 'Check', 'check', 2, op='nonempty', arg='')
+        g['nodes'].append(loose)
+        with patch.object(graph, 'LIMIT', len(graph.encode(g))-1), self.assertRaisesRegex(ValueError, 'Graph exceeds'):
+            rehearsal.preview(g, {}, target='word')
+        g['nodes'].append(loose.copy())
+        with self.assertRaisesRegex(ValueError, 'duplicate node ID'):
+            rehearsal.preview(g, {}, target='word')
+        g['nodes'].pop()
+        g['nodes'].extend(dict(loose, id='check'+str(i)) for i in range(252))
+        self.assertEqual(rehearsal.preview(g, {'word':'ok'}, target='word')['status'], 'completed')
+        g['nodes'].append(dict(loose, id='overflow'))
+        with self.assertRaisesRegex(ValueError, '256 expanded nodes'):
+            rehearsal.preview(g, {}, target='word')
+        g['nodes'].pop()
+        child['name'] = 'Changed'
+        with self.assertRaisesRegex(ValueError, 'changed package'):
+            rehearsal.preview(g, {}, target='word')
+
     def test_target_and_partial_inputs_without_any_dispatch(self):
         g = tidy()
         g['nodes'].reverse()

@@ -52,14 +52,32 @@ window.UnknownHold=(()=>{
         const effect='<p>The earlier request may have used allowance or credits. The separate hold has no run ID. Its time cannot link it to this run.</p>'+
           '<p>This decision cannot be undone. It never retries the request, unlocks Codex, authorizes spending or resumes schedules.</p>';
         if(!retired){
-          const allowed=data.canConfirm===true;
-          draw(status('Keep this result permanently unknown?')+
-            effect+'<p><strong>Live testing will still be unavailable.</strong> A separate offline example uses a sample reply. You can close this window and keep the current hold.</p>'+records+'<p>Do not continue if another Clauck app, command-line worker or older scheduler is still running. If unsure, close this review.</p>'+
+          const c=data.clients,counts=['apps','workers','schedulers'];
+          const readable=c&&counts.every(k=>Number.isSafeInteger(c[k])&&c[k]>=0);
+          const complete=readable&&c.complete===true;
+          const seen=readable&&counts.some(k=>c[k]>0);
+          const allowed=data.canConfirm===true&&complete&&!seen;
+          const findings=seen?'<ul class="unknownBlockers">'+
+            (c.apps?'<li>Other Studio apps open · '+c.apps+'</li>':'')+
+            (c.workers?'<li>Other Clauck workers or helpers · '+c.workers+'</li>':'')+
+            (c.schedulers?'<li>Loaded Clauck scheduling or background jobs · '+c.schedulers+'</li>':'')+'</ul>':'';
+          const guide=(seen?findings+
+            (c.apps||c.workers?'<p>Save work in the other copies. Quit them normally and let any remaining workers finish. Keep this copy open.</p>':'')+
+            (c.schedulers?'<p>A loaded scheduler can start again while idle. The older scheduler runs outside Studio. Leave the hold in place while it is loaded.</p>':''):'')+
+            (!complete?'<p>Studio could not complete the local check. Keep the hold in place.</p>':'')+
+            (complete&&!seen?'<p>No other known Clauck client was found in this snapshot. A custom launcher or a later start may be missed. If unsure, keep the hold.</p>':'')+
+            '<details><summary>What Studio checked</summary><p>Studio looks for other copies, common Clauck workers and loaded jobs for this Mac user. It checks again before and after Mac confirmation. It stops nothing and saves no process list.</p></details>';
+          draw(status(allowed?'Keep this result permanently unknown?':seen?'Other Clauck activity detected':'Keep the current hold')+
+            guide+(allowed?'':button('unknownRefresh','Check again'))+effect+
+            '<p><strong>Live testing will still be unavailable.</strong> A separate offline example uses a sample reply. You can close this window and keep the current hold.</p>'+records+
             (allowed?'<label class="unknownCheck"><input id="unknownClosed" type="checkbox" autocomplete="off">'+
               '<span>I closed all other Clauck apps and stopped all Clauck workers and older schedulers.</span></label>'+
               '<p>macOS will ask you to confirm.</p><button id="unknownRecord" type="button" disabled>Keep permanently unknown</button>':
               '<p>Confirmation is unavailable. Keep the hold in place.</p>'));
-          if(!allowed)return;
+          if(!allowed){
+            $('unknownRefresh').onclick=()=>submit('unknown-preview');
+            return;
+          }
           const check=$('unknownClosed'),record=$('unknownRecord');
           check.checked=false;
           check.onchange=()=>{record.disabled=!check.checked;};

@@ -6,7 +6,7 @@ const js=fs.readFileSync(__dirname+'/web/unknown.js','utf8');
 const snapshotHash='a'.repeat(64),markerHash='b'.repeat(64),digest='c'.repeat(64);
 const ticket='d'.repeat(64),next='e'.repeat(64);
 const plan={name:'Three herbs',graphHash:'f'.repeat(64),input:'<input>',expected:'mint',attemptLimit:1,liveAvailable:false,reason:'Hold <active>'};
-const pending={snapshotHash,markerHash,ticket,plan,expiresAt:101,status:'pending',canConfirm:true,rehearsal:'available'};
+const pending={clients:{complete:true,apps:0,workers:0,schedulers:0},snapshotHash,markerHash,ticket,plan,expiresAt:101,status:'pending',canConfirm:true,rehearsal:'available'};
 const retired={...pending,status:'retired',canConfirm:false,ticket:next};
 const base={id:'run',seq:8,digest};
 function fixture(replies,change={}){
@@ -91,4 +91,17 @@ test('a late response cannot reopen a closed dialog',async()=>{
   const f=fixture([new Promise(resolve=>{release=resolve;})]);
   const opening=f.open();f.dom.modal.open=false;release(pending);await opening;
   assert(!f.dom.unknownRecord);assert.equal(f.calls.length,1);
+});
+
+test('activity, missing data or an incomplete scan block confirmation until a fresh review',async()=>{
+  for(const clients of [undefined,null,{...pending.clients,complete:false},{...pending.clients,apps:1},
+      {...pending.clients,workers:2},{...pending.clients,schedulers:1},{...pending.clients,apps:'0'}]){
+    const f=fixture([{...pending,clients},{...pending,ticket:next}]);
+    await f.open();
+    assert(!f.dom.unknownClosed&&!f.dom.unknownRecord);
+    if(clients?.schedulers)assert.match(f.html(),/start again while idle/);
+    await f.dom.unknownRefresh.onclick();
+    assert.equal(f.dom.unknownClosed.checked,false);assert(f.dom.unknownRecord.disabled);
+    assert.deepEqual(f.calls.map(a=>a[0]),['unknown-preview','unknown-preview']);
+  }
 });

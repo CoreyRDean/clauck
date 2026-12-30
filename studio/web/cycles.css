@@ -113,3 +113,18 @@
   .updateWires dl { grid-template-columns: minmax(0, 1fr) }
   .updateWires dd + dt { margin-top: 4px }
 }
+
+#nodeActions {
+  position:fixed;z-index:40;overflow:auto;overscroll-behavior:contain;
+  width:280px;padding:6px;border:1px solid var(--edge);border-radius:12px;
+  color:var(--text);background:var(--surface);box-shadow:var(--shadow)
+}
+#nodeActions > div {padding:4px 10px 7px;color:var(--muted);font-size:12px}
+#nodeActions button {
+  width:100%;justify-content:flex-start;align-items:flex-start;text-align:left;white-space:normal;
+  padding:9px 10px;gap:10px;font-size:13px;font-weight:620
+}
+#nodeActions small {display:block;font-size:12px;font-weight:430;color:var(--muted);margin-top:2px}
+#nodeActions svg {margin-top:2px;color:var(--blue)}
+#nodeActions [aria-disabled=true],#nodeActions [aria-disabled=true] svg {color:var(--muted);cursor:default}
+#nodeActions button:focus-visible {outline-offset:-2px;background:var(--wash)}
