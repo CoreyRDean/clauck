@@ -1,5 +1,14 @@
 # Studio changes
 
+## 0.1.9 · Mac preview · build 10
+
+- Start with your inputs. Open **Run details** for the graph fingerprint and retry rules. Required permissions, possible credit use and attempt limits stay visible.
+- Read recorded answers in question order in **Runs**. See **Full JSON** or **Original text** for exact values. Unmatched output uses the recorded keys or original text.
+- A stopped or rejected run keeps your note in **Log → Whole run**. Only a completed run offers a private evidence ZIP, which includes operator notes.
+- See why a local rehearsal counts a pinned Cycle once. A run shows its inner steps.
+- Check the local evidence behind a blocked model retry. A hold prevents automatic model schedule activation. This build cannot authorize a recovery test or retire an unknown result.
+- A failed update check clears old update information. A missing rollback copy has specific guidance.
+
 ## 0.1.8 · Mac preview · build 9
 
 - Minimize Builder to make room on the canvas. Reopen it with your draft, proposals and hold guidance intact.

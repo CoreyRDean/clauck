@@ -66,6 +66,31 @@ class LocalChannel(unittest.TestCase):
         self.assertEqual(self.channel.status(), dict(previous=None, current=a, update=b))
         self.assertEqual(u.fingerprint(self.target), a['sha256'])
 
+    def test_missing_rollback_has_a_distinct_check_failure(self):
+        from io import StringIO
+        old = self.install()
+        current = self.stage(2)
+        self.channel.apply('update', current['sha256'], old['sha256'])
+        previous = self.channel.archive(old)
+        backup = self.path / 'backup'
+        previous.rename(backup)
+        with self.assertRaises(u.MissingRollback):
+            self.channel.status()
+        with patch.object(u, 'Channel', return_value=self.channel), \
+                patch.object(sys, 'argv', ['update_mac.py', 'check']), \
+                patch.object(sys, 'stderr', StringIO()) as stderr, self.assertRaises(SystemExit) as failure:
+            u.main()
+        self.assertEqual(failure.exception.code, 3)
+        self.assertIn('previous local build', stderr.getvalue())
+        self.assertEqual(u.fingerprint(self.target), current['sha256'])
+        previous.symlink_to(backup)
+        with self.assertRaises(ValueError) as invalid:
+            self.channel.status()
+        self.assertNotIsInstance(invalid.exception, u.MissingRollback)
+        previous.unlink()
+        backup.rename(previous)
+        self.assertEqual(self.channel.status()['previous'], old)
+
     def test_reject_existing_target_bad_pin_and_older_build(self):
         self.target.mkdir()
         item = self.stage(4)

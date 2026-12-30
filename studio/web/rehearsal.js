@@ -78,7 +78,18 @@ globalThis.Rehearsal = (() => {
     }
     return {rawInputs:Object.fromEntries(rawInputs),rawSamples:Object.fromEntries(rawSamples)};
   }
-  function result(data, target, edges) {
+  // Match the run plan on a validated graph. Each repeat includes its body once per round.
+  function runSteps(g) {
+    let total = g.nodes.length;
+    for (const {kind,config} of g.nodes) {
+      if (kind !== 'cycle' && kind !== 'repeat') continue;
+      const rounds = kind === 'repeat' ? config.limit : 1;
+      if (rounds) total += rounds * runSteps(g.packages[config.pin]);
+    }
+    return total;
+  }
+  function result(data, target, g) {
+    const {edges} = g;
     if (data?.mode !== 'rehearsal' || data.target !== target || !states.has(data.status) ||
         !Array.isArray(data.steps) || !data.steps.length ||
         data.steps.some(s => !states.has(s.status)) ||
@@ -98,15 +109,25 @@ globalThis.Rehearsal = (() => {
     const categories = steps.map(category);
     const counts = new Map();
     for (const key of categories) counts.set(key, (counts.get(key) || 0) + 1);
-    const summary = [steps.length + (steps.length === 1 ? ' step' : ' steps')];
+    const complete = data.status === 'completed' && !data.simulated && !issue &&
+      !counts.has('sample') && !counts.has('derived');
+    const skipped = counts.get('skipped') || 0;
+    const summary = [complete ? (steps.length - skipped)+' of '+steps.length+' done' :
+      steps.length + (steps.length === 1 ? ' step' : ' steps')];
+    if (complete && skipped) summary.push(skipped+' skipped');
     for (const [key,[,one,many = one]] of Object.entries(labels)) {
+      if (complete && key === 'skipped') continue;
       const count = counts.get(key);
       if (count) summary.push(count + ' ' + (count === 1 ? one : many));
     }
     const heading = issue ? 'Stopped at '+issue.label :
-      counts.has('skipped') ? 'Some branches were skipped' :
+      data.status === 'skipped' ? 'Selected step skipped' :
       counts.has('sample') || counts.has('derived') ? 'Preview with sample values' : 'Local preview complete';
-    return '<h3>'+esc(heading)+'</h3><p>'+summary.join(' · ')+'</p>'+
+    const total = target === null && steps.length === g.nodes.length ? runSteps(g) : steps.length;
+    const nested = total - steps.length;
+    const note = nested > 0 ? '<p>Each nested Cycle counts once here. Runs also count the '+
+      nested+(nested === 1 ? ' step' : ' steps')+' inside, for '+total+' total.</p>' : '';
+    return '<h3>'+esc(heading)+'</h3><p>'+summary.join(' · ')+'</p>'+note+
       steps.map((s,i) => {
         const key = categories[i], label = labels[key][0];
         const status = key === 'sample' || key === 'derived' ? 'simulated' : s.status;
@@ -191,7 +212,7 @@ globalThis.Rehearsal = (() => {
         const data = await api('rehearse',{graph:g,target,...values});
         if (!active() || generation !== token) return;
         if (!current()) throw Error(changed);
-        output.innerHTML = result(data,target,g.edges);
+        output.innerHTML = result(data,target,g);
         output.hidden = false;
         output.focus();
         output.scrollIntoView({block:'start'});

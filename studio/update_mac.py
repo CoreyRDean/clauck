@@ -111,6 +111,10 @@ def valid(record):
             record['notes'].isprintable(), 'Invalid local update details.')
 
 
+class MissingRollback(ValueError):
+    """The previous app is absent after all other copies have passed verification."""
+
+
 class Channel:
     """A per-user cache of approved, locally built apps. Never trust an arbitrary installation path."""
     def __init__(self, root=ROOT, target=TARGET, verify=signature, exchange=move):
@@ -229,9 +233,16 @@ class Channel:
             require(current and latest, 'No local installation record.')
             newer = latest if latest['build'] > current['build'] else None
             self.check(self.target, current)
-            for record in (current, newer, state['previous']):
+            for record in (current, newer):
                 if record is not None:
                     self.check(self.archive(record), record)
+            if state['previous']:
+                previous = self.archive(state['previous'])
+                try:
+                    previous.lstat()
+                except FileNotFoundError as error:
+                    raise MissingRollback('The previous local build is missing.') from error
+                self.check(previous, state['previous'])
             return dict(current=current, update=newer, previous=state['previous'])
 
     def apply(self, action, expected, running):
@@ -310,7 +321,11 @@ def main():
     elif args.action == 'stage':
         info = channel.stage(args.app, args.notes, args.expected)
     elif args.action == 'check':
-        info = channel.status()
+        try:
+            info = channel.status()
+        except MissingRollback as error:
+            print(error, file=sys.stderr)
+            raise SystemExit(3)
     else:
         info = channel.apply(args.action, args.expected, args.running)
     print(json.dumps(info, sort_keys=True))

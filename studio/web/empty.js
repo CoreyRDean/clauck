@@ -28,34 +28,42 @@ const EmptyCanvas=(()=>{
       box.dataset.prior=editor.placeholder;
       editor.placeholder=placeholder;
     }
-    const step=state();
+    const step=state(),browse=!!$('library')&&!$('library').disabled;
+    const held=!local&&$('send').hidden;
+    const choices=[mode,held,browse].join('/');
     const heading=step==='pending'?'Waiting for a proposal':
-      step==='review'?'Review your first revision':
-      action?'Add a step before you '+action:'Start a graph';
-    if(box.dataset.step===step&&box.dataset.heading===heading&&box.dataset.mode===mode) return;
+      step==='review'?'Review the proposed steps':
+      action?'Add a step before you '+action:'How would you like to start?';
+    if(box.dataset.step===step&&box.dataset.heading===heading&&box.dataset.choices===choices) return;
     box.dataset.step=step;
     box.dataset.heading=heading;
-    box.dataset.mode=mode;
-    const hint=step==='pending'?'Check progress in Revisions.':
-      step==='review'?'Check the changes, then choose Apply revision or Discard.':
-      local?`In Local mode, select the example and press Return for an offline preview. <button type="button" id="firstExample" title="Fill in the example">${esc(example)}</button>`:
-        'Submitting a request uses Codex. Choose Local for an offline preview.';
+    box.dataset.choices=choices;
+    const hint=step==='pending'?'You can check progress in Revisions.':
+      step==='review'?'Check the changes, then choose Apply revision or Discard proposal.':
+      held?'Codex is on hold. You can still add a step by hand or switch to Local in Builder.':
+      local?'Start each run with a title, note or message.':
+        'Add a text input by hand. Sending a request in Builder uses Codex.';
     box.innerHTML=`<div>
       <h2 id="firstHeading" tabindex="-1">${esc(heading)}</h2>
       <p>${hint}</p>
       <div class="firstActions">
         ${step==='start'?`
-          <button type="button" id="firstDescribe" class="primary">${icon('keys',18)}Describe a workflow</button>
-          <button type="button" id="firstInput" class="raised">${icon('input',18)}Add a text input</button>`:
-          `<button type="button" id="firstReview" class="raised">${icon('list',18)}${step==='review'?'Review revision':'Show progress'}</button>`}
+          <button type="button" id="firstInput" class="primary">${icon('input',18)}Add a text input</button>
+          <button type="button" id="firstDescribe" class="raised">${icon('keys',18)}Describe in Builder</button>`:
+          `<button type="button" id="firstReview" class="primary">${icon('list',18)}${step==='review'?'Review proposal':'Show progress'}</button>`}
       </div>
+      ${step==='start'&&local?`<div class="firstSample">
+        <button type="button" id="firstExample" aria-describedby="firstPreview">Try “${esc(example)}”</button>
+        <small id="firstPreview">In Local mode, press Return in Builder for an offline preview.</small>
+      </div>`:''}
+      ${step==='start'&&browse?'<button type="button" id="firstBrowse" aria-haspopup="dialog">Browse saved graphs and examples</button>':''}
     </div>`;
     function bind(id,fn){
       const control=$(id);
       click(id,()=>{
         if(!control.isConnected||!blank()||$('modal').open||step!==state()) return;
         if(step==='start'&&(preparingBuilder||mode!==$('mode').value)) return;
-        if(id!=='firstInput') globalThis.BuilderDock?.open();
+        if(id!=='firstInput'&&id!=='firstBrowse') globalThis.BuilderDock?.open();
         fn();
       });
     }
@@ -71,6 +79,10 @@ const EmptyCanvas=(()=>{
       });
       bind('firstDescribe',()=>editor.focus());
       bind('firstInput',()=>newNode('input'));
+      if(browse) bind('firstBrowse',()=>{
+        const picker=$('library');
+        if(picker&&!picker.disabled) picker.click();
+      });
     }else{
       bind('firstReview',()=>{
         const panel=$('thread');

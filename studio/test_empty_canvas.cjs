@@ -17,7 +17,7 @@ const summary=control('changes');
 $('thread').querySelector=selector=>selector==='summary'?summary:null;
 function section(){
   function clear(){
-    for(const id of ['firstExample','firstHeading','firstDescribe','firstInput','firstReview']){
+    for(const id of ['firstBrowse','firstPreview','firstExample','firstHeading','firstDescribe','firstInput','firstReview']){
       if($(id)) $(id).isConnected=false;
       delete controls[id];
     }
@@ -32,13 +32,39 @@ function section(){
 const env=vm.createContext({$,Event,notify(){},locked:false,repair:null,preparingBuilder:false,proposal:null,
   graph:{nodes:[],edges:[]},document:{createElement:section},esc:s=>s.replaceAll('<','&lt;'),
   icon:()=>'',click:(id,fn)=>$(id).onclick=fn,newNode:kind=>added.push(kind),thread:()=>draws++});
+let browsed=0,opened=0;
+control('library').click=()=>browsed++;
+$('library').disabled=false;
+env.BuilderDock={open(){opened++;}};
 const canvas=vm.runInContext(fs.readFileSync(process.argv[2]||__dirname+'/web/empty.js','utf8')+'\nEmptyCanvas',env);
 const content=()=>$('firstStep').markup;
 canvas.render();
 assert.match(content(),/Local/);
+assert.match(content(),/id="firstInput" class="primary".*Add a text input/);
+assert.match(content(),/id="firstBrowse" aria-haspopup="dialog"/);
+assert.match(content(),/aria-describedby="firstPreview"/);
+const browse=$('firstBrowse');
+browse.onclick();
+assert.equal(browsed,1);
+assert.equal(opened,0);
+assert.equal($('intent').value,'Keep this draft');
+$('library').disabled=true;
+browse.onclick();
+assert.equal(browsed,1);
+canvas.render();
+assert.equal($('firstBrowse'),undefined);
+$('library').disabled=false;
+canvas.render();
+browse.onclick();
+assert.equal(browsed,1);
+$('modal').open=true;
+$('firstBrowse').onclick();
+$('modal').open=false;
+assert.equal(browsed,1);
 assert.match($('intent').placeholder,/Trim text, then count characters/);
 const describe=$('firstDescribe'),manual=$('firstInput');
 describe.onclick();
+assert.equal(opened,1);
 assert.equal(focus,$('intent'));
 assert.equal(focus.value,'Keep this draft');
 const sample=$('firstExample');
@@ -69,6 +95,7 @@ env.proposal={nodes:[{}]};
 $('send').disabled=true;
 canvas.render();
 assert.equal($('firstInput'),undefined);
+assert.equal($('firstBrowse'),undefined);
 manual.onclick();
 assert.equal(canvas.guide('run'),true);
 assert.doesNotMatch(content(),/Add a step/);
@@ -91,13 +118,20 @@ $('mode').value='codex';
 $('intent').placeholder='Describe a workflow or change…';
 canvas.render();
 assert.match(content(),/Codex/);
+$('send').hidden=true;
+canvas.render();
+assert.match(content(),/Codex is on hold/);
+assert.doesNotMatch(content(),/Sending a request/);
+assert.ok($('firstBrowse'));
 assert.equal($('firstExample'),undefined);
 sample.onclick();
 assert.equal(inputs,1);
 assert.equal($('intent').value,'');
 assert.doesNotMatch(content(),/Trim text/);
 assert.equal($('intent').placeholder,'Describe a workflow or change…');
+const priorOpens=opened;
 $('firstInput').onclick();
+assert.equal(opened,priorOpens);
 assert.deepEqual(added,['input']);
 env.graph.nodes.push({});
 canvas.render();

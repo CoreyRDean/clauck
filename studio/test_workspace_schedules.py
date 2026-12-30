@@ -124,7 +124,8 @@ class WindowSchedules(unittest.TestCase):
         self.assertEqual(len(list(self.studio.runs.glob('*.json'))), 1)
         self.model.assert_not_called()
 
-    def test_provider_change_blocks_before_reservation(self):
+    @patch('trial_state.automatic_inference_blocked', return_value=False, create=True)
+    def test_provider_change_blocks_before_reservation(self, guard):
         g = examples.cycle('Summary', [examples.node('title', 'Title', 'input', 0),
             examples.node('agent', 'Summary', 'agent', 1, out='object',
                           prompt='Summarize', fields=['summary'])], [('title', 'agent')])
@@ -143,6 +144,7 @@ class WindowSchedules(unittest.TestCase):
                 self.service.poll()
             self.assertEqual(self.files(), before)
             self.model.assert_not_called()
+            guard.assert_called()
 
     def test_replacement_between_scan_and_admission_revokes_timer(self):
         self.enroll(automatic=True)

@@ -57,6 +57,17 @@ class Ledger:
             _require(_private(info) and stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 512)
             raw = stream.read(513)
         entry = graph.loads(raw)
+        if type(entry) is dict and entry.get('version') == 2:
+            graph.shape(entry, 'version id at status sourceDigest decisionDigest', 'Unknown turn')
+            prior = dict(version=1, id=entry['id'], at=entry['at'], status='pending')
+            _require(raw == graph.encode(entry) and type(entry['version']) is int
+                     and entry['status'] == 'quarantined_unknown'
+                     and type(entry['at']) is int and 0 < entry['at'] < 10**11
+                     and type(entry['id']) is str and re.fullmatch('[a-f0-9]{32}', entry['id'])
+                     and graph.digest(prior) == entry['sourceDigest']
+                     and type(entry['decisionDigest']) is str
+                     and re.fullmatch('[a-f0-9]{64}', entry['decisionDigest']))
+            return entry
         graph.shape(entry, 'version id at status', 'Guarded attempt')
         _require(raw == graph.encode(entry) and type(entry['version']) is int and entry['version'] == 1
                  and type(entry['at']) is int and 0 <= entry['at'] < 10**11
@@ -72,13 +83,15 @@ class Ledger:
         return entry
 
     def _write(self, entry, new=False):
+        # Normal receipt transitions must never clear a retired unknown.
+        _require(new or (self.record['version'] == 1 and self._read() == self.record))
         retention.commit(self.lock, BINDING, graph.digest(entry),
                          lambda: retention.atomic(self.path, graph.encode(entry)), new=new)
         self.record = self._read()
         _require(self.record == entry)
 
     def pending(self):
-        return self.record.copy() if self.record['status'] == 'pending' else None
+        return self.record.copy() if self.record['status'] in ('pending', 'quarantined_unknown') else None
 
     def require_clear(self):
         if self.pending():
@@ -94,19 +107,21 @@ class Ledger:
     def cancel_unsent(self):
         """Only the writer can cancel a reservation before its first write."""
         with _storage():
-            _require(self.pending() and self._read() == self.record and
+            _require(self.record['version'] == 1 and self.record['status'] == 'pending'
+                     and self._read() == self.record and
                      getattr(self, '_reserved', None) == self.record['id'])
             self._write(dict(version=1, id='', at=0, status='ready'))
 
     def finish(self):
         with _storage():
-            _require(self.pending() and self._read() == self.record)
+            _require(self.record['version'] == 1 and self.record['status'] == 'pending'
+                     and self._read() == self.record)
             self._write(dict(self.record, status='checked'))
 
     def acknowledge(self, expected):
         # The operator has separately checked the possible effect. Never mark
         # the turn successful, repeat a request or resume a workflow here.
-        if not self.pending() or not isinstance(expected,dict) or graph.encode(expected) != graph.encode(self.record):
+        if self.record['version'] != 1 or not self.pending() or not isinstance(expected,dict) or graph.encode(expected) != graph.encode(self.record):
             raise StateError('prior_attempt')
         with _storage():
             _require(self._read() == self.record)
@@ -162,7 +177,12 @@ def _inspection(stack, exclusive):
         latest, transition = retention._head(lock, BINDING)
         _require(not transition and latest.hex() == graph.digest(entry))
         _require(os.path.samestat(info, lock.lstat()) and os.path.samestat(directory, STORE.lstat()))
-        return entry if entry['status'] == 'pending' else None
+        return entry if entry['status'] in ('pending', 'quarantined_unknown') else None
+
+
+def automatic_inference_blocked():
+    """A workspace that missed the original incident must still honor the shared hold."""
+    return inspect_pending() is not None
 
 
 @contextmanager

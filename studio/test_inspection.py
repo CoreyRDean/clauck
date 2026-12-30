@@ -216,6 +216,21 @@ class InspectionTests(unittest.TestCase):
             self.assertIs(report['attempted'],attempted)
             self.assertEqual('may have started' in report['error'],attempted)
 
+    def test_stopped_builder_reports_hold_without_guessing_attempt(self):
+        route = app.codex_adapter.GuardedTrial()
+        for attempted in (True, False):
+            problem = app.codex_adapter.AdapterError('service_policy', attempted)
+            report = app.adapter_failure(problem)
+            self.assertEqual('may have started' in report['error'], attempted)
+            self.assertNotIn('retrying', report['error'])
+        issue = app.codex_adapter.AdapterError('service_error', True)
+        self.assertFalse(app.adapter_failure(issue, route).get('providerHold'))
+        route.stopped = True
+        report = app.adapter_failure(issue, route)
+        self.assertEqual(report['providerHold'], 'trial_stopped')
+        self.assertEqual(report['code'], 'service_error')
+        self.assertIs(report['attempted'], True)
+
     def test_a_new_trial_cannot_verify_a_previous_turn_by_echoing_its_reference(self):
         from unittest.mock import patch
         storage = app.trial_state

@@ -671,7 +671,10 @@ class Studio:
                         marker = None
                     # An older hold cannot identify a run. The restriction comes
                     # from this journal and remains in force without a marker.
-                    result['recoveryReview'] = recovery_preview.preview(result, marker)
+                    review = recovery_preview.preview(result, marker)
+                    if local_log and review['candidate'] and review['holdBinding'] == 'unbound':
+                        review['evidence'] = dict(snapshotHash=graph.digest(result), markerHash=graph.digest(marker))
+                    result['recoveryReview'] = review
                     result['replayBlocked'] = sorted(paths)
                     result['blockedReady'] = any(result['states'][k]['status'] == 'ready' for k in paths)
             if local_log and data.get('display') is True:
@@ -871,7 +874,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 result = self.server.studio.request(self.path[5:], data)
         except codex_adapter.AdapterError as err:
-            return self.reply(adapter_failure(err), 409)
+            route = self.server.studio.invoke if self.path == '/api/build' else None
+            return self.reply(adapter_failure(err, route), 409)
         except OSError:
             return self.reply(dict(error='Cannot access local storage. Check permissions and available space.'), 500)
         except builder.InvalidProposal as err:
@@ -883,15 +887,19 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(result)
 
 
-def adapter_failure(err):
-    reason = ('The turn may have started. Check the run and account usage.' if err.code == 'service_policy' else
-              'The turn may have started. Check the run and account usage before retrying.'
-              if err.attempted else 'No turn was sent for this request.')
+def adapter_failure(err, route=None):
+    reason = 'No turn was sent for this request.'
+    if err.attempted:
+        reason = ('The turn may have started. Check the run and account usage.' if err.code == 'service_policy'
+                  else 'The turn may have started. Check the run and account usage before retrying.')
     message = diagnostics.SERVICE_MESSAGES.get(err.code)
     if err.code == 'provider_changed':
         message = 'Reopen Studio and select Codex in Settings before sending.'
-    return dict(error=(message or 'Codex held · ' + err.code + '.') + ' ' + reason, code=err.code,
-                guidance=message, attempted=err.attempted)
+    report = dict(error=(message or 'Codex held · ' + err.code + '.') + ' ' + reason, code=err.code,
+                  guidance=message, attempted=err.attempted)
+    if isinstance(route, codex_adapter.GuardedTrial) and route.stopped:
+        report['providerHold'] = 'trial_stopped'
+    return report
 
 
 def trial_start_allowed():

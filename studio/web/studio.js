@@ -286,7 +286,8 @@ async function requestStudio(op,body){
   if(!r.ok){
     const message=data.code?(data.guidance||explain(data.code))+
       (data.attempted?' The turn may have started. Check the run and account usage.':' No turn was sent.'):data.error;
-    throw Object.assign(Error(message||r.statusText),{code:data.code,attempted:data.attempted,repair:data.repair});
+    throw Object.assign(Error(message||r.statusText),{code:data.code,attempted:data.attempted,
+      repair:data.repair,providerHold:data.providerHold});
   }
   return data;
 }
@@ -1853,8 +1854,9 @@ async function build(e,review=false,retry=null){
       if(scope===epoch&&generation===builderEpoch){
         const restore=typed===textRevision&&!$('intent').value;
         if(restore) $('intent').value=intent;
-        if(mode==='codex'&&['prior_attempt','trial_stopped','trial_storage'].includes(error.code)){
-          providerChoice.hold=error.code;
+        const hold=error.providerHold||error.code;
+        if(mode==='codex'&&['prior_attempt','trial_stopped','trial_storage'].includes(hold)){
+          providerChoice.hold=hold;
           updateComposer(false);
         }
         if(restore&&rev===revision){
@@ -1920,7 +1922,7 @@ async function build(e,review=false,retry=null){
 // Preserve the exact submitted text until the server has checked duplicate keys.
 function inputFields(inputs,collections,value){
   return inputs.map((n,i)=>Sources.controls(n,i,collections)+
-    '<div id="fileInput'+i+'">'+field('value'+i,n.label+' · '+({boolean:'Yes or no',number:'Number'}[n.out]||n.out)+
+    '<div id="fileInput'+i+'">'+field('value'+i,n.label+' · '+({boolean:'Yes or no',number:'Number',array:'List',object:'Named fields'}[n.out]||n.out)+
       (n.out==='text'?(n.config?.required===true?' · Required':' · Optional'):''),value(n),n.out==='text'?3:2,n.out!=='text')+
     (n.out==='text'&&n.config?.required===true?'<p id="requiredError'+i+'" class="bad" hidden></p>':'')+
     '<div class="loadFile">'+
@@ -2120,7 +2122,7 @@ function explain(code){
     timeout:'The call timed out. Reconcile any possible use before deciding whether to retry.'
   })[code]||code;
 }
-function planSummary(plan,definition=graph){
+function planSummary(plan,definition=graph,runSource=null){
   const count=(n,unit,plural=unit+'s')=>esc(n)+' '+(n===1?unit:plural);
   const modes=new Map([['approval','Artifact approval'],['manual','Your form'],
     ['guided','Agent layout'],['adaptive','Agent questions']]);
@@ -2169,16 +2171,24 @@ function planSummary(plan,definition=graph){
   const designed=plan.calls.some(c=>c.kind==='canvas');
   const revisions=plan.calls.some(c=>c.kind==='agent')?
     ' Up to '+count(plan.revisions,'revision')+' per target agent. A revision can rerun later steps.':'';
-  return '<section class="planSummary" aria-label="Run plan"><strong>'+
-    count(plan.expanded,'step')+' · '+count(plan.gates.length,'human decision')+' · '+count(plan.turns,'model turn')+'</strong>'+
+  const totals=[count(plan.expanded,'step')];
+  if(!runSource||plan.gates.length) totals.push(count(plan.gates.length,'human decision'));
+  if(!runSource||plan.turns) totals.push(count(plan.turns,'model turn'));
+  const retryTitle=revisions?'Retries and revisions':'Retries';
+  const retryText='<p>Up to '+count(plan.retries,'retry','retries')+
+    ' per eligible step across the run. Studio does not retry steps automatically.'+revisions+'</p>';
+  const returnTitle='Cycle returns included in the step count';
+  const technical=runSource?
+    '<details class="runDetails"><summary>Run details</summary><small>'+esc(runSource)+'</small>'+
+      (returns.length?'<h4>'+returnTitle+'</h4><ul>'+returns.join('')+'</ul>':'')+
+      '<h4>'+retryTitle+'</h4>'+retryText+'</details>':
+    group(returnTitle,returns)+'<details><summary>'+retryTitle+'</summary>'+retryText+'</details>';
+  return '<section class="planSummary" aria-label="Run plan"><strong>'+totals.join(' · ')+'</strong>'+
     (plan.turns?'<p>One pass counts all branches and repeat rounds. Skipped steps can use fewer turns. Retries and revisions can add turns.</p>'+
       Contracts.runtime():'')+
     group('Review model calls',calls)+
     (designed?'<p>The agent prepares the form. You decide.</p>':'')+
-    group('Human decisions',decisions)+
-    group('Cycle returns included in the step count',returns)+
-    '<details><summary>'+(revisions?'Retries and revisions':'Retries')+'</summary><p>Up to '+count(plan.retries,'retry','retries')+
-    ' per eligible step across the run. Studio does not retry steps automatically.'+revisions+'</p></details></section>';
+    group('Human decisions',decisions)+technical+'</section>';
 }
 async function saveZip(proof,name){
   const bytes=Uint8Array.from(atob(proof.data),x=>x.charCodeAt(0));
@@ -2282,12 +2292,12 @@ async function showRunSheet(definition,prior=null){
     (inputs.length?'<section class="runSection"><h3>Inputs</h3>'+
       (sample?'<p>Offline example · '+esc(sample.summary)+' Edit these values or use them as shown.</p>':'')+
       inputFields(inputs,plan.collections,value)+'</section>':'')+
-    '<section class="runSection">'+planSummary(plan,definition)+
-      '<small>'+(prior?'Recorded graph':'Current graph')+' · '+esc(digest.slice(0,12))+'</small></section>'+
+    '<section class="runSection">'+planSummary(plan,definition,
+      (prior?'Recorded graph':'Current graph')+' · '+digest.slice(0,12))+'</section>'+
     (inference?'<section class="runSection">'+field('callLimit','Maximum model attempts for this run',String(plan.turns))+
       '<p>Retries, revisions and failed attempts count. Set 0 to stop before a model step. Local steps can still run. You can add attempts later or cancel.</p></section>':'')+
-    '<section class="runSection"><h3>Permissions for this run</h3>'+
-    (inference?'<p>Codex may receive inputs, prompts, answers, review evidence, revision requests and details of earlier decisions. Approval notes stay local.</p>'+
+    '<section class="runSection">'+(permissions.length?'<h3>Permissions for this run</h3>':'')+
+    (inference?'<p>Codex may receive inputs, prompts, answers, review evidence, revision requests and details of earlier decisions. Studio does not send approval notes to Codex. The private evidence ZIP includes them.</p>'+
       '<p>'+esc(adapter)+(prior&&providerChoice.canSelect?' · Select Codex in Settings before starting a new model run.':providerChoice.canSelect?' · With a positive attempt limit, both actions check access and save Codex as this workspace’s provider.':'')+'</p>'+
       button('preflight','Check Codex access')+'<p id="eligibility" role="status"></p><div id="runHold" hidden></div>':'')+
     (permissions.length?permissions.map(p=>'<label class="runGrant"><input type="checkbox" id="'+p.id+'"><span>'+esc(p.label)+'</span></label>').join(''):
@@ -2614,7 +2624,7 @@ function actionDialog(command,atNode){
     return Inbox.open({id,node:target,token},command);
   if(confirmAction){
     modal(command[0].toUpperCase()+command.slice(1)+' '+(target||'run')+'?',
-      (command==='cancel'?'<p>Stop this run and keep its journal. An in-flight request may finish. Studio will discard its result.</p>':'')+
+      (command==='cancel'?'<p>Stop this run and keep its journal. An in-flight request may finish. Studio will discard its result. You can read your note in Log under Whole run. Stopped runs have no evidence ZIP.</p>':'')+
       (command==='retry'?'<p>Retrying can repeat previous effects. Check the evidence first.</p>':'')+
       (state?(state.reviews?assessments(state.reviews):showData(state)):'')+
       field('note',command==='revise'?'Revision instructions':
@@ -2860,7 +2870,7 @@ function runPanel(){
   if($('readCandidate')) click('readCandidate',()=>decisionReader(run.id,runNode,state.token));
   if($('proof')) click('proof',async()=>{
     const id=run.id;
-    if(!confirm('Download a private archive of this graph, all inputs, outputs and decision history? Keep it out of shared folders.')) return;
+    if(!confirm('Download a private archive of this graph, all inputs, outputs, operator notes and decision history? Keep it out of shared folders.')) return;
     const proof=await api('evidence',{id,confirmPrivate:true});
     const digest=await saveZip(proof,'evidence-'+id);
     modal('Private evidence','<p>SHA-256</p><pre>'+esc(digest)+'</pre>');

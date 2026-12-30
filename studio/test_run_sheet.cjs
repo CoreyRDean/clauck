@@ -17,7 +17,9 @@ function add(id,attrs=''){
   controls.set(id,el);
   return el;
 }
+let sheet;
 function mount(_,html){
+  sheet=html;
   add('modal').open=true;
   add('content');add('error');
   for(const [tag,id] of html.matchAll(/<\w+\b[^>]*?\bid="([^"]+)"[^>]*>/g)) add(id,tag);
@@ -47,7 +49,7 @@ function attach(inputs,refresh){
 const uuid='00000000-0000-4000-8000-000000000001';
 const env=vm.createContext({
   location:{},sessionStorage:{getItem(){}},document,window:{},crypto:{randomUUID:()=>uuid},
-  GraphLibrary:{},Contracts:{runtime:()=>''},Sources:{controls:()=>''},Inbox:{follow(){}},
+  GraphLibrary:{},Contracts:{runtime:()=>'<p>Runtime details</p>'},Sources:{controls:()=>''},Inbox:{follow(){}},
   mount,attach,opened,notices,
   send:async(op,body)=>{
     calls.push([op,JSON.parse(JSON.stringify(body))]);
@@ -61,12 +63,13 @@ const env=vm.createContext({
 const run=code=>vm.runInContext(code,env);
 run(fs.readFileSync(process.argv[2]||__dirname+'/web/studio.js','utf8').replace(/\ninit\(\);\s*$/,''));
 run(`
+  const renderFields=inputFields;
   modal=mount; closeModal=()=>$('modal').open=false;
   notify=message=>notices.push(message);
   finishInspectorEdit=()=>true;
   openRun=async id=>opened.push(id);
   attachInputs=attach;
-  function inputFields(inputs,collections,value){
+  inputFields=function(inputs,collections,value){
     return inputs.map((n,i)=>field('value'+i,n.label,value(n),2)).join('');
   }
 `);
@@ -201,7 +204,30 @@ async function checkRaces({open,get,run,fire,calls,env}){
 }
 
 async function main(){
+  const labels=run(`renderFields([{label:'Items',out:'array'},{label:'Options',out:'object'}],{},()=> '')`);
+  assert.match(labels,/Items · List/);
+  assert.match(labels,/Options · Named fields/);
+  const nested=run(`planSummary({
+    expanded:2,turns:1,gates:[{node:'part/review',mode:'guided',prompt:'Read <draft>'}],
+    calls:[{node:'part/review',kind:'canvas',turns:1}],retries:2
+  },{nodes:[{kind:'cycle',id:'part',label:'Copy',config:{pin:'key'}}],
+    packages:{key:{nodes:[{id:'review',kind:'human',label:'Check'}]}}},'Recorded graph · <key>')`);
+  assert.match(nested,/2 steps · 1 human decision · 1 model turn/);
+  assert.match(nested,/Review model calls[\s\S]*Human decisions[\s\S]*Read &lt;draft&gt;/);
+  assert.match(nested,/The agent prepares the form. You decide./);
+  const disclosure=nested.match(/<details class="runDetails">([\s\S]*?)<\/details>/)[1];
+  assert.match(disclosure,/Recorded graph · &lt;key&gt;/);
+  assert.match(disclosure,/Returns the Cycle output/);
+  assert.doesNotMatch(disclosure,/<details|<key>|<draft>/);
   await open({inputs:[{id:'data',label:'Rows',out:'array'},{id:'name',label:'Title',out:'text'}]});
+  const details=sheet.match(/<details class="runDetails">([\s\S]*?)<\/details>/)?.[1];
+  assert.ok(details,'One closed disclosure for technical details');
+  assert.match(details,/Current graph.*synthetic/);
+  assert.match(details,/Studio does not retry/);
+  assert.doesNotMatch(details,/<details|<input|<button/);
+  assert.doesNotMatch(sheet,/Permissions for this run|0 human decisions|0 model turns/);
+  assert.match(sheet,/No Codex requests/);
+  assert.match(sheet,/2 steps/);
   assert.equal(get('grant0'),undefined);
   assert.equal(get('callLimit'),undefined);
   await type('value0','?');
@@ -231,6 +257,14 @@ async function main(){
   assert.deepEqual(calls.map(([op])=>op),['validate','provider','start']);
 
   await open({codex:true,credits:true});
+  const visible=sheet.replace(/<details[\s\S]*?<\/details>/g,'');
+  for(const id of ['grant0','grantCredits','callLimit','runHold','eligibility','preflight','runStatus','runFix','begin','step'])
+    assert.ok(visible.includes('id="'+id+'"'),id+' must remain outside disclosures');
+  assert.match(visible,/2 model turns/);
+  assert.match(visible,/Runtime details/);
+  assert.match(visible,/Codex may receive/);
+  assert.match(visible,/Allow Codex credit use/);
+  assert.match(visible,/Retries, revisions and failed attempts count/);
   assert.equal(get('grantCredits').checked,false);
   await check('grant0');
   await blocked('grantCredits');

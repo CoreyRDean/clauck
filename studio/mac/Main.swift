@@ -206,8 +206,8 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
     }
 
-    private func localTool(_ arguments: [String], complete: @escaping (Data?) -> Void) {
-        guard let resource = Bundle.main.resourceURL else { complete(nil); return }
+    private func localTool(_ arguments: [String], complete: @escaping (Data?, Bool) -> Void) {
+        guard let resource = Bundle.main.resourceURL else { complete(nil, false); return }
         let p = Process(), pipe = Pipe()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         p.arguments = ["-I", "-B", resource.appendingPathComponent("studio/update_mac.py").path] + arguments
@@ -221,8 +221,10 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
                 let success = p.terminationReason == .exit && p.terminationStatus == 0
-                DispatchQueue.main.async { complete(success ? data : nil) }
-            } catch { DispatchQueue.main.async { complete(nil) } }
+                // update_mac.py reserves exit 3 for a missing rollback copy on check.
+                let missingRollback = p.terminationReason == .exit && p.terminationStatus == 3
+                DispatchQueue.main.async { complete(success ? data : nil, missingRollback) }
+            } catch { DispatchQueue.main.async { complete(nil, false) } }
         }
     }
 
@@ -237,14 +239,18 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private func readChannel(interactive: Bool, rollback: Bool = false) {
         guard installed, !applyingBuild, !closing, !updateCheckRunning else { return }
         updateCheckRunning = true
-        localTool(["check"]) { [weak self] data in
+        localTool(["check"]) { [weak self] data, missingRollback in
             guard let self = self else { return }
             self.updateCheckRunning = false
             guard !self.closing, !self.applyingBuild else { return }
             guard let data = data, let state = try? JSONDecoder().decode(ChannelState.self, from: data),
                   state.current.version == self.version, String(state.current.build) == self.buildNumber else {
                 self.updateButton.title = "Check Local Updates"
-                if interactive {
+                self.updateButton.toolTip = nil
+                self.updateButton.contentTintColor = nil
+                if interactive && missingRollback {
+                    _ = self.ask("Previous build missing", "Studio could not find the saved copy of the previous version. Restore that copy from backup before checking again. No update was installed.")
+                } else if interactive {
                     _ = self.ask("Can’t verify this installation", "Reopen Studio from Applications. Check the private local update folder if this continues. No update was installed.")
                 }
                 return
@@ -358,7 +364,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
             return
         }
         window.title = "Clauck Studio — verifying the local build"
-        localTool([rollback ? "rollback" : "update", "--running", current.sha256, "--expected", build.sha256]) { [weak self] data in
+        localTool([rollback ? "rollback" : "update", "--running", current.sha256, "--expected", build.sha256]) { [weak self] data, _ in
             guard let self = self else { return }
             guard let data = data, let installed = try? JSONDecoder().decode(LocalBuild.self, from: data),
                   installed.sha256 == build.sha256, installed.version == build.version,

@@ -23,6 +23,9 @@ def row(key, grants):
 class ScheduleProviderHold(unittest.TestCase):
     def setUp(self):
         self.now = 120
+        guard = patch.object(trial_state, 'automatic_inference_blocked', return_value=False, create=True)
+        self.guard = guard.start()
+        self.addCleanup(guard.stop)
         self.rows = {'model': row('model', ['inference']), 'local': row('local', [])}
         self.receipt = object.__new__(trial_state.Ledger)
         self.receipt.record = dict(version=1, status='pending', at=100, id='a' * 32)
@@ -32,12 +35,15 @@ class ScheduleProviderHold(unittest.TestCase):
         self.stub(provider, '_preference', return_value=None)
         self.stub(provider.Selected, 'require_current', side_effect=codex_adapter.AdapterError('provider_changed'))
         route = provider.Selected('unused', dict(version=2, reserve=0, credits=False))
-        host = SimpleNamespace(invoke=route, review_nonce='test', home='unused', engine=Mock(),
+        self.open_root(route, 'unused')
+
+    def open_root(self, route, root):
+        host = SimpleNamespace(invoke=route, review_nonce='test', home=root, engine=Mock(),
                                provider_info=lambda: dict(configured=True, revision='test', reason='', credits=False))
         self.service = service = workspace.Workspace(host, 'unused').schedules
         service.clock = lambda: self.now
         service._locked = lambda **kw: nullcontext(deepcopy(self.rows))
-        service._save = lambda rows: setattr(self, 'rows', deepcopy(rows))
+        service._save = lambda rows, **kw: setattr(self, 'rows', deepcopy(rows))
         service._verify = lambda row: dict(events=[{}])
         service.engine.create_once.side_effect = lambda graph, inputs, grants, key, **kw: (key, True)
         service._dispatch = Mock()
@@ -46,6 +52,77 @@ class ScheduleProviderHold(unittest.TestCase):
         change = patch.object(target, name, **opts)
         self.addCleanup(change.stop)
         return change.start()
+
+    def test_two_roots_miss_original_hold_but_cannot_start_model_schedules(self):
+        # The transient receipt is gone before either root is opened.
+        self.receipt.record['status'] = 'acknowledged'
+        self.guard.return_value = True
+        for root, action in [('first', 'automatic'), ('second', 'scheduleTick')]:
+            with self.subTest(root=root):
+                self.rows = {'model': row('model', ['inference']), 'local': row('local', [])}
+                self.open_root(provider.Selected(root, dict(version=2, reserve=0, credits=False)), root)
+                self.assertIsNone(self.service._change(action, 'model', None, 240))
+                model = self.rows['model']
+                self.assertTrue(model['paused'])
+                self.assertIsNone(model['occurrence'])
+                self.assertEqual([(e['event'], e['reason']) for e in model['events']],
+                                 [('skipped', 'coalesced'), ('paused', 'provider_hold')])
+                self.service.engine.create_once.assert_not_called()
+                self.assertIsNotNone(self.service._change(action, 'local', None, 240))
+                self.service.engine.create_once.assert_called_once()
+        self.assertEqual(self.guard.call_count, 2)
+        self.lock.assert_not_called()
+
+    def test_automatic_hold_rejects_enroll_amend_fire_and_resume(self):
+        self.receipt.record['status'] = 'acknowledged'
+        self.guard.return_value = True
+        config = self.rows['model']['config']
+        before = deepcopy(self.rows)
+        with self.assertRaisesRegex(ValueError, 'on hold'):
+            self.service._enroll(dict(config, id='new'), None, self.now)
+        expected = schedules._checkpoint(self.rows['model'])
+        with self.assertRaisesRegex(ValueError, 'on hold'):
+            self.service._enroll(dict(config, revision=2), expected, self.now)
+        with self.assertRaisesRegex(ValueError, 'on hold'):
+            self.service.request('scheduleFire', dict(id='model', expected=expected, confirmed=True))
+        self.assertEqual(self.rows, before)
+        self.rows['model']['paused'] = True
+        with self.assertRaisesRegex(ValueError, 'on hold'):
+            self.resume()
+        self.assertTrue(self.rows['model']['paused'])
+        self.service.engine.create_once.assert_not_called()
+        self.service._dispatch.assert_not_called()
+
+    def test_user_guard_must_report_explicit_false(self):
+        self.receipt.record['status'] = 'acknowledged'
+        for value in (None, 0, 'false', OSError(), trial_state.StateError('trial_storage')):
+            with self.subTest(value=value):
+                self.rows['model'] = row('model', ['inference', 'usageCredits'])
+                self.guard.side_effect = [value]
+                self.assertIsNone(self.service._change('automatic', 'model', None, self.now))
+                self.assert_held()
+        self.service.engine.create_once.assert_not_called()
+
+    def test_missing_user_guard_blocks_only_automatic_model_work(self):
+        with patch.object(trial_state, 'automatic_inference_blocked', None):
+            self.assertIsNone(self.service._change('automatic', 'model', None, self.now))
+            self.assert_held()
+            self.assertIsNotNone(self.service._change('automatic', 'local', None, self.now))
+        self.guard.assert_not_called()
+
+    def test_clear_user_guard_preserves_existing_checks(self):
+        self.receipt.record['status'] = 'acknowledged'
+        self.assertIsNotNone(self.service._change('automatic', 'model', None, self.now))
+        self.guard.assert_called_once_with()
+        self.lock.assert_called_once()
+        self.service.engine.create_once.assert_called_once()
+
+    def test_user_guard_busy_does_not_pause_or_reserve(self):
+        self.guard.side_effect = trial_state.StateError('busy')
+        before = deepcopy(self.rows)
+        self.assertIsNone(self.service._change('automatic', 'model', None, self.now))
+        self.assertEqual(self.rows, before)
+        self.service.engine.create_once.assert_not_called()
 
     def test_explicit_fire_stops_before_reservation(self):
         before = deepcopy(self.rows)

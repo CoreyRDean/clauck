@@ -157,11 +157,23 @@ def receipt(event, response, node, request, seen, strict):
         seen.add(p['callDigest'])
 
 
-def trace(run, plan, *, require_allowance=False):
+def trace(run, plan, *, require_allowance=False, workspace_reserve=None):
     """Check the order and bindings of every completed or superseded attempt."""
     try:
         _trace(run, plan)
-        engine.check_allowance_events(run, required=require_allowance)
+        engine.check_allowance_events(run, required=require_allowance or workspace_reserve is not None)
+        if workspace_reserve is not None:
+            # An included receipt can also come from a trial or an unselected
+            # adapter. Only accept explicit workspace policy for this review.
+            check(type(workspace_reserve) is int and 0 <= workspace_reserve <= 99,
+                  'Invalid expected reserve')
+            for event in run['events']:
+                if event['event'] == 'inference':
+                    info = event['provenance']
+                    check(info.get('guardedTrial') is False and info.get('creditsAllowed') is False
+                          and info.get('available') is True and info['reservePercent'] == workspace_reserve
+                          and not any(k in run or k in event for k in ('mock', 'synthetic', 'simulated')),
+                          'Missing or inconsistent workspace allowance policy')
     except (IndexError, KeyError, TypeError, AttributeError, StopIteration) as exc:
         raise ValueError('Malformed journal evidence') from exc
 

@@ -110,3 +110,23 @@
 .evView .evMore { display: inline-flex; margin: .25rem .4rem; color: var(--blue); white-space: normal }
 .evView > details { margin-block: .3rem; border-top: 1px solid var(--line) }
 .evView > details > summary { color: var(--blue); padding: .45rem 0 }
+
+/* Let the question lead into its answer, including in a narrow inspector. */
+.evView .evResult > dt { font-weight: 500; line-height: 1.4 }
+.evView .evResult > dd { font-size: 1rem; font-weight: 600 }
+.evView .evResult > dd .evText { font-weight: 400 }
+.evView .evResult .evGroup {
+  color: var(--blue);
+  font-weight: 650;
+  padding-block: .6rem .2rem;
+  grid-column: 1 / -1;
+}
+.evView .evResult .evGroup + dd {
+  grid-column: 1 / -1;
+  border: 0;
+  padding: 0 0 .25rem .75rem;
+}
+.evView .evResult .evGroup + dd > dl > dt:first-child { border: 0 }
+.evView .evAbsent, .evView .evKey { color: var(--muted); font-weight: 400 }
+.evView .evKey { display: block; white-space: pre-wrap }
+.evView .evAnswer { white-space: pre-wrap; font-variant-numeric: tabular-nums }

@@ -58,6 +58,19 @@ $('logScope').click();
 assert.match(html,/No events for this step yet/);
 console.log('Log scope checks passed');
 (async()=>{
+  // A rejection belongs to the gate even when a different step is selected.
+  Object.assign(run,{status:'rejected',events:[
+    {seq:3,node:'B',time:3,event:'waiting'},
+    {seq:4,node:'A',time:4,event:'reject',status:'rejected',hasOperatorNote:true}
+  ]});
+  inspector.start();
+  $('step-log').click();
+  assert.match(html,/Whole run · 2 events/);
+  assert.match(html,/Operator note for event 4/);
+  assert.equal(calls.length,0);
+  $('logScope').click();
+  assert.deepEqual(ids(),[3]);
+  assert.doesNotMatch(html,/operatorNote/);
   Object.assign(run,{id:'synthetic',digest:'stable',status:'cancelled',events:[
     {seq:3,node:'B',time:3,event:'waiting'},
     {seq:4,time:4,event:'cancel',status:'cancelled',hasOperatorNote:true}

@@ -53,6 +53,19 @@ class PackagingTests(unittest.TestCase):
                 self.assertEqual(info.external_attr >> 16, stat.S_IFREG | mode)
                 self.assertEqual(archive.read(info), data)
 
+    def test_release_inventory_requires_deliberate_review(self):
+        # A newly added runtime file must be reviewed explicitly. Never add it
+        # to the public archive just because it is in the source directory.
+        source = package_mac.ROOT / 'studio'
+        required = {str(item.relative_to(package_mac.ROOT)) for item in source.rglob('*')
+                    if item.is_file() and item.suffix in ('.py', '.js', '.css', '.html', '.swift')}
+        self.assertFalse(required - set(package_mac.FILES), sorted(required - set(package_mac.FILES)))
+        recovery = {'studio/' + name + '.py' for name in (
+            'recovery_evidence', 'recovery_preview', 'trial_state', 'test_quarantine_routes',
+            'test_recovery_evidence', 'test_model_replay', 'test_nested_replay_cli',
+            'test_schedule_provider_hold', 'test_workspace_allowance')}
+        self.assertTrue(recovery <= set(package_mac.FILES))
+
     def test_exact_reproducible_archive(self):
         original = package_mac.build(self.root)
         self.check_archive(original)

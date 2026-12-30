@@ -129,6 +129,30 @@ async function main() {
   $('modal').open=false;open();
   const closed=submit();$('modal').open=false;open();resolve();await closed;
   assert.equal(output(),'');assert.deepEqual(graph,original);
+  const step = (id,kind,status='completed')=>({id,label:id,kind,status,config:{}});
+  const show = async (nodes,packages={},target=null)=>{
+    $('modal').open=false;
+    context.graph={name:'Example',nodes,packages,edges:[]};
+    const status=target && nodes.find(n=>n.id===target).status==='skipped' ? 'skipped' : 'completed';
+    handler=()=>({target,mode:'rehearsal',status,simulated:false,
+      steps:target ? nodes.filter(n=>n.id===target) : nodes});
+    open(target);await submit();
+    return output();
+  };
+  const route=[step('ready','input'),step('gate','human','skipped'),step('defer','script'),step('decision','script')];
+  const routed=await show(route);
+  assert.match(routed,/Local preview complete<\/h3><p>3 of 4 done · 1 skipped · 1 input · 2 local results<\/p>/);
+  assert.doesNotMatch(routed,/Runs also count/);
+  assert.match(await show(route,{},'gate'),/Selected step skipped/);
+  const child={nodes:[step('source','input'),step('trim','script'),step('valid','check')]};
+  const clean={...step('clean','cycle'),config:{pin:'child'}};
+  const title=[step('title','input'),clean,step('headline','script'),step('length','script'),step('card','script')];
+  assert.match(await show(title,{child}),/5 of 5 done.*3 steps inside, for 8 total/);
+  assert.doesNotMatch(await show(title,{child},'clean'),/8 total|Runs also count/);
+  const twice={...step('twice','repeat'),config:{pin:'outer',limit:2}};
+  assert.match(await show([twice],{outer:{nodes:[clean],packages:{child}}}),/1 of 1 done.*8 steps inside, for 9 total/);
+  twice.config.limit=0;
+  assert.doesNotMatch(await show([twice],{outer:{nodes:[clean],packages:{child}}}),/Runs also count/);
   console.log('Rehearsal UI handlers passed');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

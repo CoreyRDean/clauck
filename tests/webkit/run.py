@@ -18,6 +18,7 @@ ALLOWED = frozenset(('updates', 'parse', 'validate', 'save', 'inbox', 'pin',
 
 CASES = {
     'file-label.js': (),
+    'run-setup.js': (),
     'reserve.js': (),
     'hold-review.js': (),
     'rehearsal.js': ('rehearse',),
@@ -35,6 +36,7 @@ CASES = {
     'form-repair.js': ('form', 'save'),
     'form-types.js': ('decision', 'preview-answers', 'defer'),
     'manual.js': ('decision','preview-answers'),
+    'result.js': ('read',),
     'human-return.js': ('decision', 'defer'),
     'loop.js': (),
     'layout.js': (),
@@ -80,13 +82,16 @@ def seed(app, studio, case):
     if case == 'form-types.js':
         import webkit_form_seed
         return webkit_form_seed.seed(app, studio)
-    if case == 'manual.js':
+    if case in ('manual.js', 'result.js'):
         fields = [dict(id='selected_activities', label='Which activities?', kind='multiple',
                        required=True, source='', help='', options=[
                            dict(label='Reading',value='reading_1',detail='',source=''),
                            dict(label='Workshop',value='workshop_2',detail='',source='')]),
                   dict(id='sign_text',label='Sign text',kind='text',required=False,source='/card',help='',options=[]),
                   dict(id='attendees',label='How many?',kind='number',required=True,source='',help='',options=[])]
+        if case == 'result.js':
+            import webkit_result_seed
+            return webkit_result_seed.seed(app, studio, fields)
         form = dict(version=1,mode='manual',fields=fields,instructions='')
         n = app.examples.node
         g = app.examples.cycle('Library workshop', [
@@ -114,10 +119,13 @@ def verify_case(app, studio, case, result, pending):
     if case == 'library-repair.js':
         import webkit_library_seed
         return webkit_library_seed.verify(app, studio, result, pending)
-    if case == 'rehearsal.js':
+    if case in ('rehearsal.js', 'run-setup.js'):
         if any(studio.runs.iterdir()) or any(studio.library.iterdir()):
-            raise ValueError('Rehearsal created durable work')
+            raise ValueError('The offline fixture created durable work')
         return
+    if case == 'result.js':
+        import webkit_result_seed
+        return webkit_result_seed.verify(app, studio, result, pending)
     if case == 'hold-review.js':
         return studio.verify_hold(result)
     if case == 'reserve.js':

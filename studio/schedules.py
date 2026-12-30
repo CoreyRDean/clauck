@@ -21,6 +21,7 @@ import inspection
 import intake
 import privacy
 import retention
+import trial_state
 from graph import require
 
 
@@ -30,6 +31,21 @@ PAUSE_FOR_REVIEW = object()
 _STORE = graph.digest(['studio-schedules', 1])
 _CONTROLS = {'schedulePause', 'scheduleResume', 'scheduleRetire', 'scheduleInspect',
              'scheduleFire'}
+
+
+def _automatic_permission(config):
+    """Consult the user-wide guard even if this workspace missed the original hold."""
+    if config.get('automatic') is not True or 'inference' not in config['grants']:
+        return None
+    inspect = getattr(trial_state, 'automatic_inference_blocked', None)
+    if not callable(inspect):
+        return PAUSE_FOR_REVIEW
+    try:
+        return None if inspect() is False else PAUSE_FOR_REVIEW
+    except trial_state.StateError as exc:
+        return False if str(exc) == 'busy' else PAUSE_FOR_REVIEW
+    except OSError:
+        return PAUSE_FOR_REVIEW
 
 
 def _id(key):
@@ -230,6 +246,8 @@ class Schedules:
                 require(not old['running'], 'Resolve the previous run first')
             else:
                 require(c['revision'] == 1 and expected is None, 'Start with revision 1')
+            require(_automatic_permission(c) is None,
+                    'Automatic model runs are on hold. Review Codex in Studio before enabling this schedule.')
             row = dict(config=c, events=old['events'] if old else [], paused=False, retired=False,
                        occurrence=None, status='idle', running=False, sourceAvailable=None,
                        cursor=max(now, old['cursor'] if old else now), sample=None, success=None)
@@ -311,7 +329,9 @@ class Schedules:
 
     def _admit(self, rows, row, now, slot):
         c = row['config']
-        permission = self.authorize(c['grants']) if self.authorize else None
+        permission = _automatic_permission(c)
+        if permission is None and self.authorize:
+            permission = self.authorize(c['grants'])
         if permission is False or permission is PAUSE_FOR_REVIEW:
             require('manual' not in slot, 'Provider on hold. Review Codex in Studio before running.')
             if permission is PAUSE_FOR_REVIEW:
@@ -358,6 +378,8 @@ class Schedules:
                 require(not row['retired'], 'This schedule is retired')
                 if op == 'scheduleResume':
                     require(row['paused'], 'Schedule is already enabled')
+                    require(_automatic_permission(row['config']) is None,
+                            'Automatic model runs are on hold. Review Codex in Studio before resuming.')
                     if self.authorize and 'inference' in row['config']['grants']:
                         permission = self.authorize(row['config']['grants'])
                         require(permission is not False and permission is not PAUSE_FOR_REVIEW,

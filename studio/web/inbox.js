@@ -259,7 +259,7 @@ const Inbox = (() => {
         ${display}${downstream(view)}${suggestions(view)}</div>
       <div id="confirmation" hidden><h3 id="reviewTitle" tabindex="-1"></h3><div id="reviewDetails"></div></div>
       <details id="notes" ${view.draft.note?'open':''}><summary>${view.canRevise?'Note or revision instructions':'Add a note'}</summary>
-        ${field('note','The private evidence ZIP includes submitted notes.'+
+        ${field('note','Studio saves submitted notes in the run log. If the run completes, its private evidence ZIP includes them.'+
           (view.canRevise?' If you request changes, the author and reviewers can also receive this note.':''),view.draft.note||'',2)}</details>
       <div class="footer" id="decisionFooter">
         <div class="row draftTools">
@@ -566,7 +566,7 @@ const Inbox = (() => {
       if(!view.canRevise) throw Error('No revisions remain for this request.');
       details=`<p>Send instructions to <strong>${esc(view.target)}</strong>. This closes pending requests that depend on that step. Their drafts do not carry over. A revision replaces dependent results and can use additional model turns.</p>`;
     }else if(command==='refresh') details='<p>Renewing keeps this item and your draft. Review the item again before you submit a decision.</p>';
-    else details='<p>Rejecting ends the entire run, including its other pending requests. It does not undo completed effects.</p>';
+    else details='<p>Rejecting ends the entire run, including its other pending requests. It does not undo completed effects. You can read your note in Log under Whole run. Rejected runs have no evidence ZIP.</p>';
     if(view.isForm) clearAnswerError(session);
     session.command=command;
     $('reviewTitle').textContent=actions[command][0];

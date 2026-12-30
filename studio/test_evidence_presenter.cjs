@@ -100,4 +100,42 @@ assert.equal(target.tags('pre').length, 0);
 assert.match(target.textContent, /No recorded value/);
 for (const value of [null, false, 0, '', [], {}]) show(value);
 assert.equal(show(['fresh']).tags('li')[0].textContent, 'fresh');
+
+// Only completed run results opt in. A field or a choice can contain arbitrary text.
+const fields = [
+  {id:'pick', label:'Which draft?', kind:'choice', options:[{value:'right',label:'Second draft'}]},
+  {id:'feedback', label:'Any changes?', kind:'paragraph'},
+  {id:'includeTitle', label:'Include title?', kind:'toggle'},
+  {id:'width', label:'Line length', kind:'number'}
+];
+const answers = {feedback:null, includeTitle:false, width:0, pick:'right'};
+const read = (tag) => target.tags(tag).map(item => item.textContent);
+show(answers, {result:{fields}});
+assert.deepEqual(read('dt'), fields.map(field=>field.label));
+assert.deepEqual(read('dd'), ['Second draft','No answer','No','0']);
+assert.deepEqual(read('summary'), ['Full JSON']);
+show(answers, {result:{}});
+assert.deepEqual(read('dt'), Object.keys(answers));
+assert.deepEqual(read('dd'), ['null','false','0','right']);
+show(answers);
+assert.deepEqual(read('dt'), Object.keys(answers));
+assert.deepEqual(read('dd'), ['null','false','0','right']);
+show({settings:answers}, {result:{groups:new Map([['settings',{label:'Preferences',fields}]])}});
+assert.deepEqual(read('dt'), ['Preferences',...fields.map(field=>field.label)]);
+assert.deepEqual(read('dd').slice(1), ['Second draft','No answer','No','0']);
+show({keep:['right','left']}, {result:{fields:[{id:'keep', label:literal, kind:'multiple',
+  options:[{value:'left',label:literal},{value:'right',label:'Other'}]}]}});
+assert.deepEqual(read('dt'), [literal]);
+assert.deepEqual(read('li'), ['Other',literal]);
+show({pick:'unknown'}, {result:{fields}});
+assert.deepEqual(read('dt'), ['pick']);
+assert.deepEqual(read('dd'), ['unknown']);
+const rawText = JSON.stringify(answers);
+presenter.mount(target, rawText, {result:{fields,preview:answers}});
+assert.deepEqual(read('summary'), ['Original text']);
+assert.deepEqual(read('pre'), [rawText]);
+assert.deepEqual(read('dd'), ['Second draft','No answer','No','0']);
+show({a:false,b:'No'}, {result:{fields:[{id:'a',label:'Same'},{id:'b',label:'Same'}]}});
+assert.deepEqual(read('small'), ['a','b']);
+assert.deepEqual(read('dd'), ['No','"No"']);
 console.log('Evidence presenter checks passed');

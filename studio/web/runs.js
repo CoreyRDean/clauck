@@ -160,10 +160,44 @@ const RunInspector=(()=>{
       '<details class="traceExact" id="traceExact-'+esc(key)+'"><summary id="traceToggle-'+esc(key)+'">Details · Exact text (JSON)</summary>'+
       '<pre tabindex="0" class="traceValue">'+esc(exact)+'</pre></details>';
   }
-  function value(data,label,source){
-    if(data!==null&&typeof data==='object'){
+  function resultLabels(current,info){
+    // Only the recorded decision supplies questions, never the editable graph
+    // or a different form with similar keys.
+    function questions(state){
+      const evidence=state?.formEvidence,answers=state?.output;
+      const fields=evidence?.form?.fields?.length?evidence.form.fields:evidence?.design?.fields;
+      if(!Array.isArray(fields)||!fields.length||!answers||typeof answers!=='object'||Array.isArray(answers)||
+         fields.length!==Object.keys(answers).length||
+         !fields.every(f=>f&&typeof f.label==='string'&&typeof f.id==='string'&&Object.hasOwn(answers,f.id))||
+         new Set(fields.map(f=>f.id)).size!==fields.length) return null;
+      return fields;
+    }
+    if(info.kind==='human') return {fields:questions(current)};
+    const step=run.graph?.nodes.find(n=>n.id===runNode);
+    const groups=new Map();
+    if(step?.kind!=='script'||!['collect','template'].includes(step.config.op)) return {};
+    for(const p of info.ports){
+      const src=run.states[p.source],trace=run.trace?.[p.source];
+      if(p.use!=='used'||!p.version||p.version!==src?.version||src.status!=='completed'||
+         trace?.kind!=='human'||trace.verified!==true) continue;
+      const fields=questions(src);
+      if(!fields) continue;
+      if(step.config.op==='template'){
+        // Keep text as text. Do not interpret arbitrary JSON-looking strings.
+        if(step.config.arg==='{'+p.port+'}'&&current.output===JSON.stringify(src.output)){
+          return {fields,preview:src.output};
+        }
+      }else if(Object.hasOwn(current.output,p.port)&&
+               JSON.stringify(src.output)===JSON.stringify(current.output[p.port])){
+        groups.set(p.port,{label:trace.label,fields});
+      }
+    }
+    return {groups};
+  }
+  function value(data,label,source,result){
+    if(result?.preview||(data!==null&&typeof data==='object')){
       const index=evidence.length;
-      evidence.push({data,label,provenance:{run:run.id,step:runNode,...source}});
+      evidence.push({data,label,result,provenance:{run:run.id,step:runNode,...source}});
       return '<div id="traceEvidence'+index+'"></div>';
     }
     const text=typeof data==='string'?data:json(data);
@@ -206,6 +240,15 @@ const RunInspector=(()=>{
       if(current.output===undefined) return '<p class="bad">This step is marked complete, but its output is missing. Check the journal.</p>';
       if(typeof current.version!=='string'||!current.version) return '<p class="bad">The output version is missing. Check the journal.</p>';
       if(info.verified!==true) return '<p class="bad">The stored output does not match this attempt. Check the journal.</p>';
+      if(current.output && (typeof current.output==='object'&&!Array.isArray(current.output)||
+         typeof current.output==='string'&&current.output.startsWith('{')&&info.kind==='script')){
+        const result=resultLabels(current,info);
+        if(result.preview||typeof current.output==='object'){
+          const label=result.preview?'Text · Answer preview':result.fields?'Recorded answers':'Results';
+          return value(current.output,label,
+            {version:current.version,attempt:current.attempts},result);
+        }
+      }
       return '<small>Recorded version · '+esc(current.version.slice(0,12))+'</small>'+value(current.output,'Step output',{version:current.version,attempt:current.attempts});
     }
     if(current.status==='waiting'){
@@ -375,6 +418,29 @@ const RunInspector=(()=>{
     return run.replayBlocked?.includes(key)||s?.status==='uncertain'||(s?.status==='failed'&&!s.denied&&
       (info?.usesModel??['agent','review'].includes(info?.kind)));
   }
+  function recoveryEvidence(review){
+    // Never infer a provider outcome from local starts or a matching timestamp.
+    const count=n=>Number.isSafeInteger(n)&&n>0;
+    const current=review?.candidate===true&&review.reason==='candidate'&&review.disposition==='unknown'&&
+      count(review.revision)&&review.revision===run.events?.at(-1)?.seq&&
+      [review.attempts,review.uncertainFailures,review.guardRefusals].every(count)&&
+      review.uncertainFailures+review.guardRefusals<=review.attempts&&review.attempts<=review.revision;
+    if(!current) return '<p>The full record is unavailable. This step stays blocked.</p>';
+    const unbound=review.holdBinding==='unbound';
+    const hash=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
+    const snapshot=review.evidence?.snapshotHash,marker=review.evidence?.markerHash;
+    const reference=(label,value)=>hash(value)?'<dt>'+label+'</dt><dd class="mono">'+esc(value)+'</dd>':'';
+    const ids=reference('Run snapshot',snapshot)+(unbound?reference('Hold record',marker):'');
+    return '<p>Studio stopped a later attempt on this device. The earlier request remains unresolved.</p>'+
+      '<dl><dt>Local starts across this run</dt><dd>'+review.attempts+'</dd>'+
+      '<dt>Uncertain outcomes on blocked steps</dt><dd>'+review.uncertainFailures+'</dd>'+
+      '<dt>Later refusals on those steps</dt><dd>'+review.guardRefusals+'</dd></dl>'+
+      '<p>Local starts include refusals. They cannot tell you how many requests reached Codex.</p>'+
+      (unbound?'<p>The older hold has no run ID. Its time alone cannot link it to this step.</p>':
+        '<p>No link between a hold and this step could be verified.</p>')+
+      '<p>A matching balance cannot confirm the result or its cost.</p>'+
+      (ids?'<p>These fingerprints identify local records only.</p><dl class="reviewHashes">'+ids+'</dl>':'');
+  }
   function recovery(){
     if(run.needsBaseline||run.needsRecovery) return;
     const keys=Object.keys(run.states);
@@ -397,25 +463,18 @@ const RunInspector=(()=>{
     if(target!==runNode) return;
     const s=run.states[target],info=run.trace[target],retry=$('cmd-retry');
     if(run.replayBlocked?.includes(target)){
-      const review=run.recoveryReview, box=document.createElement('section');
-      box.className='callRecovery';
+      const box=document.createElement('section');
+      box.className='callRecovery recoveryReview';
       box.id='callRecovery';
       box.tabIndex=-1;
       box.setAttribute('aria-label','Original result unknown');
-      const detail=review?.candidate
-        ? '<p>Across this run, Studio started '+esc(review.attempts)+' model attempts. This counts local starts, including refusals. It cannot tell you how many reached Codex.</p>'
-        : '';
       box.innerHTML='<div id="callAdvice" role="status"><strong>Original result unknown · Replay blocked</strong>'+
-        '<p>Studio could not confirm the original result. Codex may have used allowance or credits. A later attempt stopped locally.</p>'+
-        '<p>Leave the hold in place. You can inspect the log or stop this run and keep its history.</p></div>'+
-        '<details><summary>What the log proves</summary>'+detail+
-        (review?.holdBinding==='unbound'?'<p>The older hold has no run ID. Its time alone cannot link it to this step.</p>':'')+
-        '<p>A balance comparison cannot verify a result.</p></details>'+
-        '<div class="row wrap">'+button('recoverySettings','Open Codex settings')+'</div>';
-      if(retry) retry.disabled=true;
+        '<p>Studio cannot confirm the result of this step. Codex may have used allowance or credits.</p>'+
+        '<p>Leave the hold in place. You can read the Log without sending another request.</p></div>'+
+        '<details><summary>What Studio recorded</summary>'+recoveryEvidence(run.recoveryReview)+'</details>';
+      if(retry){retry.disabled=true;retry.remove();}
       $('panel').querySelector(':scope > pre.bad')?.remove();
       $('panel').querySelector('.runMeter').before(box);
-      click('recoverySettings',providerSettings);
       return;
     }
     const uncertain=s.status==='uncertain',blocked=!!run.providerHold;
@@ -525,8 +584,8 @@ const RunInspector=(()=>{
     });
     if(!info) return;
     const body=document.querySelector('.traceBody');
-    evidence.splice(0).forEach(({data,label,provenance},index)=>{
-      EvidencePresenter.mount($('traceEvidence'+index),data,{label,provenance});
+    evidence.splice(0).forEach(({data,label,provenance,result},index)=>{
+      EvidencePresenter.mount($('traceEvidence'+index),data,{label,provenance,result});
     });
     body.addEventListener('focusin',hold);
     body.onpointerdown=hold;
@@ -534,7 +593,7 @@ const RunInspector=(()=>{
     for(const key of ['inputs','output','log']) click('step-'+key,()=>{
       manual();
       pane=key;limit=30;
-      if(key==='log'&&run.status==='cancelled'){logStep=runNode;allEvents=true;}
+      if(key==='log'&&['cancelled','rejected'].includes(run.status)){logStep=runNode;allEvents=true;}
       runPanel();
       $('step-'+key).focus({preventScroll:true});
     });

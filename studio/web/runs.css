@@ -94,3 +94,12 @@ progress::-webkit-progress-value{background:#09877a;border-radius:5px}
 @media (forced-colors:active) {
   .traceLog .operatorNote > summary:focus-visible {outline-color:Highlight}
 }
+
+/* This disclosure is read-only, including when the evidence is incomplete. */
+#panel .recoveryReview details {margin:8px 0 0;border-top:1px solid var(--line)}
+#panel .recoveryReview summary {font-size:13px;letter-spacing:normal;text-transform:none;color:var(--text);padding:9px 0 2px}
+#panel .recoveryReview dl {margin:8px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;padding:9px;border-radius:7px;background:var(--surface);font-size:12px}
+#panel .recoveryReview dd {margin:0;font-variant-numeric:tabular-nums;font-weight:600}
+#panel .recoveryReview .reviewHashes {grid-template-columns:minmax(0,1fr);gap:2px}
+#panel .recoveryReview .reviewHashes dd {font-weight:400;user-select:text;overflow-wrap:anywhere}
+#panel .recoveryReview .reviewHashes dd + dt {margin-top:6px}

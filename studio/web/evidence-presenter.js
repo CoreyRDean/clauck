@@ -168,9 +168,63 @@ const EvidencePresenter = (() => {
     });
   }
 
-  function disclosure(host, label, value, name) {
+  // A record can contain answers, ordinary data, or both. Only a bound form
+  // supplies question and choice labels. Keep the original keys in Full JSON.
+  function answer(host, value, field) {
+    const text = (label, muted = false) => {
+      const el = element('span', muted ? 'evAbsent' : 'evAnswer', label);
+      el.setAttribute('dir', 'auto');
+      host.append(el);
+    };
+    if (value === null) return text(field ? 'No answer' : 'No value', true);
+    if (typeof value === 'boolean') return text(value ? 'Yes' : 'No');
+    if (typeof value === 'number') return text(String(value));
+    if (field && ['choice', 'multiple'].includes(field.kind) && Array.isArray(field.options)) {
+      const options = new Map(field.options.map(option => [option.value, option.label]));
+      const values = field.kind === 'choice' ? [value] : value;
+      if (Array.isArray(values) && values.length && values.every(v => options.has(v))) {
+        if (field.kind === 'choice') return text(options.get(value));
+        const list = element('ul', 'evList');
+        for (const v of values) list.append(element('li', '', options.get(v)));
+        host.append(list);
+        return;
+      }
+    }
+    if (typeof value === 'string' && ['No answer', 'No value', 'No', 'Yes'].includes(value)) {
+      return text(JSON.stringify(value));
+    }
+    present(host, value, 1);
+  }
+
+  function record(host, value, metadata) {
+    let keys = Object.keys(value);
+    const questions = new Map((metadata.fields || []).map(field => [field.id, field]));
+    if (questions.size === keys.length && keys.every(key => questions.has(key))) {
+      keys = [...questions.keys()];
+    } else questions.clear();
+    const names = keys.map(key => questions.get(key)?.label || metadata.groups?.get(key)?.label || keyLabel(key));
+    const seen = new Set(), repeated = new Set();
+    for (const name of names) {
+      if (seen.has(name)) repeated.add(name);
+      seen.add(name);
+    }
+    const list = element('dl', 'evFields evResult');
+    host.append(list);
+    pages(host, keys.length, 24, i => {
+      const key = keys[i], group = metadata.groups?.get(key);
+      const term = element('dt', group ? 'evGroup' : '', names[i]);
+      term.setAttribute('dir', 'auto');
+      if (repeated.has(names[i])) term.append(element('small', 'evKey', keyLabel(key)));
+      const description = element('dd');
+      if (group) record(description, value[key], group);
+      else answer(description, value[key], questions.get(key));
+      list.append(term, description);
+    });
+  }
+
+  function disclosure(host, label, value, name, literal = false) {
     const details = element('details');
-    const pre = element('pre', name, JSON.stringify(value, null, 2));
+    const pre = element('pre', name, literal ? value : JSON.stringify(value, null, 2));
     pre.tabIndex = 0;
     details.append(element('summary', '', label), pre);
     host.append(details);
@@ -181,8 +235,12 @@ const EvidencePresenter = (() => {
     if (options.label) root.append(element('strong', 'evLabel', options.label));
     if (value === undefined) root.append(element('p', '', 'No recorded value.'));
     else {
-      present(root, value, 0);
-      disclosure(root, 'Full JSON', value, 'evRaw');
+      const result = options.result;
+      if (result?.preview) record(root, result.preview, result);
+      else if (result?.fields || result?.groups?.size) record(root, value, result);
+      else present(root, value, 0);
+      if (result?.preview) disclosure(root, 'Original text', value, 'evRaw', true);
+      else disclosure(root, 'Full JSON', value, 'evRaw');
     }
     if (options.provenance !== undefined) disclosure(root, 'Source details', options.provenance, 'evSource');
     container.replaceChildren(root);

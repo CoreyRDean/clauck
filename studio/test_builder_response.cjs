@@ -158,6 +158,30 @@ const question={question:'Which label?',attachment:{instructions:'Rename',raw:'s
   await retry;
   await get('discard').onclick(eventStub());
   separate();
+  // Return a real HTTP-shaped error to the composer. No session or network.
+  run("api=requestStudio;providerChoice={configured:true,credits:false,reserve:25}");
+  let sent=0;
+  env.fetch=async url=>{
+    if(url==='/api/build-check') return {ok:true,json:()=>({})};
+    if(url==='/api/build-preview') return {ok:true,json:()=>({ticket:'demo',material:'preview'})};
+    assert.equal(url,'/api/build');sent++;
+    return {ok:false,json:()=>sent===1?{code:'busy',attempted:false}:
+      {code:'service_error',attempted:true,providerHold:'trial_stopped'}};
+  };
+  type('Keep my draft');
+  await run('build(event)');
+  assert.equal(get('send').hidden,false);
+  await run('build(event)');
+  assert.equal(sent,2);
+  assert.equal(get('intent').value,'Keep my draft');
+  assert.match(get('thread').html,/turn may have started/i);
+  assert.equal(get('send').hidden,true);
+  assert.equal(get('reviewSend').hidden,true);
+  assert.equal(get('providerSettings').textContent,'Review hold');
+  assert.match(get('sendScope').textContent,/25% reserve/);
+  get('mode').value='local';run('updateComposer(false)');
+  assert.equal(get('send').hidden,false);
+  assert.equal(sent,2);
   console.log('Builder response checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 function eventStub(){return {preventDefault(){}};}

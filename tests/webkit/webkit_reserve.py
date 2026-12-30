@@ -27,7 +27,9 @@ def fixture(app, home, refused, deny):
         def request(self, op, data, **kwargs):
             if op in ('updates', 'inbox', 'draft-list', 'draft-load'):
                 return super().request(op, data, **kwargs)
-            valid_read = op == 'provider-hold' and data == {} and calls in ([], ['provider-hold', 'provider-reserve'])
+            valid_read = op == 'provider-hold' and data == {} and calls in (
+                [], ['provider-hold', 'provider-reserve'],
+                ['provider-hold', 'provider-reserve', 'provider-hold'])
             valid_save = (op == 'provider-reserve' and calls == ['provider-hold']
                           and type(data) is dict and set(data) == {'ticket', 'reserve', 'revision'}
                           and data['revision'] == self.provider_info()['revision']
@@ -48,11 +50,13 @@ def fixture(app, home, refused, deny):
             return result
 
         def verify_reserve(self, result):
-            if calls != ['provider-hold', 'provider-reserve', 'provider-hold']:
-                raise ValueError('Expected two hold reads around one reserve save')
+            if calls != ['provider-hold', 'provider-reserve', 'provider-hold', 'provider-hold']:
+                raise ValueError('Expected one save and two reopens after the initial hold read')
             if result != dict(before=45, after=0, pendingAt=pending['at']):
                 raise ValueError('Unexpected control values or hold time')
-            if len(tickets) != 2 or tickets[0] == tickets[1]:
+            if len(tickets) != 3 or tickets[1] != tickets[2]:
+                raise ValueError('Dismissing Settings changed the hold ticket')
+            if tickets[0] == tickets[1]:
                 raise ValueError('The old review ticket survived a preference change')
             if choice_path.read_bytes() != raw:
                 raise ValueError('The saved binding changed')

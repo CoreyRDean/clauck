@@ -170,6 +170,11 @@ window.ProviderHold=(()=>{
         add('p',message());
         return;
       }
+      if(state.retiredUnknown===true){
+        add('strong','Earlier result permanently unknown');
+        add('p','That attempt cannot run again. This decision did not grant any new use of Codex. Model schedules remain on hold.');
+        return;
+      }
       const attempt=add('div','',section,'holdAttempt');
       add('strong','Earlier turn · outcome unknown',attempt);
       stamp(attempt,state.at);

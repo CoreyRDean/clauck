@@ -40,4 +40,46 @@ for(const use of ['prior','next','used','unavailable','inactive','waiting','unus
   assert.equal(mounts.length,['prior','next','used'].includes(use)?2:1);
   if(mounts[1])assert.equal(mounts[1][2].provenance.use,use);
 }
+
+// A collected answer gets its labels only from the matching recorded form.
+const fields=[{id:'pick',label:'Which draft?',kind:'choice',options:[{value:'right',label:'Second draft'}]}];
+const answers={pick:'right'};
+run.graph={nodes:[{id:'step',kind:'script',config:{op:'collect'}}]};
+run.trace={upstream:{kind:'human',label:'Choose',verified:true}};
+run.states.upstream={status:'completed',version:'v1',formEvidence:{form:{fields}},output:answers};
+const input={source:'upstream',port:'answers',use:'used',version:'v1'};
+const output={...state,output:{answers:{...answers}}};
+const result=()=>mounts[0][2].result;
+render(output,{...info,ports:[input]});
+assert.equal(result().groups.get('answers').fields,fields);
+assert.equal(result().groups.get('answers').label,'Choose');
+for(const change of [{use:'unavailable'},{version:'v2'}]){
+  render(output,{...info,ports:[{...input,...change}]});
+  assert.equal(result().groups.size,0);
+}
+render({...state,output:{answers:{pick:'left'}}},{...info,ports:[input]});
+assert.equal(result().groups.size,0);
+run.trace.upstream.verified=false;
+render(output,{...info,ports:[input]});
+assert.equal(result().groups.size,0);
+render({...state,output:answers,formEvidence:{form:{fields:[]},design:{fields}}},{...info,kind:'human'});
+assert.equal(result().fields,fields);
+
+run.trace.upstream.verified=true;
+run.graph.nodes[0].config={op:'template',arg:'{answers}'};
+const text=JSON.stringify(answers);
+const textInfo={...info,kind:'script',ports:[input]};
+render({...state,output:text},textInfo);
+assert.equal(mounts[0][1],text);
+assert.equal(mounts[0][2].label,'Text · Answer preview');
+assert.equal(result().preview,answers);
+for(const raw of ['{"pick":"left"}','{"pick":"left","pick":"right"}',text+'!', 'Not a form']){
+  render({...state,output:raw},textInfo);
+  assert.equal(mounts.length,0);
+}
+run.graph.nodes[0].config.arg=text;
+render({...state,output:text},textInfo);
+assert.equal(mounts.length,0);
+render({...state,output:{other:'right'},formEvidence:{form:{fields}}},{...info,kind:'human'});
+assert.equal(result().fields,null);
 console.log('Run evidence checks passed');
