@@ -1,0 +1,54 @@
+<div id="landing">
+<section class="hero" aria-labelledby="promise">
+<div class="pitch">
+<h1 id="promise">Build a workflow. Choose where it pauses.</h1>
+<p>Connect tasks, AI agents and human decisions on your Mac. Save the workflow as a <a href="#concepts">Cycle</a> and run it again with new inputs.</p>
+<div class="actions">
+<a class="btn primary" href="#install">Start with Studio</a>
+<a class="btn secondary" href="#tour">Watch the walkthrough</a>
+</div>
+<small class="context">Private Mac preview <span aria-hidden="true">·</span> <a href="#support">See supported platforms</a></small>
+</div>
+<div class="bench" id="workshop" aria-labelledby="lesson-name">
+<div class="row bench-head"><h2 id="lesson-name">Title workshop</h2><span class="local">Runs in this page</span></div>
+<div class="desk">
+<form id="lesson">
+<label for="title">Working title</label>
+<div class="write"><input id="title" value=" Herb garden " aria-describedby="scope" spellcheck="false" autocomplete="off" autocapitalize="off"><button class="btn primary" type="submit"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l13-8Z"/></svg>Run example</button></div>
+<div class="tries"><button type="button" data-action="blank">Try a blank title</button><button type="button" data-action="reset">Restore example</button></div>
+</form>
+<div class="map" id="map" data-state="sample">
+<div class="stem" aria-hidden="true"></div>
+<button class="node child" data-step="clean" aria-expanded="false" aria-controls="stepInfo">
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zm0 10 9-5M3 7l9 5v10"/></svg>Clean text <span>v1.0.0</span>
+</button>
+<svg class="fork" viewBox="0 0 200 29" preserveAspectRatio="none" aria-hidden="true"><path d="M100 0V7Q100 14 108 14H192Q200 14 200 22V29M100 0V7Q100 14 92 14H8Q0 14 0 22V29"/></svg>
+<div class="branches">
+<button class="node" data-step="headline" aria-expanded="false" aria-controls="stepInfo"><span>Make headline</span><b id="headline">HERB GARDEN</b></button>
+<button class="node" data-step="length" aria-expanded="false" aria-controls="stepInfo"><span>Count trimmed text</span><b id="count">11 characters</b></button>
+</div>
+<svg class="fork join" viewBox="0 0 200 29" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0V7Q0 15 8 15H92Q100 15 100 23V29M200 0V7Q200 15 192 15H108Q100 15 100 23V29"/></svg>
+<div class="card" id="receipt" role="status" aria-atomic="true">
+<div class="row"><b id="resultLabel">Example output</b><a href="#how">How it works</a></div>
+<output id="result" for="title">HERB GARDEN · Source length 11</output>
+</div>
+</div>
+<div id="stepInfo" hidden><div class="row"><h3></h3><button class="subtle" data-action="hide-detail">Close</button></div><p></p></div>
+</div>
+<p id="scope">This lesson uses one fixed Cycle. No upload, account or credits.</p>
+</div>
+</section>
+<section class="pathways">
+<div>
+<h2>Take the same example further.</h2>
+<p>Try the five steps here, then follow the result in the tool you use. The files include the exact version of Clean text.</p>
+<a href="title.json" download="title.json">Save the Cycle JSON</a><p><a href="#catalog">Browse the sample collection</a></p>
+</div>
+<ol>
+<li><a href="#studio"><strong>Studio</strong><span>Pause for a person to approve the title.</span></a></li>
+<li><a href="#cli"><strong>Terminal</strong><span>Check a title locally. Save no run history.</span></a></li>
+<li><a href="#mcp"><strong>MCP</strong><span>Ask a client to start a run and read its result.</span></a></li>
+<li><a href="#ci"><strong>CI</strong><span>Catch an empty title before it ships.</span></a></li>
+</ol>
+</section>
+</div>

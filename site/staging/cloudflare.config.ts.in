@@ -1,0 +1,12 @@
+// Proposed staging Worker only. Review all private bindings and Access separately.
+import {defineConfig} from "cf/config";
+
+export default defineConfig({
+  worker: {
+    name: "clauck-@@SURFACE@@-preview",
+    compatibilityDate: "2026-12-01",
+    entrypoint: "./index.mjs",
+    workersDev: false,
+    previewUrls: false,
+  },
+});

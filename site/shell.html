@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" data-surface="@@SURFACE@@" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Clauck · Build a workflow you can reuse</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="surface.css">
+<script src="edition.js" defer></script>
+<script src="@@GUIDE@@topics.js" defer></script>
+<script src="surface.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="mast">
+<div class="row">
+<a class="logo" href="@@HOME@@#home"><img src="mark.svg" width="35" height="35" alt="">Clauck</a>
+<nav aria-label="Explore">
+<a href="@@HOME@@#examples">Examples</a>
+<a href="#guide">Guides</a>
+<a href="#updates">Updates</a>
+</nav>
+<div class="tools">
+<button class="find" aria-label="Search guides and commands" aria-keyshortcuts="Meta+K Control+K /" aria-haspopup="dialog" data-action="search"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><span>Search</span><kbd>/</kbd></button>
+<button class="simple" id="theme" data-action="theme" aria-label="Use light colors" title="Use light colors"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 1 0 0 16z" fill="currentColor"/></svg></button>
+<a class="github" href="https://github.com/CoreyRDean/clauck" target="_blank" rel="noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+</div>
+</div>
+</header>
+<main id="main" tabindex="-1">
+<noscript>Turn on JavaScript to try the fixed example and search the guides. <a href="title.json">Read the Cycle JSON</a>.</noscript>
+@@LANDING@@
+<section id="reading" class="page" hidden>
+<div class="guidebar">
+<a href="@@HOME@@#home">Title workshop</a>
+<a href="#guide">All guides</a>
+<label>Preview <select class="edition" aria-label="Studio version"></select></label>
+</div>
+<div id="article"></div>
+</section>
+</main>
+<footer>
+<div class="row">
+<span>clauck.app <span class="muted">/ Private preview</span></span>
+<a href="#support">Platform support</a>
+<a href="#commands">Command reference</a>
+<a href="#privacy">Privacy</a>
+<a href="LICENSE.txt">MIT license</a>
+</div>
+</footer>
+<dialog id="finder" aria-labelledby="search-heading">
+<div class="row"><h2 id="search-heading">Find a guide or command</h2><button class="subtle" data-action="close">Close</button></div>
+<label for="query">Search by task, product or error</label>
+<input id="query" type="search" placeholder="Try “Require a title failed”" autocomplete="off" spellcheck="false">
+<p class="muted" id="hits" role="status"></p>
+<div id="matches"></div>
+</dialog>
+</body>
+</html>

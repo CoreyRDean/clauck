@@ -147,6 +147,8 @@ resolve_repo() {
         echo "$script_dir"
         return 0
     fi
+    # A preview from stdin has no checkout. Do not clone one for the plan.
+    if [ "$DRY_RUN" -eq 1 ]; then return 0; fi
     # Piped install → clone into a temp dir.
     if ! command -v git >/dev/null 2>&1; then
         fail "git not found. Install Xcode Command Line Tools:" >&2
@@ -178,10 +180,18 @@ preflight() {
     ok "zsh at /bin/zsh"
 
     [ -x /usr/bin/python3 ] || die "/usr/bin/python3 not found — Apple's bundled python3 is required" 1
-    ok "python3 at /usr/bin/python3 ($("/usr/bin/python3" --version 2>&1))"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        ok "python3 at /usr/bin/python3"
+    else
+        ok "python3 at /usr/bin/python3 ($("/usr/bin/python3" --version 2>&1))"
+    fi
 
     if command -v claude >/dev/null 2>&1; then
-        ok "claude CLI at $(command -v claude) ($(claude --version 2>/dev/null | head -1 || echo 'version check failed'))"
+        if [ "$DRY_RUN" -eq 1 ]; then
+            ok "claude CLI at $(command -v claude)"
+        else
+            ok "claude CLI at $(command -v claude) ($(claude --version 2>/dev/null | head -1 || echo 'version check failed'))"
+        fi
     else
         warn "claude CLI not on PATH — install from https://docs.claude.com/en/docs/claude-code then re-run this script"
         die "claude CLI required" 1
@@ -908,7 +918,9 @@ star_prompt() {
 confirm_plan() {
     local repo="$1"
     local version=""
-    [ -f "$repo/VERSION" ] && version=" ($(cat "$repo/VERSION" | tr -d '[:space:]'))"
+    [ -n "$repo" ] && [ -f "$repo/VERSION" ] && version=" ($(cat "$repo/VERSION" | tr -d '[:space:]'))"
+    local plugin_plan="Register the clauck plugin with Claude Code (skill, hook and MCP server via CoreyRDean/clauck, skip with --no-mcp)"
+    if [ "$NO_MCP" -eq 1 ]; then plugin_plan="Skip plugin registration (--no-mcp)"; fi
 
     local legacy_note=""
     if [ -d "$HOME/.claude/scheduled-jobs" ] && [ ! -f "$HOME/.clauck/.version" ]; then
@@ -922,9 +934,7 @@ ${C_BOLD}This installer will:${C_RESET}
   ${C_DIM}core${C_RESET}  Place scheduler + executor scripts in ~/.clauck/
   ${C_DIM}core${C_RESET}  Register a LaunchAgent (com.$USER.claude-scheduler, ticks every 60s)
   ${C_DIM}core${C_RESET}  Install a pre-made job marketplace at ~/.claude/skills/clauck/marketplace/
-  ${C_DIM}opt ${C_RESET}  Register the clauck plugin with Claude Code (delivers skill, hook, and
-            MCP server via the plugin system; skip with --no-mcp). Marketplace:
-            CoreyRDean/clauck
+  ${C_DIM}opt ${C_RESET}  ${plugin_plan}
   ${C_DIM}opt ${C_RESET}  Clean up any legacy skill/hook entries from prior-version installs
   ${C_DIM}opt ${C_RESET}  Install the 'heartbeat' job (~\$1/month on Haiku)${legacy_note}
   ${C_DIM}note${C_RESET} Claude Desktop install is manual — see docs/desktop-plugin-setup.md
@@ -964,6 +974,20 @@ main() {
 
     local repo
     repo="$(resolve_repo)" || die "could not locate repo source" 1
+    # End the preview here. The real installer can migrate jobs, register a
+    # LaunchAgent and run a billable heartbeat outside the file-copy helper.
+    if [ "$DRY_RUN" -eq 1 ]; then
+        confirm_plan "$repo"
+        if [ -n "$repo" ]; then
+            say "  Checkout: $repo"
+        else
+            say "  Would fetch $REPO_BRANCH for installation."
+        fi
+        if [ -n "$CHANNEL" ]; then say "  Channel: $CHANNEL"; fi
+        say "  Would run the heartbeat to verify installation. It can use model credits."
+        ok "Preview complete. No installation or verification was performed."
+        return 0
+    fi
     ok "source: $repo"
 
     # Classify the install source. A /tmp/clauck.* path came from resolve_repo's
