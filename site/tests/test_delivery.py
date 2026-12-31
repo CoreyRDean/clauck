@@ -84,6 +84,9 @@ class Lifecycle(TestCase):
             (self.root / (name + ".mjs")).write_bytes(module)
         subprocess.run(["node", str(SITE / "tests" / "preview-delivery.mjs"), str(self.root)], check=True)
 
+    def test_review_link_on_hosted_origins_only(self):
+        subprocess.run(["node", str(SITE / "tests" / "review-link.mjs"), str(self.root / "basic")], check=True)
+
     def test_repeat_refresh_wait_failure_and_retire(self):
         result = self.sync()
         self.assertEqual(self.cloud.writes, ["protect", "deny", "disable aliases", "attach", "deploy",

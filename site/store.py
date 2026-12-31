@@ -18,7 +18,7 @@ def render_store(take, encode):
         raise ValueError("Review the example inventory before including it")
     files = {"index.html": take(ROOT / "store.html"), "store.js": take(ROOT / "assets" / "store.js"),
              "store.css": take(ROOT / "assets" / "store.css")}
-    for name in ("mark.svg", "surface.css"):
+    for name in ("mark.svg", "surface.css", "review-link.js"):
         files[name] = take(ROOT / "assets" / name)
     for name in ("package-browser.js", "package-browser.css"):
         files[name] = take(PACKAGES / name)

@@ -107,7 +107,7 @@ def render(surface, media):
     compile(script, "check_title.py", "exec")
     files["check_title.py"] = script.encode()
     files["LICENSE.txt"] = take(FIXTURE / "LICENSE")
-    for name in ("surface.css", "surface.js", "mark.svg"):
+    for name in ("surface.css", "surface.js", "mark.svg", "review-link.js"):
         files[name] = take(SITE / "assets" / name)
     store = "../store/index.html" if docs else "store/index.html"
     templates = dict(GUIDES)
