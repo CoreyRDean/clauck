@@ -49,9 +49,11 @@ The build prints a SHA-256 value for each surface's `release.json`. Keep these v
 
 The packager compares the selected receipt, every file, the rebuilt content and the media pins. It rejects extra files, substitutions and existing output directories. Each result contains an inline Worker module, a proposed deployment definition and `preview-lock.json`. Record the printed lock hash separately. Keep the previous package, review and lock hash for each target. Store packages outside the source tree.
 
-## Private staging design
+## Private staging
 
-This is a proposed configuration for clauck.app. The commands above do not provision or deploy anything. There is no public asset binding or direct storage URL. The [configuration template](staging/cloudflare.config.ts.in) uses [Cloudflare's typed Worker configuration](https://developers.cloudflare.com/cf/projects/cloudflare-config/). It declares no routes, domains, account settings or bindings and disables development and branch URLs.
+The [private preview workflow](staging/README.md) combines the site, docs and store under one isolated address per PR. The shared staging address has a separate deployment. Both delivery switches start off.
+
+The individual packages above support a separately reviewed Worker per surface. The commands above do not provision or deploy anything. There is no public asset binding or direct storage URL. The [configuration template](staging/cloudflare.config.ts.in) uses [Cloudflare's typed Worker configuration](https://developers.cloudflare.com/cf/projects/cloudflare-config/). It declares no routes, domains, account settings or bindings and disables development and branch URLs.
 
 Before an authorized staging deployment, verify these conditions independently for each target.
 

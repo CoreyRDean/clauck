@@ -1,0 +1,25 @@
+name: Request a private preview refresh
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, edited, closed]
+permissions: {}
+
+jobs:
+  request:
+    if: >-
+      github.repository == 'CoreyRDean/clauck' &&
+      vars.CLAUCK_PREVIEW_DELIVERY == 'enabled' &&
+      (github.event.pull_request.base.ref == 'main' || github.event.changes.base.ref.from == 'main')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    # No checkout, repository scripts, PR text, artifact, cache or Cloudflare credential.
+    steps:
+      - name: Ask the trusted main workflow to check the current PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.number }}
+        run: |
+          [[ "$NUMBER" =~ ^[1-9][0-9]*$ ]]
+          gh api --method POST repos/CoreyRDean/clauck/actions/workflows/preview-delivery.yml/dispatches \
+            -f ref=main -f "inputs[number]=$NUMBER"

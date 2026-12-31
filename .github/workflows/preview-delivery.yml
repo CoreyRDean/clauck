@@ -1,0 +1,72 @@
+name: Deliver a private Clauck preview
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Pull request number to reconcile
+        required: true
+        type: string
+permissions: {}
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'CoreyRDean/clauck' && github.ref == 'refs/heads/main' &&
+      (vars.CLAUCK_PREVIEW_DELIVERY == 'enabled' || vars.CLAUCK_STAGING_DELIVERY == 'enabled')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      targets: ${{ steps.resolve.outputs.targets }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Read PR numbers from GitHub
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_ENABLED: ${{ vars.CLAUCK_PREVIEW_DELIVERY }}
+          STAGING_ENABLED: ${{ vars.CLAUCK_STAGING_DELIVERY }}
+        run: python3 -ISB site/staging/deliver.py targets
+
+  reconcile:
+    needs: plan
+    if: needs.plan.outputs.targets != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        number: ${{ fromJSON(needs.plan.outputs.targets) }}
+    concurrency:
+      group: clauck-private-${{ matrix.number }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      statuses: write
+    environment:
+      name: ${{ matrix.number == 0 && 'clauck-staging' || 'clauck-preview' }}
+      url: ${{ matrix.number == 0 && 'https://preview.clauck.app/_preview' || format('https://pr-{0}-preview.clauck.app/_preview', matrix.number) }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          # workflow_run and workflow_dispatch run on the trusted default branch here.
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Reconcile the current head, checked archive and private origin
+        env:
+          PREVIEW_NUMBER: ${{ matrix.number }}
+          CHANNEL: ${{ matrix.number == 0 && 'clauck-staging' || 'clauck-preview' }}
+          GH_TOKEN: ${{ github.token }}
+          CF_ACCOUNT: ${{ vars.CLAUCK_CF_ACCOUNT }}
+          CF_ZONE: ${{ vars.CLAUCK_CF_ZONE }}
+          CF_TOKEN: ${{ secrets.CLAUCK_DELIVERY_TOKEN }}
+          PREVIEW_OWNER: ${{ secrets.CLAUCK_PREVIEW_OWNER }}
+        run: python3 -ISB site/staging/deliver.py publish
