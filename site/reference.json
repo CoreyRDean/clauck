@@ -1,0 +1,880 @@
+{
+  "titleSha": "f412e9fc606468b0df7ad0c9dfb7ce0492d26aab62ed051268e09a7c13c7706c",
+  "graph": "172da3267d35581c3a87cb32e14b7d3de6160d10aa665ab701e54665a6227406",
+  "editions": [
+    {
+      "version": "0.1.64",
+      "build": 65,
+      "cli": "3efb81837afcb9cd1c0eaae1039555be8a9848b2f4bcf6c1b7187b2a27bccd0f",
+      "runner": "bbb74d66995f130aba9678a4243cbf24c7e6265ff0b7f3eef38288617284f130"
+    },
+    {
+      "version": "0.1.63",
+      "build": 64,
+      "cli": "8b12883876228b15485b040470bdedd3984b1b00638f443fa8fd247f022af38d",
+      "runner": "b4486443df7791f92af8a08442863ff3bafa2e909ec27f6eb38a30614e22f721"
+    },
+    {
+      "version": "0.1.62",
+      "build": 63,
+      "cli": "5dbc47eb21516732fcf64a9a75745745c760cffa1fe32d8ea26cf88e34c0a47b",
+      "runner": "36814dcfa88749b5d53eef21f0674cc6a892821e5a5ae55291ea05f3836b1672"
+    },
+    {
+      "version": "0.1.61",
+      "build": 62,
+      "cli": "d0cef852bf5c373faea84b0ba0aec131ef22e7f81c52ab089edfd6d13e1fa4d6",
+      "runner": "e231ef55f54ca6fabe9d3abdd675e1071635ec65a967a2304aa82164149ac155"
+    },
+    {
+      "version": "0.1.60",
+      "build": 61,
+      "cli": "82dc08a616a29dee2d8d3d6178a60abc5fc5718830db14e62331ed292e7fe9be",
+      "runner": "d2dc24591ebec88c6e562a144afaa7b34c5a58dd347f6e432aab9fc075288f2a"
+    },
+    {
+      "version": "0.1.59",
+      "build": 60,
+      "cli": "4cc90bbd61781c5bdc5c65772d441260125a00ea4a44c5bb3d12c3cb2453c5a4",
+      "runner": "0cc74c5dbe7ff7fa21deea8977e7f4807ddbec1cd2610d278a1bd4318a533cfe"
+    },
+    {
+      "version": "0.1.58",
+      "build": 59,
+      "cli": "7464d26be2012dd7cfaf8e87541574570823df6ed4bc4fe3b0bc3189025b82e2",
+      "runner": "6783f9ef5476ddc95dffca2e120fc7a765abe554454464f71d4707bab4877472"
+    }
+  ],
+  "commands": [
+    {
+      "name": "capabilities",
+      "title": "Discover MCP tools and limits without opening a workspace",
+      "mode": "read",
+      "required": []
+    },
+    {
+      "name": "graph-list",
+      "title": "List saved Cycles and built-in examples by immutable pin",
+      "mode": "read",
+      "required": []
+    },
+    {
+      "name": "transfer-list",
+      "title": "List imported Cycle pins, inactive schedule suggestions and settings notes",
+      "mode": "read",
+      "required": []
+    },
+    {
+      "name": "transfer-verify",
+      "title": "Check every original file against one immutable import index",
+      "mode": "read",
+      "required": [
+        "batch"
+      ]
+    },
+    {
+      "name": "transfer-history",
+      "title": "List original file receipts for one imported Cycle, without file contents",
+      "mode": "read",
+      "required": [
+        "batch",
+        "key"
+      ]
+    },
+    {
+      "name": "graph-read",
+      "title": "Read the exact saved graph or example",
+      "mode": "read",
+      "required": [
+        "pin"
+      ]
+    },
+    {
+      "name": "graph-edit",
+      "title": "Preview ordered edits against an exact digest",
+      "mode": "read",
+      "required": [
+        "graph",
+        "expected",
+        "changes"
+      ]
+    },
+    {
+      "name": "validate",
+      "title": "Check a graph and plan its effects",
+      "mode": "read",
+      "required": [
+        "graph"
+      ]
+    },
+    {
+      "name": "pin",
+      "title": "Compute the content pin",
+      "mode": "read",
+      "required": [
+        "graph"
+      ]
+    },
+    {
+      "name": "save",
+      "title": "Save an immutable local snapshot",
+      "mode": "write",
+      "required": [
+        "graph"
+      ]
+    },
+    {
+      "name": "copy-graph",
+      "title": "Save a new independent copy",
+      "mode": "write",
+      "required": [
+        "graph",
+        "name",
+        "version"
+      ]
+    },
+    {
+      "name": "parse",
+      "title": "Validate raw graph JSON",
+      "mode": "read",
+      "required": [
+        "raw"
+      ]
+    },
+    {
+      "name": "script-config",
+      "title": "Validate a local transform",
+      "mode": "read",
+      "required": [
+        "op",
+        "arg",
+        "ports"
+      ]
+    },
+    {
+      "name": "form",
+      "title": "Validate human fields and output bindings",
+      "mode": "read",
+      "required": [
+        "form",
+        "ports"
+      ]
+    },
+    {
+      "name": "contract",
+      "title": "Validate an output contract",
+      "mode": "read",
+      "required": [
+        "raw"
+      ]
+    },
+    {
+      "name": "capture",
+      "title": "Check explicitly supplied source material",
+      "mode": "read",
+      "required": [
+        "request",
+        "files"
+      ]
+    },
+    {
+      "name": "consumers",
+      "title": "Find uses of a pinned child",
+      "mode": "read",
+      "required": [
+        "graph",
+        "pin"
+      ]
+    },
+    {
+      "name": "extract-preview",
+      "title": "Preview a reusable branch",
+      "mode": "read",
+      "required": [
+        "graph",
+        "selected",
+        "name"
+      ]
+    },
+    {
+      "name": "extract-save",
+      "title": "Save the exact previewed child",
+      "mode": "write",
+      "required": [
+        "graph",
+        "selected",
+        "name",
+        "preview"
+      ]
+    },
+    {
+      "name": "version-save",
+      "title": "Save a successor without moving parent pins",
+      "mode": "write",
+      "required": [
+        "previous",
+        "graph"
+      ]
+    },
+    {
+      "name": "updates",
+      "title": "Find updates for exact pins",
+      "mode": "read",
+      "required": [
+        "pins"
+      ]
+    },
+    {
+      "name": "update-preview",
+      "title": "Review the child update and broken connections",
+      "mode": "read",
+      "required": [
+        "graph",
+        "id",
+        "pin"
+      ]
+    },
+    {
+      "name": "update-readiness",
+      "title": "Check if this session is busy",
+      "mode": "read",
+      "required": []
+    },
+    {
+      "name": "legacy-preview",
+      "title": "Inspect base64 Markdown without scheduling it",
+      "mode": "read",
+      "required": [
+        "source"
+      ]
+    },
+    {
+      "name": "legacy-create",
+      "title": "Create an inactive copy after reviewing every change",
+      "mode": "write",
+      "required": [
+        "source",
+        "choices"
+      ]
+    },
+    {
+      "name": "provider",
+      "title": "Read the local provider policy without connecting",
+      "mode": "read",
+      "required": []
+    },
+    {
+      "name": "status",
+      "title": "Check Codex availability without sending a prompt",
+      "mode": "account",
+      "required": []
+    },
+    {
+      "name": "select-provider",
+      "title": "Choose a local provider and usage policy",
+      "mode": "operator",
+      "required": [
+        "choice",
+        "revision"
+      ]
+    },
+    {
+      "name": "build-check",
+      "title": "Check the request and attachments locally",
+      "mode": "read",
+      "required": [
+        "mode",
+        "graph",
+        "intent"
+      ]
+    },
+    {
+      "name": "build-preview",
+      "title": "Preview the exact request and issue one local ticket",
+      "mode": "preview",
+      "required": [
+        "mode",
+        "graph",
+        "intent"
+      ]
+    },
+    {
+      "name": "build",
+      "title": "Propose an edit using local mode or an exact confirmed Codex ticket",
+      "mode": "effect",
+      "required": [
+        "mode",
+        "graph",
+        "intent"
+      ]
+    },
+    {
+      "name": "proposals",
+      "title": "List saved local proposals",
+      "mode": "read",
+      "required": []
+    },
+    {
+      "name": "proposal",
+      "title": "Open a saved proposal",
+      "mode": "read",
+      "required": [
+        "receipt"
+      ]
+    },
+    {
+      "name": "draft-list",
+      "title": "List retained drafts without request text",
+      "mode": "read",
+      "required": []
+    },
+    {
+      "name": "draft-load",
+      "title": "Load one draft for a saved pin or the empty pin",
+      "mode": "read",
+      "required": [
+        "pin"
+      ]
+    },
+    {
+      "name": "draft-save",
+      "title": "Keep a private local draft at its current revision",
+      "mode": "write",
+      "required": [
+        "pin",
+        "version",
+        "graph",
+        "intent"
+      ]
+    },
+    {
+      "name": "draft-delete",
+      "title": "Discard the specified draft revision",
+      "mode": "operator",
+      "required": [
+        "pin",
+        "version"
+      ]
+    },
+    {
+      "name": "run-to-plan",
+      "title": "Prepare a fresh run through a top-level step, including prerequisites",
+      "mode": "read",
+      "required": [
+        "graph",
+        "target"
+      ]
+    },
+    {
+      "name": "rehearse",
+      "title": "Try a Cycle or one step offline without starting a run",
+      "mode": "read",
+      "required": [
+        "graph"
+      ]
+    },
+    {
+      "name": "start",
+      "title": "Start one occurrence with explicit grants",
+      "mode": "effect",
+      "required": [
+        "graph",
+        "grants",
+        "occurrence"
+      ]
+    },
+    {
+      "name": "inbox",
+      "title": "List runs and pending decisions",
+      "mode": "read",
+      "required": []
+    },
+    {
+      "name": "read",
+      "title": "Inspect the frozen graph, nodes, events and results",
+      "mode": "read",
+      "required": [
+        "id"
+      ]
+    },
+    {
+      "name": "action",
+      "title": "Control a run at its checkpoint",
+      "mode": "effect",
+      "required": [
+        "id",
+        "command"
+      ]
+    },
+    {
+      "name": "decision",
+      "title": "Inspect the exact pending decision",
+      "mode": "read",
+      "required": [
+        "id",
+        "node",
+        "token"
+      ]
+    },
+    {
+      "name": "handoff-submit",
+      "title": "Suggest a choice to a person in the Studio inbox",
+      "mode": "write",
+      "required": [
+        "id",
+        "node",
+        "token",
+        "command",
+        "note"
+      ]
+    },
+    {
+      "name": "handoff-list",
+      "title": "List saved suggestions. Open a receipt to check the decision.",
+      "mode": "read",
+      "required": []
+    },
+    {
+      "name": "handoff-open",
+      "title": "Read a suggestion and check whether its decision is pending",
+      "mode": "read",
+      "required": [
+        "receipt"
+      ]
+    },
+    {
+      "name": "preview-answers",
+      "title": "Validate answers without responding",
+      "mode": "read",
+      "required": [
+        "id",
+        "node",
+        "token",
+        "candidate",
+        "raw"
+      ]
+    },
+    {
+      "name": "defer",
+      "title": "Keep a human decision draft",
+      "mode": "operator",
+      "required": [
+        "id",
+        "node",
+        "token",
+        "candidate",
+        "draftVersion",
+        "draft"
+      ]
+    },
+    {
+      "name": "recover",
+      "title": "Recover the specified interrupted checkpoint",
+      "mode": "write",
+      "required": [
+        "id",
+        "checkpoint"
+      ]
+    },
+    {
+      "name": "baseline",
+      "title": "Confirm reconciliation of an older journal",
+      "mode": "operator",
+      "required": [
+        "id",
+        "expected",
+        "reconciled"
+      ]
+    },
+    {
+      "name": "report",
+      "title": "Attach an independent report to a version",
+      "mode": "operator",
+      "required": [
+        "id",
+        "node",
+        "version",
+        "text"
+      ]
+    },
+    {
+      "name": "run-roadmap",
+      "title": "Read a verified work list",
+      "mode": "read",
+      "required": [
+        "id",
+        "digest",
+        "seq"
+      ]
+    },
+    {
+      "name": "inspect-evidence",
+      "title": "Verify supplied base64 evidence against a digest",
+      "mode": "read",
+      "required": [
+        "data",
+        "expected"
+      ]
+    },
+    {
+      "name": "evidence",
+      "title": "Export private run evidence",
+      "mode": "export",
+      "required": [
+        "id",
+        "confirmPrivate"
+      ]
+    },
+    {
+      "name": "bundle",
+      "title": "Inspect one decision bundle",
+      "mode": "export",
+      "required": [
+        "id",
+        "node",
+        "token",
+        "bundle",
+        "confirmPrivate"
+      ]
+    },
+    {
+      "name": "approved-bundle",
+      "title": "Read the exact approved archive",
+      "mode": "export",
+      "required": [
+        "id",
+        "archive",
+        "confirmPrivate"
+      ]
+    },
+    {
+      "name": "deliver",
+      "title": "Create a private delivery once",
+      "mode": "operator",
+      "required": [
+        "id",
+        "occurrence",
+        "confirmPrivate"
+      ]
+    },
+    {
+      "name": "reconcile",
+      "title": "Verify a local copy and update its receipt if the status changed",
+      "mode": "write",
+      "required": [
+        "id",
+        "occurrence"
+      ]
+    },
+    {
+      "name": "schedule-list",
+      "title": "Inspect saved schedules and trigger state",
+      "mode": "read",
+      "required": []
+    },
+    {
+      "name": "schedule-preview",
+      "title": "Preview the next three local trigger times",
+      "mode": "read",
+      "required": [
+        "cron",
+        "timezone"
+      ]
+    },
+    {
+      "name": "schedule-enroll",
+      "title": "Enable a reviewed schedule on a frozen revision",
+      "mode": "operator",
+      "required": [
+        "id",
+        "revision",
+        "confirmed",
+        "rule",
+        "graph",
+        "grants",
+        "step"
+      ]
+    },
+    {
+      "name": "schedule-pause",
+      "title": "Pause a schedule at an exact checkpoint",
+      "mode": "operator",
+      "required": [
+        "id",
+        "expected",
+        "confirmed"
+      ]
+    },
+    {
+      "name": "schedule-resume",
+      "title": "Resume a schedule at an exact checkpoint",
+      "mode": "operator",
+      "required": [
+        "id",
+        "expected",
+        "confirmed"
+      ]
+    },
+    {
+      "name": "schedule-retire",
+      "title": "Retire a schedule at an exact checkpoint",
+      "mode": "operator",
+      "required": [
+        "id",
+        "expected",
+        "confirmed"
+      ]
+    },
+    {
+      "name": "schedule-inspect",
+      "title": "Inspect a schedule at an exact checkpoint",
+      "mode": "operator",
+      "required": [
+        "id",
+        "expected",
+        "confirmed"
+      ]
+    },
+    {
+      "name": "schedule-fire",
+      "title": "Fire a schedule at an exact checkpoint",
+      "mode": "operator",
+      "required": [
+        "id",
+        "expected",
+        "confirmed"
+      ]
+    },
+    {
+      "name": "schedule-tick",
+      "title": "Evaluate active triggers once",
+      "mode": "operator",
+      "required": [
+        "confirmed"
+      ]
+    },
+    {
+      "name": "catalog-sources",
+      "title": "List registered Cycle sources",
+      "mode": "read",
+      "required": []
+    },
+    {
+      "name": "catalog-search",
+      "title": "Search packages in one selected source",
+      "mode": "read",
+      "required": []
+    },
+    {
+      "name": "catalog-suggest",
+      "title": "Suggest packages in one selected source",
+      "mode": "read",
+      "required": []
+    },
+    {
+      "name": "catalog-review",
+      "title": "Inspect the exact package and license",
+      "mode": "read",
+      "required": [
+        "name",
+        "version"
+      ]
+    },
+    {
+      "name": "catalog-install",
+      "title": "Install reviewed bytes without running",
+      "mode": "operator",
+      "required": [
+        "name",
+        "version",
+        "confirm",
+        "preview",
+        "acceptLicense"
+      ]
+    },
+    {
+      "name": "catalog-connect",
+      "title": "Review or confirm a private registry",
+      "mode": "operator",
+      "required": [
+        "source",
+        "login",
+        "user_id",
+        "repo",
+        "repo_id",
+        "online"
+      ]
+    },
+    {
+      "name": "catalog-disconnect",
+      "title": "Review or confirm disconnection",
+      "mode": "operator",
+      "required": [
+        "source"
+      ]
+    },
+    {
+      "name": "publish-preview",
+      "title": "Review private draft submission material",
+      "mode": "operator",
+      "required": [
+        "namespace",
+        "login",
+        "name",
+        "license",
+        "graph"
+      ]
+    },
+    {
+      "name": "publish-status",
+      "title": "Inspect a local submission receipt",
+      "mode": "read",
+      "required": [
+        "namespace",
+        "login",
+        "review"
+      ]
+    },
+    {
+      "name": "publish-submit",
+      "title": "Submit the reviewed package to a private draft pull request",
+      "mode": "operator",
+      "required": [
+        "namespace",
+        "login",
+        "name",
+        "license",
+        "graph",
+        "review",
+        "authorized_redistribution",
+        "confirm"
+      ]
+    }
+  ],
+  "mcp": [
+    "studio_action",
+    "studio_build",
+    "studio_build-check",
+    "studio_build-preview",
+    "studio_capabilities",
+    "studio_capture",
+    "studio_catalog-review",
+    "studio_catalog-search",
+    "studio_catalog-suggest",
+    "studio_consumers",
+    "studio_contract",
+    "studio_copy-graph",
+    "studio_decision",
+    "studio_extract-preview",
+    "studio_extract-save",
+    "studio_form",
+    "studio_graph-edit",
+    "studio_graph-list",
+    "studio_graph-read",
+    "studio_handoff-list",
+    "studio_handoff-open",
+    "studio_handoff-submit",
+    "studio_inbox",
+    "studio_inspect-evidence",
+    "studio_legacy-create",
+    "studio_legacy-preview",
+    "studio_parse",
+    "studio_pin",
+    "studio_preview-answers",
+    "studio_proposal",
+    "studio_proposals",
+    "studio_provider",
+    "studio_read",
+    "studio_reconcile",
+    "studio_recover",
+    "studio_rehearse",
+    "studio_run-roadmap",
+    "studio_run-to-plan",
+    "studio_save",
+    "studio_schedule-list",
+    "studio_schedule-preview",
+    "studio_script-config",
+    "studio_start",
+    "studio_transfer-history",
+    "studio_transfer-list",
+    "studio_transfer-verify",
+    "studio_update-preview",
+    "studio_update-readiness",
+    "studio_updates",
+    "studio_validate",
+    "studio_version-save"
+  ],
+  "actions": [
+    [
+      "validate",
+      "Check the graph and show its effects. No steps run."
+    ],
+    [
+      "pin",
+      "Compute the graph digest and plan."
+    ],
+    [
+      "run-to-plan",
+      "Inspect the path to --target without starting a run."
+    ],
+    [
+      "rehearse",
+      "Try one step or the whole graph with optional sample replies."
+    ],
+    [
+      "run",
+      "Execute offline in memory. A human decision stops the run."
+    ]
+  ],
+  "cases": [
+    {
+      "input": " Herb garden ",
+      "output": "HERB GARDEN · Source length 11"
+    },
+    {
+      "input": "   ",
+      "output": null
+    },
+    {
+      "input": "  Field notes  ",
+      "output": "FIELD NOTES · Source length 11"
+    },
+    {
+      "input": "Straße",
+      "output": "STRASSE · Source length 6"
+    },
+    {
+      "input": "A🪴B",
+      "output": "A🪴B · Source length 3"
+    },
+    {
+      "input": "   ",
+      "output": null
+    },
+    {
+      "input": " x  y ",
+      "output": "X  Y · Source length 4"
+    },
+    {
+      "input": "é",
+      "output": "É · Source length 2"
+    },
+    {
+      "input": "﻿title﻿",
+      "output": "﻿TITLE﻿ · Source length 7"
+    },
+    {
+      "input": "\u001cfield\u001f",
+      "output": "FIELD · Source length 5"
+    },
+    {
+      "input": "０１２",
+      "output": "０１２ · Source length 3"
+    },
+    {
+      "input": "  <title>  ",
+      "output": "<TITLE> · Source length 7"
+    }
+  ],
+  "mcpOutput": "HERB GARDEN · Source length 11"
+}

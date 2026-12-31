@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en" data-surface="store" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<title>Store preview · Clauck</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="surface.css">
+<link rel="stylesheet" href="package-browser.css">
+<link rel="stylesheet" href="store.css">
+<script defer src="inventory.js"></script>
+<script defer src="package-browser.js"></script>
+<script defer src="store.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="mast">
+<div class="row">
+<a class="logo" href="../index.html#home"><img src="mark.svg" width="35" height="35" alt="">Clauck</a>
+<nav aria-label="Explore">
+<a href="../index.html#examples">Examples</a>
+<a href="../docs/index.html#guide">Guides</a>
+<a href="./index.html" aria-current="page">Store</a>
+</nav>
+<button class="simple" id="theme" aria-label="Use light colors" title="Use light colors"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 1 0 0 16z" fill="currentColor"/></svg></button>
+</div>
+</header>
+<main id="main">
+<div class="introStore">
+<h1>Store <span>Offline preview</span></h1>
+<p>Find a reusable step or a whole workflow. Inspect the exact version and what it needs before you save a copy.</p>
+</div>
+<p id="storeNotice" role="status" hidden></p>
+<section id="shelf" aria-label="Cogs and Cycles"></section>
+<noscript>To inspect these local examples, open the preview with JavaScript enabled.</noscript>
+</main>
+<footer><div class="row"><span>clauck.app <span class="muted">/ Private preview</span></span>
+<a href="../docs/index.html#catalog">Studio library guide</a>
+<a href="../docs/index.html#privacy">Privacy</a>
+</div></footer>
+</body>
+</html>
