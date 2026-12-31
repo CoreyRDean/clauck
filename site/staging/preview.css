@@ -1,0 +1,16 @@
+* { box-sizing: border-box }
+:root { color-scheme: light dark; --bg:#fbf8f2; --ink:#261f18; --line:#d8cdbd; --accent:#a33b00; }
+@media (prefers-color-scheme:dark) { :root { --bg:#211e1a; --ink:#f9f0dd; --line:#61564c; --accent:#ffa265 } }
+body { margin:0; background:var(--bg); color:var(--ink); font: 17px/1.55 system-ui,sans-serif }
+main { width:min(44rem,100%); margin:auto; padding:clamp(1.1rem,5vw,3rem) }
+header { display:flex; flex-wrap:wrap; gap:1rem; justify-content:space-between; padding-bottom:1rem; border-bottom:1px solid var(--line) }
+h1 { font-size:clamp(2rem,7vw,3.75rem); line-height:1.05; letter-spacing:-.05em; margin:1.2em 0 .35em }
+p { max-width:60ch; margin:1rem 0; text-wrap:pretty }
+small { display:block; font-size:.8rem }
+code { font-size:.88em; overflow-wrap:anywhere }
+nav { margin:2rem 0; border-top:1px solid var(--line) }
+a { color:inherit; text-decoration:none; padding:1rem 0; display:flex; justify-content:space-between; align-items:center; gap:.7rem; border-bottom:1px solid var(--line) }
+strong { font-size:1.25rem }
+a:hover strong, a:focus-visible strong { text-decoration:underline; text-underline-offset:.2em }
+a:focus-visible { outline:3px solid var(--accent); outline-offset:4px }
+b, a span:last-child { color:var(--accent) }

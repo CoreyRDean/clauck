@@ -1,0 +1,426 @@
+{
+  "format": "clauck-store-preview-1",
+  "releases": [
+    {
+      "dependencies": {},
+      "digest": "9cb4b0afeabdc0ae022b2b660846d280b8ebefe62a734d46f26bc72d3f77f74f",
+      "file": "clean-label-1.0.0.json",
+      "identity": {
+        "kind": "cog",
+        "name": "clean-label",
+        "namespace": "seed-library",
+        "source": "https://garden.example.invalid",
+        "version": "1.0.0"
+      },
+      "instances": [
+        {
+          "digest": "9cb4b0afeabdc0ae022b2b660846d280b8ebefe62a734d46f26bc72d3f77f74f",
+          "needs": {
+            "connections": [],
+            "effects": [],
+            "model": null,
+            "secrets": [],
+            "skills": [],
+            "tools": []
+          },
+          "path": "."
+        }
+      ],
+      "license": "MIT",
+      "ports": {
+        "inputs": [
+          {
+            "id": "note",
+            "required": true,
+            "type": "text"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "clean",
+            "type": "text"
+          }
+        ]
+      },
+      "sha256": "07a679084092986e24461a8a3644a20e2cc0c0c112119c24e8ce5753890c545c",
+      "state": "available"
+    },
+    {
+      "dependencies": {},
+      "digest": "850a4bc1072500966524306e6c4038f520ee82bcaaa0fe253b1027a4ba263186",
+      "file": "garden-heading-1.0.0.json",
+      "identity": {
+        "kind": "cog",
+        "name": "garden-heading",
+        "namespace": "seed-library",
+        "source": "https://garden.example.invalid",
+        "version": "1.0.0"
+      },
+      "instances": [
+        {
+          "digest": "850a4bc1072500966524306e6c4038f520ee82bcaaa0fe253b1027a4ba263186",
+          "needs": {
+            "connections": [],
+            "effects": [
+              "model"
+            ],
+            "model": {
+              "context": 2048,
+              "features": [
+                "structured",
+                "text"
+              ]
+            },
+            "secrets": [],
+            "skills": [
+              {
+                "dependencies": [],
+                "digest": "4333658b7f06030c410cdcf3a614d67013f2af3d6b7f2cbdbf386546b2249d38",
+                "id": "studio/label-style",
+                "origin": "https://garden.example.invalid",
+                "version": "1.0.0"
+              }
+            ],
+            "tools": []
+          },
+          "path": "."
+        }
+      ],
+      "license": "MIT",
+      "ports": {
+        "inputs": [
+          {
+            "id": "note",
+            "required": true,
+            "type": "text"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "heading",
+            "type": "object"
+          }
+        ]
+      },
+      "sha256": "5fbb623d58f074a0513d32e526ad47abf8b1044ddaef568497e62989b1b78119",
+      "state": "available"
+    },
+    {
+      "dependencies": {},
+      "digest": "72703537372aaf44d9a3b0b309cdb68084d61a17dbbaf8c3b5c18bcf1b2839c1",
+      "file": "garden-heading-1.1.0.json",
+      "identity": {
+        "kind": "cog",
+        "name": "garden-heading",
+        "namespace": "seed-library",
+        "source": "https://garden.example.invalid",
+        "version": "1.1.0"
+      },
+      "instances": [
+        {
+          "digest": "72703537372aaf44d9a3b0b309cdb68084d61a17dbbaf8c3b5c18bcf1b2839c1",
+          "needs": {
+            "connections": [],
+            "effects": [
+              "model"
+            ],
+            "model": {
+              "context": 2048,
+              "features": [
+                "structured",
+                "text"
+              ]
+            },
+            "secrets": [],
+            "skills": [
+              {
+                "dependencies": [],
+                "digest": "768de2cf7d06cd786e1f71e47921d04a83867617bd796d787e549536853904b3",
+                "id": "studio/label-style",
+                "origin": "https://garden.example.invalid",
+                "version": "1.1.0"
+              }
+            ],
+            "tools": []
+          },
+          "path": "."
+        }
+      ],
+      "license": "MIT",
+      "ports": {
+        "inputs": [
+          {
+            "id": "note",
+            "required": true,
+            "type": "text"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "heading",
+            "type": "object"
+          }
+        ]
+      },
+      "sha256": "0c105d150afc0ed7deb3e7fbf5e597e40d0d016a652766c1038b065cec08d012",
+      "state": "available"
+    },
+    {
+      "dependencies": {
+        "harvest": "850a4bc1072500966524306e6c4038f520ee82bcaaa0fe253b1027a4ba263186",
+        "seed": "850a4bc1072500966524306e6c4038f520ee82bcaaa0fe253b1027a4ba263186"
+      },
+      "digest": "f103c2b58e366e23e9e907838471c122e578083ca062bcdc60a975eba579da5b",
+      "file": "garden-headings-1.0.0.json",
+      "identity": {
+        "kind": "cycle",
+        "name": "garden-headings",
+        "namespace": "seed-library",
+        "source": "https://garden.example.invalid",
+        "version": "1.0.0"
+      },
+      "instances": [
+        {
+          "digest": "850a4bc1072500966524306e6c4038f520ee82bcaaa0fe253b1027a4ba263186",
+          "needs": {
+            "connections": [],
+            "effects": [
+              "model"
+            ],
+            "model": {
+              "context": 2048,
+              "features": [
+                "structured",
+                "text"
+              ]
+            },
+            "secrets": [],
+            "skills": [
+              {
+                "dependencies": [],
+                "digest": "4333658b7f06030c410cdcf3a614d67013f2af3d6b7f2cbdbf386546b2249d38",
+                "id": "studio/label-style",
+                "origin": "https://garden.example.invalid",
+                "version": "1.0.0"
+              }
+            ],
+            "tools": []
+          },
+          "path": "harvest"
+        },
+        {
+          "digest": "850a4bc1072500966524306e6c4038f520ee82bcaaa0fe253b1027a4ba263186",
+          "needs": {
+            "connections": [],
+            "effects": [
+              "model"
+            ],
+            "model": {
+              "context": 2048,
+              "features": [
+                "structured",
+                "text"
+              ]
+            },
+            "secrets": [],
+            "skills": [
+              {
+                "dependencies": [],
+                "digest": "4333658b7f06030c410cdcf3a614d67013f2af3d6b7f2cbdbf386546b2249d38",
+                "id": "studio/label-style",
+                "origin": "https://garden.example.invalid",
+                "version": "1.0.0"
+              }
+            ],
+            "tools": []
+          },
+          "path": "seed"
+        }
+      ],
+      "license": "MIT",
+      "ports": {
+        "inputs": [
+          {
+            "id": "first",
+            "required": true,
+            "type": "text"
+          },
+          {
+            "id": "second",
+            "required": true,
+            "type": "text"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "pair",
+            "type": "object"
+          }
+        ]
+      },
+      "sha256": "b6dbf656865c88190e665d64390996fa1e6477bb198d09f78939abe61821fdd4",
+      "state": "available"
+    },
+    {
+      "dependencies": {
+        "harvest": "72703537372aaf44d9a3b0b309cdb68084d61a17dbbaf8c3b5c18bcf1b2839c1",
+        "seed": "72703537372aaf44d9a3b0b309cdb68084d61a17dbbaf8c3b5c18bcf1b2839c1"
+      },
+      "digest": "8972736352a9cac74ff520d42071cf48a8bb7f667afd4bc3ff28229b78e828de",
+      "file": "garden-headings-1.1.0.json",
+      "identity": {
+        "kind": "cycle",
+        "name": "garden-headings",
+        "namespace": "seed-library",
+        "source": "https://garden.example.invalid",
+        "version": "1.1.0"
+      },
+      "instances": [
+        {
+          "digest": "72703537372aaf44d9a3b0b309cdb68084d61a17dbbaf8c3b5c18bcf1b2839c1",
+          "needs": {
+            "connections": [],
+            "effects": [
+              "model"
+            ],
+            "model": {
+              "context": 2048,
+              "features": [
+                "structured",
+                "text"
+              ]
+            },
+            "secrets": [],
+            "skills": [
+              {
+                "dependencies": [],
+                "digest": "768de2cf7d06cd786e1f71e47921d04a83867617bd796d787e549536853904b3",
+                "id": "studio/label-style",
+                "origin": "https://garden.example.invalid",
+                "version": "1.1.0"
+              }
+            ],
+            "tools": []
+          },
+          "path": "harvest"
+        },
+        {
+          "digest": "72703537372aaf44d9a3b0b309cdb68084d61a17dbbaf8c3b5c18bcf1b2839c1",
+          "needs": {
+            "connections": [],
+            "effects": [
+              "model"
+            ],
+            "model": {
+              "context": 2048,
+              "features": [
+                "structured",
+                "text"
+              ]
+            },
+            "secrets": [],
+            "skills": [
+              {
+                "dependencies": [],
+                "digest": "768de2cf7d06cd786e1f71e47921d04a83867617bd796d787e549536853904b3",
+                "id": "studio/label-style",
+                "origin": "https://garden.example.invalid",
+                "version": "1.1.0"
+              }
+            ],
+            "tools": []
+          },
+          "path": "seed"
+        }
+      ],
+      "license": "MIT",
+      "ports": {
+        "inputs": [
+          {
+            "id": "first",
+            "required": true,
+            "type": "text"
+          },
+          {
+            "id": "second",
+            "required": true,
+            "type": "text"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "pair",
+            "type": "object"
+          }
+        ]
+      },
+      "sha256": "78f8c783001e54d23109b6d1881bba59ba2e721c26e7c804c5ce5258d7eb7e67",
+      "state": "available"
+    },
+    {
+      "dependencies": {
+        "harvest": "9cb4b0afeabdc0ae022b2b660846d280b8ebefe62a734d46f26bc72d3f77f74f",
+        "seed": "9cb4b0afeabdc0ae022b2b660846d280b8ebefe62a734d46f26bc72d3f77f74f"
+      },
+      "digest": "a1d2f59089708b69d248bf1e4a183c9f3fc35fe9f8393bb511b53f90cc63211f",
+      "file": "garden-labels-1.0.0.json",
+      "identity": {
+        "kind": "cycle",
+        "name": "garden-labels",
+        "namespace": "seed-library",
+        "source": "https://garden.example.invalid",
+        "version": "1.0.0"
+      },
+      "instances": [
+        {
+          "digest": "9cb4b0afeabdc0ae022b2b660846d280b8ebefe62a734d46f26bc72d3f77f74f",
+          "needs": {
+            "connections": [],
+            "effects": [],
+            "model": null,
+            "secrets": [],
+            "skills": [],
+            "tools": []
+          },
+          "path": "harvest"
+        },
+        {
+          "digest": "9cb4b0afeabdc0ae022b2b660846d280b8ebefe62a734d46f26bc72d3f77f74f",
+          "needs": {
+            "connections": [],
+            "effects": [],
+            "model": null,
+            "secrets": [],
+            "skills": [],
+            "tools": []
+          },
+          "path": "seed"
+        }
+      ],
+      "license": "MIT",
+      "ports": {
+        "inputs": [
+          {
+            "id": "first",
+            "required": true,
+            "type": "text"
+          },
+          {
+            "id": "second",
+            "required": true,
+            "type": "text"
+          }
+        ],
+        "outputs": [
+          {
+            "id": "pair",
+            "type": "object"
+          }
+        ]
+      },
+      "sha256": "58cf62e751e0d65aa955e854a017380ed03dd30b80f1d95f7e39a38f5a1e9324",
+      "state": "available"
+    }
+  ],
+  "source": "https://garden.example.invalid"
+}

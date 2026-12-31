@@ -1,0 +1,15 @@
+.mast .row{justify-content:flex-start}
+.mast .simple{margin-inline-start:auto}
+.mast a[aria-current]{color:var(--accent)}
+#main{width:min(var(--measure),100% - var(--pad)*2);margin:0 auto 5rem;min-height:64vh}
+.introStore{margin:clamp(26px,5vh,68px) 0 1.8rem}
+.introStore h1{font-size:clamp(2.2rem,4vw,3.5rem);letter-spacing:-.045em;display:flex;align-items:center;flex-wrap:wrap;gap:.45em}
+.introStore span{font-size:.85rem;font-weight:600;letter-spacing:normal;border-radius:6px;padding:.35em .65em;background:var(--soft);color:var(--accent)}
+.introStore p{margin:1rem 0 0;color:var(--muted);max-width:48em;font-size:1.1rem}
+#storeNotice{padding:1em;background:var(--soft)}
+#shelf{--surface:var(--sheet);--subtle:var(--lift);--text:var(--ink);--line:var(--hair);--canvas:var(--deep);--blue:var(--accent);--wash:var(--soft);--warning:var(--warn);--on-accent:var(--on);font-size:.975rem}
+#shelf p{margin-inline:0}
+#shelf .pkgKinds button{min-height:44px}
+#shelf .pkgDo{min-height:44px}
+@media(max-width:690px){.introStore p{font-size:1rem}.mast .simple{order:0}.mast nav{display:flex}}
+@media(max-width:520px){.mast .row{flex-wrap:wrap;row-gap:.4rem}.mast nav{width:100%;order:2;justify-content:space-between;gap:.5em}.mast a{min-height:40px}}

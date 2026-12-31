@@ -1,0 +1,47 @@
+"""Run the reviewed Title workshop fixture locally. Never print input or output data."""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+# The docs build supplies the runner pins and fixture digests from the reviewed editions.
+RUNNERS = @@RUNNERS@@
+FIXTURES = @@FIXTURES@@
+
+
+def require(ok, reason):
+    if not ok:
+        raise SystemExit(reason)
+
+
+def matches(path, pin):
+    return path.is_file() and not path.is_symlink() and hashlib.sha256(path.read_bytes()).hexdigest() == pin
+
+
+def main():
+    require(len(sys.argv) == 2 and sys.argv[1] in RUNNERS, "Supply a listed preview version.")
+    root = Path(__file__).resolve().parent
+    runner = root / "clauck-run.pyz"
+    require(matches(runner, RUNNERS[sys.argv[1]]), "Check the runner version and source.")
+    for name, digest in FIXTURES.items():
+        require(matches(root / name, digest), "Restore the matching lesson files.")
+    for file, expected in (("inputs.json", 0), ("empty.json", 3)):
+        r = subprocess.run([sys.executable, "-ISB", runner, "run", "--graph", root / "title.json",
+                            "--input", root / file, "--stable", "--json"], capture_output=True)
+        require(r.returncode == expected, "Unexpected exit code for the example.")
+        data = json.loads(r.stdout)
+        require(data["callLimit"] == 0 and not data["retained"] and data["expanded"] == 8,
+                "Unexpected run settings.")
+        if expected == 0:
+            require(data["status"] == "completed" and
+                    data["outputs"] == {"card": "HERB GARDEN · Source length 11"},
+                    "The title or source length changed.")
+        else:
+            require(data["status"] == "failed" and not data["outputs"] and
+                    data["issues"][0]["node"] == "clean/valid", "Expected an empty-title failure.")
+    print("Title workshop passed both checks.")
+
+
+if __name__ == "__main__":
+    main()

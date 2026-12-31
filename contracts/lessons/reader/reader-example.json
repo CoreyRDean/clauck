@@ -1,0 +1,153 @@
+{
+  "format": 1,
+  "version": "1.0.0",
+  "name": "What can each step use?",
+  "nodes": [
+    {
+      "id": "topic",
+      "label": "Research question",
+      "kind": "input",
+      "x": 60,
+      "y": 160,
+      "out": "text",
+      "config": {}
+    },
+    {
+      "id": "plan",
+      "label": "Research planner",
+      "kind": "agent",
+      "x": 330,
+      "y": 160,
+      "out": "object",
+      "config": {
+        "fields": [
+          "terms"
+        ],
+        "prompt": "Propose search terms for an investigation. Plan only. Do not search the web.",
+        "access": {
+          "tools": [],
+          "instructions": []
+        }
+      }
+    },
+    {
+      "id": "find",
+      "label": "Academic researcher",
+      "kind": "agent",
+      "x": 600,
+      "y": 160,
+      "out": "object",
+      "config": {
+        "fields": [
+          "evidence"
+        ],
+        "prompt": "Open and read each original file. Quote one passage from every original with the source ID.",
+        "access": {
+          "instructions": [],
+          "tools": [
+            "list_sources"
+          ]
+        }
+      }
+    },
+    {
+      "id": "write",
+      "label": "Report writer",
+      "kind": "agent",
+      "x": 870,
+      "y": 160,
+      "out": "object",
+      "config": {
+        "fields": [
+          "report"
+        ],
+        "prompt": "Write a report. Use only the supplied passages.",
+        "access": {
+          "tools": [],
+          "instructions": []
+        }
+      }
+    },
+    {
+      "id": "check",
+      "label": "Independent review",
+      "kind": "review",
+      "x": 1140,
+      "y": 160,
+      "out": "object",
+      "config": {
+        "target": "write",
+        "criteria": [
+          "Separate tentative claims from confirmed evidence.",
+          "Check if the report is supported by supplied passages."
+        ]
+      }
+    },
+    {
+      "id": "docs",
+      "label": "Source collection",
+      "kind": "input",
+      "x": 60,
+      "y": 160,
+      "out": "object",
+      "config": {}
+    },
+    {
+      "id": "inventory",
+      "label": "Check files",
+      "kind": "check",
+      "x": 330,
+      "y": 160,
+      "out": "object",
+      "config": {
+        "op": "sources",
+        "arg": ""
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "topic",
+      "to": "plan",
+      "port": "topic",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "plan",
+      "to": "find",
+      "port": "plan",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "find",
+      "to": "write",
+      "port": "find",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "write",
+      "to": "check",
+      "port": "write",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "type": "object",
+      "port": "docs",
+      "when": "always",
+      "from": "docs",
+      "to": "inventory"
+    },
+    {
+      "type": "object",
+      "port": "inventory",
+      "when": "always",
+      "from": "inventory",
+      "to": "find"
+    }
+  ],
+  "packages": {}
+}
