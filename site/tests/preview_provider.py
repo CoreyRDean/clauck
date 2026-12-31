@@ -17,6 +17,7 @@ class Cloud:
         self.app = self.link = self.version = self.settings = None
         self.routes, self.dns, self.writes = [], [], []
         self.aliases = {"enabled": False, "previews_enabled": False}
+        self.receipt = lambda version, deployment: dict(id=self.target.name, version_id=version, deployment_id=deployment)
         self.after_write = lambda op: None
         self.before = lambda method, path: None
 
@@ -53,7 +54,7 @@ class Cloud:
                 if path == t.script + "/subdomain":
                     return self.aliases
                 if path == t.script + "/deployments":
-                    return {"deployments": [{"versions": [{"version_id": self.version, "percentage": 100}]}]}
+                    return {"deployments": [{"id": self.deployment, "versions": [{"version_id": self.version, "percentage": 100}]}]}
                 if path == t.script + "/versions/" + self.version:
                     return {"id": self.version, "resources": self.settings}
                 if binary and path == t.script + "/content/v2":
@@ -75,7 +76,8 @@ class Cloud:
                     raise AssertionError("Check Worker entry point")
                 self.raw, self.mime, self.version = body, content_type, str(uuid4())
                 op = "deploy" if self.settings["bindings"] else "deny"
-                return self.changed(op, dict(id=t.name, deployment_id=self.version.replace("-", "")))
+                self.deployment = str(uuid4())
+                return self.changed(op, self.receipt(self.version, self.deployment))
             if path == t.domains and self.app and self.version and not self.link and not self.settings["bindings"]:
                 self.link = dict(body, id=uuid4().hex)
                 return self.changed("attach", self.link)

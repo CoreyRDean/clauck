@@ -115,6 +115,27 @@ class Lifecycle(TestCase):
         self.assertEqual(len(self.cloud.writes), count)
         self.assertEqual(neighbor["version"], other.version)
 
+    def test_uploaded_identifiers_match_their_own_objects(self):
+        self.sync()
+        self.assertNotEqual(self.cloud.version, self.cloud.deployment)
+        self.cloud.target.worker({"deployment_id": self.cloud.version.replace("-", "")})
+        self.cloud.target.worker({"deployment_id": self.cloud.deployment})
+        for receipt in ({}, {"version_id": self.cloud.deployment},
+                        {"version_id": self.cloud.version, "deployment_id": "f" * 32},
+                        {"deployment_id": self.cloud.deployment, "version_id": "f" * 32}):
+            with self.assertRaises(DeliveryError):
+                self.cloud.target.worker(receipt)
+
+    def test_compiled_size_checked_before_any_candidate_upload(self):
+        self.sync()
+        self.source.plan = Plan(41, B, "ready", 124, 1)
+        candidate = compile_worker(self.data, pr=41, revision=B)
+        with patch("deliver.WORKER_LIMIT", len(candidate) - 1):
+            with self.assertRaisesRegex(DeliveryError, "final Worker size"):
+                self.sync()
+        self.assertEqual(self.source.reports[-1][1], "failure")
+        self.cloud.target.verify_module(compile_worker(None, pr=41, revision=B, state="failed"))
+
     def test_interrupted_publication_and_recovery(self):
         for when in ("protect", "deny", "disable aliases", "attach", "deploy"):
             with self.subTest(when=when):
@@ -251,9 +272,9 @@ class GitReplies:
     def __init__(self):
         self.base = {"id": 1, "full_name": PROJECT}
         self.fork = {"id": 2, "full_name": "reviewer/example"}
-        self.pull = dict(number=41, state="open", head=dict(sha=A, repo=self.fork, ref="proposal"),
+        self.pull = dict(number=41, created_at="2026-01-15T00:00:00Z", state="open", head=dict(sha=A, repo=self.fork, ref="proposal"),
                          base=dict(ref="main", repo=self.base))
-        self.run = dict(event="pull_request", head_sha=A, head_repository=self.fork, head_branch="proposal",
+        self.run = dict(created_at="2026-01-15T02:00:00Z", event="pull_request", head_sha=A, head_repository=self.fork, head_branch="proposal",
                         repository=self.base, path=".github/workflows/ci.yml", status="completed",
                         conclusion="success", id=123, run_attempt=1, pull_requests=[])
         self.runs = [self.run]
@@ -306,6 +327,18 @@ class SourceChecks(TestCase):
         self.replies.run.update(head_branch="other")
         self.assertEqual(self.gh.targets(event), [])
         self.assertEqual(self.gh.current(None).state, "waiting")
+
+    def test_retarget_and_reused_fork_branch(self):
+        self.replies.pull["base"]["ref"] = "other"
+        self.assertEqual(self.gh.current(41), CLOSED)
+        self.replies.pull["base"]["ref"] = "main"
+        self.replies.runs = []
+        self.assertEqual(self.gh.current(41).state, "waiting")
+        # The same branch and commit also belonged to an older, now closed PR.
+        self.replies.runs.append(dict(self.replies.run, created_at="2026-01-14T23:59:59Z"))
+        self.assertEqual(self.gh.current(41).state, "waiting")
+        self.replies.runs.append(self.replies.run)
+        self.assertEqual(self.gh.current(41), READY)
 
     def test_stale_run_and_partial_retry(self):
         for field in (dict(head_sha=B), dict(head_repository=None), dict(head_branch="other"),
@@ -369,6 +402,7 @@ class SourceChecks(TestCase):
         self.assertEqual(control.count("persist-credentials: false"), 2)
         self.assertIn("github.ref == 'refs/heads/main'", control)
         self.assertIn("actions/upload-artifact@", ci)
+        self.assertIn("types: [opened, synchronize, reopened, edited]", ci)
         self.assertNotIn("secrets.", ci)
         for needle in ["uses:", "checkout@", "secrets.", "head.sha", "head.ref", "pull_request.title"]:
             self.assertNotIn(needle, event)

@@ -118,7 +118,7 @@ class PrivateHost:
     def exists(self):
         return any(i["id"] == self.name for i in self.get(self.a + "/workers/scripts"))
 
-    def worker(self):
+    def worker(self, upload_result=None):
         settings = self.get(self.script + "/settings")
         check(set(settings.get("tags") or []) == {"clauck-private", self.tag} and
               all(t["type"] == "plain_text" and t["name"] in
@@ -131,6 +131,19 @@ class PrivateHost:
         versions = active["versions"]
         check(len(versions) == 1 and versions[0]["percentage"] == 100, "Review split deployments first")
         version = identifier(versions[0]["version_id"])
+        if upload_result is not None:
+            # Some single-script PUTs return a compact version UUID under deployment_id.
+            # A distinct deployment ID must identify the active deployment record.
+            def normalized(value):
+                return identifier(value).replace("-", "")
+            uploaded = upload_result.get("version_id")
+            deployed = upload_result.get("deployment_id")
+            check(uploaded or deployed, "The upload has no identifier")
+            if uploaded:
+                check(normalized(uploaded) == normalized(version), "The serving version changed")
+            if deployed:
+                check(normalized(deployed) in {normalized(active["id"]), normalized(version)},
+                      "The serving deployment changed")
         detail = self.get(self.script + "/versions/" + version)
         check(detail["id"] == version, "Check the currently serving version")
         active_bindings = detail["resources"]["bindings"]
@@ -152,10 +165,8 @@ class PrivateHost:
         result = self.api.request("PUT", self.script, body=raw, content_type=mime)
         check(result["id"] == self.name, "Verify the selected Worker")
         self.api.request("POST", self.script + "/subdomain", body={"enabled": False, "previews_enabled": False})
-        version, bindings = self.worker()
-        reported = identifier(result.get("deployment_id") or result["version_id"])
-        check(version.replace("-", "") == reported.replace("-", "") and bindings == config,
-              "The serving version differs from the upload")
+        version, bindings = self.worker(result)
+        check(bindings == config, "The serving bindings differ from the upload")
         self.verify_module(module)
         return version
 

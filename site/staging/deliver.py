@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bundle import compile_worker
 from github_source import GitHub, PROJECT
 from private_host import PrivateHost
-from transport import API, check, DeliveryError
+from transport import API, check, DeliveryError, WORKER_LIMIT
 
 
 class Changed(DeliveryError):
@@ -44,6 +44,7 @@ def reconcile(source, dest, pr):
                     raw = source.download(plan)
                     # Validate the artifact before provisioning or sending any of its contents.
                     module = compile_worker(raw, pr=pr, revision=plan.revision)
+                    check(0 < len(module) <= WORKER_LIMIT, "Check the final Worker size")
                 except Exception:
                     if pr is not None:
                         put(None, "failed")

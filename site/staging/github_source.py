@@ -1,5 +1,6 @@
 """Resolve deployment intent from the live base repository. No files from a PR are run here."""
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from io import BytesIO
 from zipfile import ZipFile, ZIP_STORED, ZIP_DEFLATED
 import re
@@ -22,6 +23,19 @@ def number(value):
 def commit(value):
     check(type(value) is str and re.fullmatch("[a-f0-9]{40}", value), "Check the exact commit")
     return value
+
+
+def belongs_to(run, pull):
+    linked = run.get("pull_requests")
+    if linked:
+        return any(p["number"] == pull["number"] for p in linked)
+    # GitHub omits PR links on some fork runs. Require the same live head, repo
+    # and branch (checked by current), and exclude a previous PR on that branch.
+    def created(value):
+        stamp = datetime.fromisoformat(value["created_at"].replace("Z", "+00:00"))
+        check(stamp.utcoffset() is not None, "Check the creation time")
+        return stamp.astimezone(timezone.utc)
+    return created(run) >= created(pull)
 
 
 def extract(archive, expected):
@@ -96,7 +110,7 @@ class GitHub:
         matches = [r for r in runs["workflow_runs"] if r["event"] == event and
                    r["repository"]["full_name"] == PROJECT and (r.get("head_repository") or {}).get("id") == repo and
                    r["path"] == ".github/workflows/ci.yml" and r["head_sha"] == sha and r["head_branch"] == branch and
-                   (not r.get("pull_requests") or pr is None or any(p["number"] == pr for p in r["pull_requests"]))]
+                   (pr is None or belongs_to(r, pull))]
         if not matches:
             return Plan(pr, sha, "waiting")
         newest = max(matches, key=lambda item: number(item["id"]))
