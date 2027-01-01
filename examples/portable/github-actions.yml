@@ -1,0 +1,32 @@
+name: Check an offline Cycle
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'studio/**'
+      - 'examples/portable/**'
+      - 'examples/studio/library-welcome.json'
+      - 'examples/studio/inputs/library-welcome.json'
+      - '.github/workflows/offline-cycle.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the Cycle output with the runner's Python
+        run: sh examples/portable/check.sh
+      - name: Verify that the sample stops for a person
+        run: sh examples/portable/check.sh --gate
+      - name: Check exit codes, nested Cycles and interruption
+        working-directory: studio
+        run: python3 -B -m unittest test_portable test_portable_shell test_tray_sample

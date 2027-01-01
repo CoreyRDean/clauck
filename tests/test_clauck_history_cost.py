@@ -211,7 +211,7 @@ class TestCmdCost(unittest.TestCase):
 
     def test_single_run_shows_spend(self):
         self._log(
-            "heartbeat", "20260418T170000Z", "100",
+            "heartbeat", datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), "100",
             '{"total_cost_usd":0.0050}\n{"terminal_reason":"completed"}\n--- exit_code=0 ---\n',
         )
         out = self._run()
@@ -220,11 +220,11 @@ class TestCmdCost(unittest.TestCase):
 
     def test_multiple_jobs_sorted_by_spend_descending(self):
         self._log(
-            "cheap-job", "20260418T160000Z", "101",
+            "cheap-job", datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), "101",
             '{"total_cost_usd":0.0010}\n{"terminal_reason":"completed"}\n--- exit_code=0 ---\n',
         )
         self._log(
-            "expensive-job", "20260418T161000Z", "102",
+            "expensive-job", datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), "102",
             '{"total_cost_usd":0.9000}\n{"terminal_reason":"completed"}\n--- exit_code=0 ---\n',
         )
         out = self._run()
@@ -245,11 +245,11 @@ class TestCmdCost(unittest.TestCase):
 
     def test_name_filter_limits_output(self):
         self._log(
-            "alpha", "20260418T170000Z", "200",
+            "alpha", datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), "200",
             '{"total_cost_usd":0.1000}\n{"terminal_reason":"completed"}\n--- exit_code=0 ---\n',
         )
         self._log(
-            "beta", "20260418T170100Z", "201",
+            "beta", datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), "201",
             '{"total_cost_usd":0.2000}\n{"terminal_reason":"completed"}\n--- exit_code=0 ---\n',
         )
         out = self._run(name="alpha")
@@ -258,7 +258,7 @@ class TestCmdCost(unittest.TestCase):
 
     def test_failure_run_counted_in_fails_column(self):
         self._log(
-            "flaky-job", "20260418T170000Z", "300",
+            "flaky-job", datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"), "300",
             '{"total_cost_usd":0.0500}\n{"terminal_reason":"max_turns"}\n--- exit_code=1 ---\n',
         )
         out = self._run()
@@ -266,7 +266,7 @@ class TestCmdCost(unittest.TestCase):
         self.assertIn("1", out)
 
     def test_dag_log_excluded(self):
-        dag_log = self.dag_logs_dir / "my-pipeline-20260418T170000Z-400.log"
+        dag_log = self.dag_logs_dir / datetime.now(timezone.utc).strftime("my-pipeline-%Y%m%dT%H%M%SZ-400.log")
         dag_log.write_text(
             '{"total_cost_usd":9.9999}\n{"terminal_reason":"completed"}\n--- exit_code=0 ---\n'
         )

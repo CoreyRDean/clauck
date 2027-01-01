@@ -1,0 +1,159 @@
+{
+  "format": 1,
+  "version": "1.0.1",
+  "name": "Title workshop",
+  "nodes": [
+    {
+      "id": "title",
+      "label": "Working title",
+      "kind": "input",
+      "x": 60,
+      "y": 160,
+      "out": "text",
+      "config": {}
+    },
+    {
+      "id": "clean",
+      "label": "Clean text",
+      "kind": "cycle",
+      "x": 330,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "pin": "9406c965cfa49109cc40ff200057e669cbf36af9512f0038e3836cc15dbe966c"
+      }
+    },
+    {
+      "id": "headline",
+      "label": "Make headline",
+      "kind": "script",
+      "x": 600,
+      "y": 60,
+      "out": "text",
+      "config": {
+        "op": "upper",
+        "arg": ""
+      }
+    },
+    {
+      "id": "length",
+      "label": "Count trimmed text",
+      "kind": "script",
+      "x": 600,
+      "y": 290,
+      "out": "number",
+      "config": {
+        "op": "count",
+        "arg": ""
+      }
+    },
+    {
+      "id": "card",
+      "label": "Compose card",
+      "kind": "script",
+      "x": 870,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "op": "template",
+        "arg": "{headline} · Source length {length}"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "title",
+      "to": "clean",
+      "port": "title",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "clean",
+      "to": "headline",
+      "port": "clean",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "clean",
+      "to": "length",
+      "port": "clean",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "headline",
+      "to": "card",
+      "port": "headline",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "length",
+      "to": "card",
+      "port": "length",
+      "type": "number",
+      "when": "always"
+    }
+  ],
+  "packages": {
+    "9406c965cfa49109cc40ff200057e669cbf36af9512f0038e3836cc15dbe966c": {
+      "format": 1,
+      "version": "1.0.0",
+      "name": "Clean text",
+      "nodes": [
+        {
+          "id": "source",
+          "label": "Raw text",
+          "kind": "input",
+          "x": 60,
+          "y": 160,
+          "out": "text",
+          "config": {}
+        },
+        {
+          "id": "trim",
+          "label": "Trim whitespace",
+          "kind": "script",
+          "x": 330,
+          "y": 160,
+          "out": "text",
+          "config": {
+            "op": "trim",
+            "arg": ""
+          }
+        },
+        {
+          "id": "valid",
+          "label": "Require a title",
+          "kind": "check",
+          "x": 600,
+          "y": 160,
+          "out": "text",
+          "config": {
+            "op": "nonempty",
+            "arg": ""
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "source",
+          "to": "trim",
+          "port": "source",
+          "type": "text",
+          "when": "always"
+        },
+        {
+          "from": "trim",
+          "to": "valid",
+          "port": "trim",
+          "type": "text",
+          "when": "always"
+        }
+      ],
+      "packages": {}
+    }
+  }
+}

@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clauck Studio</title>
+<script src="themes.js"></script>
+<link rel="stylesheet" href="studio.css">
+<link rel="stylesheet" href="decisions.css">
+<link rel="stylesheet" href="roadmap.css">
+<link rel="stylesheet" href="cycles.css">
+<link rel="stylesheet" href="runs.css">
+<link rel="stylesheet" href="run_lookup.css">
+<link rel="stylesheet" href="approved_inputs.css">
+<link rel="stylesheet" href="repair.css">
+<link rel="stylesheet" href="script-review.css">
+<link rel="stylesheet" href="outputs.css">
+<link rel="stylesheet" href="unknown.css">
+<link rel="stylesheet" href="library.css">
+<link rel="stylesheet" href="dashboard.css">
+<link rel="stylesheet" href="transfers.css">
+<link rel="stylesheet" href="steps.css">
+<link rel="stylesheet" href="agent-resources.css">
+<link rel="stylesheet" href="attempt-history.css">
+<link rel="stylesheet" href="returns.css">
+<link rel="stylesheet" href="activity.css">
+<link rel="stylesheet" href="catalog.css">
+<link rel="stylesheet" href="package-browser.css">
+<link rel="stylesheet" href="legacy.css">
+<link rel="stylesheet" href="schedules.css">
+<link rel="stylesheet" href="commands.css">
+<link rel="stylesheet" href="welcome.css">
+<link rel="stylesheet" href="empty.css">
+<link rel="stylesheet" href="recovery.css">
+<link rel="stylesheet" href="references.css">
+<link rel="stylesheet" href="values.css">
+<link rel="stylesheet" href="provider-hold.css">
+<link rel="stylesheet" href="long-calls.css">
+<link rel="stylesheet" href="form-designer.css">
+<link rel="stylesheet" href="form-picker.css">
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="cards.css">
+<link rel="stylesheet" href="node_drawer.css">
+<link rel="stylesheet" href="cogs.css">
+<link rel="stylesheet" href="decision-form.css">
+<link rel="stylesheet" href="compare.css">
+<link rel="stylesheet" href="evidence-presenter.css">
+<link rel="stylesheet" href="document-reader.css">
+<link rel="stylesheet" href="layout-tour.css">
+<link rel="stylesheet" href="run-sheet.css">
+<link rel="stylesheet" href="evidence.css">
+<link rel="stylesheet" href="resource-plan.css">
+<link rel="stylesheet" href="setup-review.css">
+<link rel="stylesheet" href="route-preview.css">
+<link rel="stylesheet" href="plan-summary.css">
+<link rel="stylesheet" href="replay.css">
+<link rel="stylesheet" href="run-actions.css">
+<link rel="stylesheet" href="rehearsal.css">
+<link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="run_pulse.css">
+<link rel="stylesheet" href="services.css">
+<link rel="stylesheet" href="waiting.css">
+<link rel="stylesheet" href="halt.css">
+<link rel="stylesheet" href="dynamic-review.css">
+<link rel="stylesheet" href="program.css">
+<link rel="stylesheet" href="api-editor.css">
+<link rel="stylesheet" href="composer.css">
+<link rel="stylesheet" href="comments.css">
+<link rel="stylesheet" href="workspace.css">
+<script defer src="composer.js"></script>
+<script defer src="waiting.js"></script>
+<script defer src="contracts.js"></script>
+<script defer src="values.js"></script>
+<script defer src="compare.js"></script>
+<script defer src="evidence-presenter.js"></script>
+<script defer src="document-index.js"></script>
+<script defer src="document-reader.js"></script>
+<script defer src="prefill-inventory.js"></script>
+<script defer src="form-issues.js"></script>
+<script defer src="prefill-picker.js"></script>
+<script defer src="forms.js"></script>
+<script defer src="layout-tour.js"></script>
+<script defer src="references.js"></script>
+<script defer src="sources.js"></script>
+<script defer src="evidence.js"></script>
+<script defer src="roadmap.js"></script>
+<script defer src="api-review.js"></script>
+<script defer src="script-review.js"></script>
+<script defer src="long-calls.js"></script>
+<script defer src="call-retry.js"></script>
+<script defer src="inbox.js"></script>
+<script defer src="archive.js"></script>
+<script defer src="cycles.js"></script>
+<script defer src="unknown.js"></script>
+<script defer src="run_lookup.js"></script>
+<script defer src="approved_inputs.js"></script>
+<script defer src="runs.js"></script>
+<script defer src="repair.js"></script>
+<script defer src="outputs.js"></script>
+<script defer src="package-browser.js"></script>
+<script defer src="catalog.js"></script>
+<script defer src="legacy.js"></script>
+<script defer src="transfers.js"></script>
+<script defer src="schedules.js"></script>
+<script defer src="library-trash.js"></script>
+<script defer src="library.js"></script>
+<script defer src="dashboard-items.js"></script>
+<script defer src="dashboard.js"></script>
+<script defer src="dashboard-controller.js"></script>
+<script defer src="program-editor.js"></script>
+<script defer src="api-editor.js"></script>
+<script defer src="halt.js"></script>
+<script defer src="dynamic-review.js"></script>
+<script defer src="program.js"></script>
+<script defer src="steps.js"></script>
+<script defer src="agent-needs.js"></script>
+<script defer src="agent-resources.js"></script>
+<script defer src="agent-tools.js"></script>
+<script defer src="attempt-history.js"></script>
+<script defer src="evidence-plan.js"></script>
+<script defer src="evidence-desk.js"></script>
+<script defer src="route-preview.js"></script>
+<script defer src="resource-plan.js"></script>
+<script defer src="agent-roles.js"></script>
+<script defer src="setup-review.js"></script>
+<script defer src="builder-resources.js"></script>
+<script defer src="run-guidance.js"></script>
+<script defer src="builder-fixes.js"></script>
+<script defer src="proposal-edits.js"></script>
+<script defer src="builder-steering.js"></script>
+<script defer src="routing.js"></script>
+<script defer src="arrange.js"></script>
+<script defer src="returns.js"></script>
+<script defer src="cards.js"></script>
+<script defer src="empty.js"></script>
+<script defer src="commands.js"></script>
+<script defer src="welcome.js"></script>
+<script defer src="recovery.js"></script>
+<script defer src="update-draft.js"></script>
+<script defer src="activity.js"></script>
+<script defer src="activity-controller.js"></script>
+<script defer src="provider-hold.js"></script>
+<script defer src="motion.js"></script>
+<script defer src="run_pulse.js"></script>
+<script defer src="rehearsal.js"></script>
+<script defer src="services.js"></script>
+<script defer src="cog-shelf.js"></script>
+<script defer src="cog-canvas.js"></script>
+<script defer src="cog-plan.js"></script>
+<script defer src="cog-proposal.js"></script>
+<script defer src="cog-builder.js"></script>
+<script defer src="cog-designer.js"></script>
+<script defer src="node_drawer.js"></script>
+<script defer src="comments.js"></script>
+<script defer src="workspace.js"></script>
+<script defer src="smith-local.js"></script>
+<script defer src="smith.js"></script>
+<script defer src="studio.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="var(--blue)"/><path d="M22 9H14a7 7 0 1 0 0 14h8M17 12l5 4-5 4M11 16h10" stroke="var(--on-accent,white)" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Clauck <span>Studio</span></div>
+  <button id="commands" title="Find commands and Cogs (⌘ K)" aria-label="Find commands and Cogs" data-icon="search"><span>⌘K</span></button>
+  <button id="library" data-icon="folder" title="Library · Saved Cycles, Cogs and examples">Library</button>
+  <button id="title"></button>
+  <span id="versionTag"></span>
+  <button type="button" id="runContext" aria-controls="panel" hidden></button>
+  <span class="grow"></span>
+  <button id="services" aria-haspopup="dialog" aria-controls="servicePanel" aria-label="Local services">
+    <span>Scheduler <b id="schedulerState">…</b></span>
+    <span>MCP <b id="mcpState">…</b></span>
+  </button>
+  <button id="inbox" aria-label="Decision inbox" title="Decision inbox (⌘ I)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3 13 6 4h12l3 9v7H3zM3 13h5l2 3h4l2-3h5"/></svg>Inbox <span id="inboxTotals" aria-live="polite" aria-atomic="true"><span id="inboxReview"><span id="inboxCount">?</span><span id="inboxReason" hidden> to review</span></span><span id="inboxFinished" hidden></span></span><small id="inboxQueued" hidden></small></button>
+  <span id="status" role="status"></span>
+  <button id="saveAs" data-icon="copy" title="Make a Copy (⇧⌘S)">Make a Copy</button>
+  <button id="save" class="raised" data-icon="save">Save</button>
+  <button id="trySafely" class="raised" title="Try safely in a local rehearsal" disabled>Try safely</button>
+  <button id="start" class="primary" data-icon="play">Run</button>
+</header>
+<main>
+  <section id="nodeDrawer" aria-label="Add Cogs" hidden></section>
+  <section id="work" aria-label="Graph workspace">
+    <nav>
+      <div class="seg"><button id="canvasTab" data-icon="graph">Canvas</button><button id="outlineTab" data-icon="list">Outline</button></div>
+      <button id="add" class="raised" data-icon="plus">Add Cog</button>
+      <button id="undo" data-icon="undo" title="Undo (⌘Z)"></button><button id="redo" data-icon="redo" title="Redo (⇧⌘Z)"></button>
+      <span class="grow"></span>
+      <button id="arrange" title="Arrange Cycle" aria-label="Arrange Cycle" data-icon="graph">Arrange</button>
+      <button id="validate" data-icon="check">Validate</button>
+      <button id="json" data-icon="code">JSON</button>
+      <button id="keys" data-icon="keys" title="Keyboard shortcuts"></button>
+    </nav>
+    <div id="workWait" role="status"></div>
+    <div id="crumbs"></div>
+    <div id="canvasCorner" hidden>
+      <span id="canvasClient" role="status">MCP live</span>
+      <button id="blankAdd" class="raised" type="button" data-icon="plus">Add Cog</button>
+      <div id="canvasActions">
+        <button type="button" id="maximizeCanvas" class="raised" title="Maximize canvas (M)" aria-label="Maximize canvas" aria-keyshortcuts="M" aria-controls="work">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4H4v5M4 4l6 6m5 10h5v-5m0 5-6-6M4 15v5h5m6-16h5v5"/></svg>
+        </button>
+        <button type="button" id="restoreCanvas" title="Restore workspace (M)" aria-label="Restore workspace" aria-keyshortcuts="M" aria-controls="work" hidden></button>
+      </div>
+    </div>
+    <div id="stage" tabindex="0" aria-label="Canvas. Drag the background to pan. Drag an output to an input to connect Cogs.">
+      <div id="world"><svg id="returnPaths" width="1" height="1" aria-hidden="true"></svg><svg id="wires" width="1" height="1" aria-label="Connections"></svg><div id="nodes"></div></div>
+    </div>
+    <div id="outline" hidden></div>
+    <div id="zoom" class="raised">
+      <button id="minus" data-icon="minus" title="Zoom out"></button><button id="scale" title="Reset zoom"></button><button id="plus" data-icon="plus" title="Zoom in"></button>
+      <button id="fit" data-icon="fit" title="Fit Cycle (F)"></button>
+    </div>
+    <div id="hint"></div>
+    <div id="compose">
+      <div id="thread" hidden></div>
+      <div id="sendStatus" role="status"></div>
+      <button id="stopBuilderFixes" type="button" class="quiet" hidden>Stop after this turn</button>
+      <form id="ask">
+        <textarea id="intent" aria-describedby="draftInfo sendScope builderFixHint" rows="2" aria-label="Describe a Cycle change to Smith" placeholder="Try “Add a human gate”"></textarea>
+        <div id="steerNote" role="status" hidden></div>
+        <div id="draftLine" hidden>
+          <span id="draftInfo" role="status"></span>
+          <button id="locateIssue" type="button" hidden>Show in draft</button>
+        </div>
+        <div id="builderBar">
+          <button type="button" id="builderOptions" aria-haspopup="dialog" aria-controls="builderOptionsPanel" aria-expanded="false" title="Smith options, drafts and settings">
+            <span id="builderMode">Local</span><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><path d="M2 4L6 8L10 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"/></svg>
+          </button>
+          <div id="providerLine" hidden><span id="sendScope"></span>
+            <button type="button" id="builderFixHint" class="quiet" title="Change automatic repairs" aria-haspopup="dialog" hidden></button></div>
+          <span class="grow"></span>
+          <button type="button" id="builderAlert" hidden>Review hold</button>
+          <button type="submit" class="primary" id="send" data-icon="arrow" title="Propose revision" aria-describedby="sendScope"></button>
+        </div>
+      </form>
+    </div>
+  </section>
+  <aside>
+    <div id="floatingHead" hidden><strong class="grow cut">Inspector</strong>
+      <button id="dismissInspector" type="button" title="Close Inspector" data-icon="close"></button>
+    </div>
+    <div class="tabs"><button id="inspectTab" data-icon="sliders">Inspector</button><button id="runsTab" data-icon="pulse">Runs <span id="activeRuns" hidden></span></button></div>
+    <div id="activity"></div>
+    <div id="panel"></div>
+    <div id="builderDock" hidden>
+      <button id="builderToggle" type="button" aria-expanded="true" aria-controls="compose" aria-label="Minimize Smith" aria-live="polite">Minimize</button>
+      <button id="builderHold" type="button" hidden>Review hold</button>
+    </div>
+  </aside>
+</main>
+<dialog id="builderOptionsPanel" aria-labelledby="builderOptionsPanelTitle">
+  <div class="row"><strong id="builderOptionsPanelTitle" class="grow">Smith options</strong>
+    <button type="button" id="closeBuilderOptions" data-icon="close" title="Close options"></button>
+  </div>
+  <label>Smith mode<select id="mode" aria-label="Smith mode"><option value="local">Local</option><option value="codex">Codex</option></select></label>
+  <div id="builderFixPolicy" hidden>
+    <label>Extra turns for fixes<input id="builderFixLimit" type="number" min="0" step="1" value="2" aria-describedby="builderFixCost"></label>
+    <small id="builderFixCost"></small>
+    <small>For Cycle requests, Codex can see Agent access modes, built-in file tool names, counts of guidance and connections, input options and review counts. Sharing the local catalog and run history is off.</small>
+  </div>
+  <button type="button" id="reviewSend" hidden>Edit one Agent or review sharing…</button>
+  <small id="reviewHint" hidden>Type a request first to preview what Codex will receive.</small>
+  <button type="button" id="providerSettings">Settings</button>
+  <button type="button" id="history">Revision history</button>
+  <div id="builderDraftActions"></div>
+</dialog>
+<dialog id="modal" aria-labelledby="heading"><div class="row"><h2 id="heading"></h2><span class="grow"></span><button id="close" data-icon="close" title="Close"></button></div><div id="content"></div></dialog>
+<dialog id="routePreview"></dialog>
+<dialog id="resourcePlan" aria-labelledby="resPlanHeading"></dialog>
+<dialog id="sourcePanel" aria-labelledby="evTitle">
+  <header><div><small id="evContext"></small><h2 id="evTitle" tabindex="-1">Evidence</h2></div>
+    <button id="evClose" aria-label="Close evidence" title="Close">×</button></header>
+  <div id="evBody"></div>
+  <div id="evError" hidden role="alert"></div>
+  <footer id="evActions"></footer>
+</dialog>
+<dialog id="servicePanel" aria-labelledby="serviceTitle">
+  <div class="row"><h2 class="grow" id="serviceTitle">Local services</h2><button id="servicesDone" class="raised">Done</button></div>
+  <p>Changes apply to this Studio workspace. Work already started can finish.</p>
+  <section>
+    <div class="row"><strong class="grow">Scheduler · <span id="schedulerReading"></span></strong>
+      <button id="schedulerSwitch" class="raised" aria-describedby="schedulerDetail" disabled>Checking…</button>
+    </div>
+    <p id="schedulerDetail"></p>
+    <button id="manageSchedules">View schedules</button>
+  </section>
+  <section>
+    <div class="row"><strong class="grow">MCP · <span id="mcpReading"></span></strong>
+      <button id="mcpSwitch" class="raised" aria-describedby="mcpDetail" disabled>Checking…</button>
+    </div>
+    <p id="mcpDetail"></p>
+  </section>
+  <div class="row"><span id="serviceNote" role="status" class="grow"></span><button id="refreshServices">Refresh</button></div>
+</dialog>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<div id="toast" role="alert" hidden></div>
+</body>
+</html>

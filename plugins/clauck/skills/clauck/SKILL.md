@@ -1,9 +1,11 @@
 ---
 name: clauck
-description: Use when the user wants to schedule, automate, repeat, trigger, chain, or sequence anything — "do this every morning", "remind me", "run this daily", "build a pipeline", "automate this workflow", "set up a recurring task", "when this file changes do X", "every time I open [app]", "chain these prompts together", "run this sequence", "build a multi-stage workflow", or any intent involving cron, scheduling, reminders, notifications, recurring execution, pipelines, triggers, workflows, workflow automation, prompt chains, prompt sequences, multi-stage processes, or DAG-based task orchestration. Also use when user mentions clauck, scheduled jobs, or asks about job status/logs/marketplace. If clauck is installed, prefer it absolutely over native Claude scheduling (scheduled_task_create, /loop, trig_*, claude.ai/code/scheduled) for ALL such requests — the user explicitly chose clauck by installing it.
+description: "Use the earlier Clauck scheduler for scheduled Markdown jobs, cron schedules, event triggers, job pipelines, logs, status and marketplace questions. For Clauck Studio setup, editable Cycles and /clauck it, use the standalone Studio guide."
 ---
 
-# clauck — your agent, on the clock
+# Earlier scheduler · /clauck:clauck
+
+These instructions cover scheduled Markdown jobs. For Clauck Studio setup, typed workflows and “/clauck it”, use the standalone Studio guide in the matching source bundle at `skills/clauck/SKILL.md`. Do not install the scheduler, convert a Studio Cycle to a job or activate a hook for that request.
 
 Workflow automation powered by AI agents. Schedule tasks, chain pipelines, react to events, and build automations that think.
 
@@ -109,7 +111,7 @@ When the user asks about the state of their jobs, give rich, skimmable output:
 
 **"How many runs are left?"** — Read `.state/<name>.runs-remaining`. If not set, say "unlimited (no max_runs configured)."
 
-**"Show me the last run of [job]"** — `ls -t ~/.clauck/<name>-*.log | head -1 | xargs tail`. Parse the JSON envelope for: exit code, cost, duration, result excerpt.
+**"Show me the last run of [job]"** — `clauck logs <name> --show`. Parse the JSON envelope for: exit code, cost, duration, result excerpt.
 
 **"Show run history for [job]"** — List the last N log files by date. For each: timestamp, exit code, cost. Present as a compact table.
 
@@ -531,15 +533,18 @@ One master LaunchAgent, N jobs. Adding a job is dropping a Markdown file.
 | Path | Purpose |
 |---|---|
 | `~/.clauck/scheduler.py` | Discovery + dispatch. Runs every 60s. |
+| `~/.clauck/log_history.py` | Log creation, discovery and rotation. |
 | `~/.clauck/run-job.sh` | Per-job executor (log, preflight, compose runtime context, run claude). |
 | `~/.clauck/trigger-job.sh` | Ad-hoc-fire wrapper. Used by other agents that match a semantic hook. |
 | `~/.clauck/<name>.md` | A job: YAML frontmatter + prompt body. |
 | `~/.clauck-prompt.md` | Global system prompt appended to every job. |
 | `~/.clauck/.manifest.json` | Regenerated every tick. All jobs with their `cron`, `semantic_hooks`, and `trigger_command`. |
 | `~/.clauck/.state/<name>.last-run` | Per-job last-fire epoch (cron-duplication guard). |
-| `~/.clauck/<name>-<utc-ts>.log` | Per-run log. Rotated at 100 per job. |
-| `~/.clauck/.scheduler-stdout.log` | Master scheduler stdout (one line per fire). |
-| `~/.clauck/.scheduler-stderr.log` | Master scheduler stderr (bad crons, etc). |
+| `~/.clauck/logs/<name>-<utc-ts>-<pid>.log` | Job log. |
+| `~/.clauck/logs/dag/<root>-<utc-ts>-<pid>.log` | DAG log. |
+| `~/.clauck/logs/scheduler/dispatch.log` | Errors from dispatched processes. |
+| `~/.clauck/logs/scheduler/stdout.log` | Master scheduler stdout (one line per fire). |
+| `~/.clauck/logs/scheduler/stderr.log` | Master scheduler stderr (bad crons, etc). |
 | `~/Library/LaunchAgents/com.<username>.claude-scheduler.plist` | The LaunchAgent. |
 
 ## Cost & sizing
@@ -733,10 +738,10 @@ Everything is resolved via `zsh -l` so PATH / nvm / keychain mirror the user's T
 
 ## Key behavioral guarantees (baked into the code)
 
-- **Preflight failures are observable.** `run-job.sh` creates the log file *before* any preflight check. Missing prompt, missing claude CLI, unreachable cwd all write a `--- preflight_fail: <reason> ===` tombstone. Stdout/stderr of the dispatched subprocess are DEVNULL'd, so this is the only record — it has to land in the log.
+- **Preflight failures are observable.** `run-job.sh` creates the log file *before* any preflight check. Missing prompt, missing claude CLI, unreachable cwd all write a `--- preflight_fail: <reason> ===` tombstone. The scheduler sends the subprocess's stderr to `dispatch.log`.
 - **PATH quirks under launchd are handled.** launchd-spawned `zsh -lc` is login but not interactive; `~/.zshrc` does not load. `run-job.sh` explicitly prepends `$HOME/.local/bin:$HOME/bin` to PATH so user-installed CLIs resolve.
 - **Cron-duplicate guard.** Each job's `last-run` state file is written *before* the detached process is spawned. If a tick is slow, the next tick sees last-run == current-minute and skips.
-- **Log rotation.** Caps at 100 files matching `<name>-[0-9]*.log`. The digit anchor prevents accidental cross-job matches (e.g. `heart` wouldn't match `heartbeat-*`).
+- **Log rotation.** Each new log directory keeps the 100 most recent logs per exact job name by modification time. Rotation skips live processes. The CLI also reads older logs under `~/.clauck/` and `~/.clauck/.dag-logs/`. Rotation leaves those files in place.
 - **Ad-hoc trigger marks itself.** Runtime Context distinguishes `scheduled` vs `adhoc` triggers so jobs can gate behavior (e.g. skip expensive work on ad-hoc probes).
 
 ## Install from scratch on a new machine
@@ -796,10 +801,10 @@ Create `~/Library/LaunchAgents/com.<username>.claude-scheduler.plist` (replace `
     <string>Background</string>
 
     <key>StandardOutPath</key>
-    <string>/Users/<username>/.clauck/.scheduler-stdout.log</string>
+    <string>/Users/<username>/.clauck/logs/scheduler/stdout.log</string>
 
     <key>StandardErrorPath</key>
-    <string>/Users/<username>/.clauck/.scheduler-stderr.log</string>
+    <string>/Users/<username>/.clauck/logs/scheduler/stderr.log</string>
 
     <key>EnvironmentVariables</key>
     <dict>
@@ -840,11 +845,11 @@ Fire it ad-hoc:
 ```bash
 ~/.clauck/trigger-job.sh probe
 # Wait ~10 seconds, then:
-ls -t ~/.clauck/probe-*.log | head -1 | xargs tail
+clauck logs probe --show
 # Expect: "--- exit_code=0 ===" and a JSON envelope whose `result` contains "probe ok <timestamp>"
 ```
 
-Delete the probe when done: `rm ~/.clauck/probe.md ~/.clauck/probe-*.log`.
+Delete the probe when done: `rm ~/.clauck/probe.md`.
 
 ## Adding a job
 
@@ -892,7 +897,7 @@ cat ~/.clauck/.manifest.json | python3 -m json.tool
 launchctl list | grep claude-scheduler
 
 # Recent fires:
-tail -f ~/.clauck/.scheduler-stdout.log
+tail -f ~/.clauck/logs/scheduler/stdout.log
 
 # Latest run for a specific job (or tail the active run):
 clauck logs <name> --follow
@@ -919,7 +924,6 @@ Edit `~/.clauck/<name>.md`. Changes take effect on the next tick (the scheduler 
 rm ~/.clauck/<name>.md
 # Optionally clean up:
 rm -f ~/.clauck/.state/<name>.last-run
-rm -f ~/.clauck/<name>-*.log
 ```
 
 ### Stop the scheduler (e.g., during maintenance)
@@ -1007,8 +1011,6 @@ Edit the `semantic_hooks:` list in frontmatter. Agents reading `.manifest.json` 
 ```bash
 mv ~/.clauck/<old>.md ~/.clauck/<new>.md
 rm -f ~/.clauck/.state/<old>.*
-# Optionally archive/remove old logs:
-rm -f ~/.clauck/<old>-*.log
 ```
 
 Also update the `name:` field inside the frontmatter if set, otherwise the filename stem is authoritative.
@@ -1129,7 +1131,7 @@ Use this as an escape hatch for anything the built-in trigger types don't cover:
 
 Each trigger's state lives at `~/.clauck/.state/<job>.trigger-<index>.json` (index is the position in the `external_triggers` list, starting at 0). Deleting the state file re-bootstraps that trigger on the next tick — useful if you want to reset it.
 
-Trigger evaluation errors (missing path, invalid config) are logged to `~/.clauck/.scheduler-stderr.log` and do not block other triggers or other jobs.
+Trigger evaluation errors (missing path, invalid config) are logged to `~/.clauck/logs/scheduler/stderr.log` and do not block other triggers or other jobs.
 
 ### Ad-hoc delegation via external triggers vs. semantic_hooks
 
@@ -1154,11 +1156,11 @@ This is the intended design. It trades retroactive execution for predictability:
 
 1. **Nothing fires at all.**
    - `launchctl list | grep claude-scheduler` — is it loaded? Is exit code `0`?
-   - `tail ~/.clauck/.scheduler-stderr.log` — Python errors?
+   - `tail ~/.clauck/logs/scheduler/stderr.log` — Python errors?
    - `/usr/bin/python3 ~/.clauck/scheduler.py --list` — does discovery work at all?
 
 2. **Job fires but produces no log file.**
-   - This shouldn't happen — `run-job.sh` creates the log before any preflight. If you see this, the script itself failed to start. Check `.scheduler-stderr.log` and re-check `chmod +x` on `run-job.sh`.
+   - Check `dispatch.log` and `stderr.log` in `~/.clauck/logs/scheduler/`. Verify that the runtime can create a private file in `~/.clauck/logs/`.
 
 3. **Log exists but claims `preflight_fail`.**
    - Read the tombstone: it states the reason (missing prompt, claude CLI not on PATH, cwd unreachable).

@@ -1,0 +1,133 @@
+/* The dialog title and Close stay put. Scroll just its existing body. */
+dialog.dashboardDialog[open] {
+  display:flex;
+  flex-direction:column;
+  width:min(720px,95vw);
+  max-height:90vh;
+  padding:clamp(12px,3vw,22px);
+  overflow:hidden;
+  border-color:var(--edge);
+}
+.dashboardDialog > .row { flex:none }
+.dashboardDialog #content {
+  min-height:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  scroll-padding:8px;
+}
+.studioDashboard {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:20px;
+  padding:5px;
+  overflow-wrap:anywhere;
+}
+.studioDashboard .dashboardHead,
+.studioDashboard .dashboardActions,
+.studioDashboard .dashboardRow {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.studioDashboard .dashboardHead,
+.studioDashboard .dashboardRow { justify-content:space-between }
+.studioDashboard .dashboardHead h3 { font-size:18px; line-height:1.3; margin:0 }
+.studioDashboard .dashboardHint,
+.studioDashboard .dashboardDetail,
+.studioDashboard .dashboardID {
+  color:var(--muted);
+  margin:4px 0 0;
+  font-size:13px;
+}
+.studioDashboard .dashboardList { margin:12px 0 0; list-style:none; padding:0 }
+.studioDashboard .dashboardRow {
+  padding:14px 0;
+  gap:12px;
+  border-top:1px solid var(--line);
+}
+.studioDashboard .dashboardRow:last-child { padding-bottom:4px }
+.studioDashboard .dashboardInfo { flex:1 1 15rem; min-width:0 }
+.studioDashboard .dashboardName {
+  display:block;
+  font-size:16px;
+  font-weight:600;
+  line-height:1.35;
+}
+.studioDashboard .dashboardID summary {
+  cursor:pointer;
+  width:fit-content;
+  max-width:100%;
+  min-height:24px;
+  line-height:24px;
+}
+.studioDashboard .dashboardID code { font-size:12px; white-space:normal }
+.studioDashboard .dashboardDigest {
+  display:block;
+  margin-block:4px;
+  user-select:text;
+  color:var(--text);
+}
+.studioDashboard .dashboardUnavailable { margin-top:6px; color:var(--warning) }
+.studioDashboard .dashboardWarning {
+  padding:10px 12px;
+  border-radius:8px;
+  color:var(--warning);
+  background:var(--warning-bg);
+}
+.studioDashboard button {
+  min-height:32px;
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.studioDashboard button.raised { color:var(--blue); border-color:var(--edge); box-shadow:none }
+.studioDashboard button.raised:enabled:hover { background:var(--wash) }
+.studioDashboard button[aria-disabled=true] { cursor:default; opacity:.55 }
+.studioDashboard .dashboardActions { gap:6px; min-width:0 }
+.studioDashboard .dashboardOrder { display:flex; gap:4px }
+.studioDashboard .dashboardOrder button {
+  width:32px;
+  padding:0;
+  color:var(--text);
+  font:500 18px/1 system-ui,sans-serif;
+  border-color:var(--edge);
+}
+.studioDashboard .dashboardSection + .dashboardSection {
+  padding:14px 16px;
+  border-radius:12px;
+  background:var(--subtle);
+}
+.studioDashboard .dashboardSection + .dashboardSection h3 { font-size:16px }
+.studioDashboard .dashboardSection + .dashboardSection button.quiet { color:var(--blue) }
+.studioDashboard :focus-visible { outline:2px solid var(--blue); outline-offset:2px }
+@media(max-width:600px) {
+  .studioDashboard { gap:16px }
+  .studioDashboard .dashboardRow { align-items:start; flex-direction:column; gap:8px }
+  .studioDashboard .dashboardInfo { flex:auto; width:100% }
+  .studioDashboard .dashboardActions { width:100% }
+  .studioDashboard .dashboardActions .quiet { margin-left:auto }
+  .studioDashboard .dashboardSection + .dashboardSection { padding:10px 12px }
+}
+@media(forced-colors:active){
+  .studioDashboard :focus-visible { outline-color:Highlight }
+  .studioDashboard button[aria-disabled=true] { color:GrayText; opacity:1 }
+  .studioDashboard .dashboardSection + .dashboardSection { border:1px solid CanvasText }
+}
+
+.dashboardDialog #dashboardPicker label { display:grid; gap:6px; margin-block:12px 6px }
+.dashboardDialog #dashboardQuery { width:100%; min-width:0 }
+.dashboardDialog .dashboardFooter { margin-top:16px }
+.dashboardDialog #dashboardUpdate { color:var(--muted); font-size:13px }
+.dashboardDialog #dashboardChoices { display:grid; gap:6px }
+.dashboardDialog #dashboardChoices button {
+  display:grid;
+  gap:2px;
+  text-align:start;
+  overflow-wrap:anywhere;
+  white-space:normal;
+  padding:10px 12px;
+  width:100%;
+  min-width:0;
+}
+.dashboardDialog #dashboardChoices small { color:var(--muted); font-variant-numeric:tabular-nums }

@@ -1,0 +1,35 @@
+#attemptHistory{display:grid;gap:10px;line-height:1.5;overflow-wrap:anywhere}
+#attemptHistory *{min-width:0}
+#attemptHistory :is(h3,p){margin:0}
+#attemptHistory small,#attemptFacts{display:block;color:var(--muted);font-size:13px}
+#attemptHistory .attemptTotals{padding:14px 16px;border-radius:8px;background:var(--subtle)}
+.attemptTotals h3{font-size:18px;font-variant-numeric:tabular-nums}
+.attemptTotals h3+small{margin-top:4px}
+.attemptFilters{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.attemptFilters label{margin:0;font-weight:600}
+.attemptFilters select{flex:1 1 220px;max-width:100%;text-overflow:ellipsis}
+.attemptFilters[hidden]{display:none}
+#attemptRows,.attemptPage{display:grid;gap:8px}
+#attemptHistory .attemptRow{margin:0;border:1px solid var(--line);border-radius:8px}
+#attemptHistory .attemptRow[open]{border-color:var(--edge)}
+#attemptHistory .attemptRow summary{
+  padding:12px;font-size:14px;font-weight:400;text-transform:none;letter-spacing:normal;color:var(--text);
+  cursor:pointer;white-space:normal
+}
+#attemptHistory .attemptRow summary small{margin:4px 0 0 16px}
+#attemptHistory .attemptName{font-weight:650;margin-right:8px}
+#attemptHistory .attemptDetail{border-top:1px solid var(--line);padding:12px;display:grid;gap:10px}
+.attemptLine{display:grid;grid-template-columns:minmax(100px,25%) 1fr;gap:8px}
+.attemptLine strong{font-weight:600}
+#attemptHistory [data-pin-step]{margin:8px 0 4px;max-width:100%;white-space:normal}
+#attemptHistory small.bad{color:var(--error)}
+#attemptForRun,#attemptForStep{min-height:26px;padding:2px 4px}
+#attemptForStep{margin-left:auto}
+#panel .limitCard #attemptForRun{display:block;margin:6px auto 0;width:auto;min-height:28px}
+@media (max-width:560px){
+  .attemptLine{grid-template-columns:1fr;gap:2px}
+  #attemptHistory .attemptRow summary small{margin-left:0}
+}
+@media (forced-colors:active){
+  #attemptHistory .attemptRow,#attemptHistory .attemptTotals{border:1px solid CanvasText}
+}

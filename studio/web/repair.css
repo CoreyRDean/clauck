@@ -1,0 +1,170 @@
+/* Keep the reason and the next action in sight at narrow window sizes. */
+#panel .attentionCard {
+  padding:12px;
+  margin:12px 0;
+  border:1px solid var(--line);
+  border-inline-start:4px solid var(--error);
+  background:var(--surface);
+  border-radius:10px
+}
+.attentionCard>strong { color:var(--error) }
+.attentionCard .repairLink {
+  display:flex;width:100%;margin-top:8px;padding:9px;
+  justify-content:space-between;gap:10px;text-align:start;white-space:normal;
+  color:var(--blue);background:var(--wash);overflow-wrap:anywhere
+}
+.repairLink span:first-child { color:var(--text) }
+.repairLink small { display:block;font-size:12px;color:var(--muted);margin-top:2px }
+.attentionCard details { margin-top:8px }
+#panel .correctedBy {color:var(--muted);font-weight:600;margin:10px 0}
+#panel :is(#editResult,[id^="changeParent"]){max-width:100%;white-space:normal;overflow-wrap:anywhere;margin-block:8px}
+#modal:has(#fixDialog)[open] {
+  display:flex;flex-direction:column;width:min(690px,94vw);
+  max-height:90vh;max-height:90dvh;overflow:hidden;overscroll-behavior:contain
+}
+#modal:has(#fixDialog) > .row { flex:none }
+#modal:has(#fixDialog) #heading {min-width:0;max-height:12vh;overflow:auto;overflow-wrap:anywhere}
+#modal:has(#fixDialog) #content,#fixDialog {display:flex;flex-direction:column;min-height:0}
+#modal:has(#fixDialog) #error {max-height:12vh;overflow:auto}
+#fixDialog #fixBody {min-height:0;overflow:auto;overscroll-behavior:contain;padding:5px;scroll-padding-block:8px}
+#fixDialog #fixBody>*+* {margin-block-start:14px}
+#fixDialog :is(p,small,details) {margin-block:8px;overflow-wrap:anywhere}
+#fixDialog small {color:var(--muted);display:block;font-size:12px}
+#fixDialog summary {cursor:pointer}
+#fixDialog details.fixFinding {background:var(--surface);border:1px solid var(--line);border-inline-start:3px solid var(--error);border-radius:8px;padding:10px 12px}
+#fixDialog .fixFinding summary {font-weight:600;color:var(--text)}
+#fixDialog .fixFinding p {white-space:pre-wrap}
+#fixDialog .fixFinding blockquote {margin:8px 0;padding:8px 12px;background:var(--canvas);border-inline-start:3px solid var(--line);white-space:pre-wrap}
+#fixDialog .seg {width:fit-content;flex-wrap:wrap}
+#fixDialog .seg button[aria-pressed="true"] {color:var(--text);background:var(--surface);font-weight:600;box-shadow:var(--shadow)}
+#fixDialog .fixExtra {color:var(--warning);background:var(--warning-bg);border-radius:8px;padding:10px 12px}
+#fixDialog .fixSources {border-block:1px solid var(--line);padding-block:12px}
+#fixDialog .fixInclude {display:flex;align-items:flex-start;gap:9px;color:var(--text);font-weight:600;cursor:pointer}
+#fixDialog .fixInclude input {width:16px;height:16px;flex:none;margin-top:2px}
+#fixDialog .fixImpact ul {max-height:28vh;overflow:auto;padding-inline-start:18px}
+#fixDialog footer {flex:none;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+#fixGuidance {font-size:13px;font-weight:550;margin-bottom:10px}
+#fixError {max-height:12vh;overflow:auto;margin-bottom:10px}
+#fixDialog footer button {max-width:100%;white-space:normal}
+#modal pre.repairSource {max-height:35vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#fixDialog summary {letter-spacing:normal;text-transform:none;font-size:13px;line-height:1.45}
+#fixDialog .fixSources p {margin:4px 0;color:var(--muted)}
+#fixDialog .fixSources>.row .grow {min-width:14rem}
+#fixDialog .fixSources>details {margin-bottom:0}
+#fixDialog .fixSources #fixProof {color:var(--text)}
+#fixDialog #fixProof .fixInclude {padding-block:4px}
+#fixDialog #fixBody>#fixReviseBody p:first-child {margin-top:0}
+
+/* Keep the diagnosis, local check and cost visible together on short screens. */
+#fixDialog .fixDiagnosis {
+  padding:10px 12px;
+  background:var(--error-bg);
+  border-inline-start:4px solid var(--error);
+  border-radius:8px;
+  overflow-wrap:anywhere
+}
+#fixDialog .fixDiagnosis h3 {color:var(--error);font-size:16px;line-height:1.3;margin:0}
+#fixDialog .fixDiagnosis p {margin:4px 0 0}
+#fixDialog .fixSources h3,#fixDialog .fixFindings h3 {margin:0;font-size:14px}
+#fixDialog .fixDiagnosis+.fixSources {border-top:none;padding-top:0}
+#fixDialog .fixSources>.row .grow {min-width:min(14rem,100%)}
+#fixDialog .fixSources :is(button,summary),#fixDialog .fixInclude {min-height:24px}
+#fixDialog .fixSources>small {margin:4px 0}
+#fixDialog .fixInclude {margin:6px 0;line-height:1.45;overflow-wrap:anywhere}
+#fixDialog #fixRepeatLabel {cursor:pointer;padding:6px 8px;background:var(--warning-bg);color:var(--warning);border-radius:6px}
+#fixDialog #fixReady {color:var(--ok);font-weight:600;margin-bottom:5px}
+#fixDialog #fixAccess:empty {display:none}
+#fixDialog #fixKeep pre {max-height:13rem;overflow:auto;user-select:text}
+#fixDialog #fixEvidenceState {color:var(--muted);font-size:12px;font-weight:600;margin-bottom:4px}
+#fixDialog:has(#includeEvidence:checked) #fixEvidenceState {color:var(--ok)}
+#fixDialog #fixGuidance {margin-bottom:6px;overflow-wrap:anywhere}
+#fixDialog footer .row {gap:6px}
+#fixDialog footer .row button {padding-inline:9px}
+#fixDialog footer .row button:disabled {cursor:default}
+#fixDialog footer #fixPause {color:var(--blue);border-color:var(--blue)}
+@media (max-height:600px), (max-width:660px) {
+  #modal:has(#fixDialog)[open] {max-height:96vh;max-height:96dvh;padding:12px}
+  #modal:has(#fixDialog) #content {margin-top:6px}
+  #fixDialog #fixBody>*+* {margin-block-start:10px}
+  #fixDialog footer {margin-top:6px;padding-top:6px}
+}
+@media (max-height:455px), (max-width:520px) and (max-height:639px) {
+  /* A wrapped action bar must never push the editable body out of reach. */
+  #fixDialog {display:block;overflow:auto;overscroll-behavior:contain}
+  #fixDialog #fixBody {overflow:visible;margin:0;padding:2px}
+  #fixDialog footer .grow {display:none}
+  #fixDialog footer button {flex:1 1 auto}
+}
+
+#fixDialog #fixOrdinary>*+* {margin-block-start:14px}
+#fixDialog #fixOrdinary[hidden],#fixDialog #fixException[hidden] {display:none}
+#fixDialog #fixException h3 {margin:0}
+#fixDialog #fixException .fixFindings {margin-top:12px;color:var(--text)}
+#fixDialog #fixKeepDraft {color:var(--text);border:1px solid var(--line)}
+#keptFindings {color:var(--warning);overflow-wrap:anywhere}
+
+#fixDialog #fixOrdinary>.seg {margin-block:8px}
+#fixDialog #fixScope {color:var(--text);margin-block:4px 12px}
+#fixDialog .fixRestored {margin-top:8px;color:var(--ok)}
+#fixDialog .fixStage {color:var(--muted);font-size:13px}
+#fixDialog footer {max-height:47vh;overflow:auto;overflow-wrap:anywhere}
+
+.fixLocal {border-inline-start:4px solid var(--blue);background:var(--surface);padding:12px;border-radius:8px;overflow-wrap:anywhere}
+.fixLocal p {margin:6px 0 10px}
+.fixLocal details {margin-top:10px}
+#fixLiteral h3 {margin:0;font-size:16px;line-height:1.4}
+#fixLiteral .fixMismatch>div {flex:1 1 13rem}
+#fixLiteral .fixMismatch pre {margin:5px 0;font-size:13px;line-height:1.5;user-select:text}
+#fixLiteral .fixMismatch>div:first-child pre {border-inline-start:3px solid var(--error)}
+#fixLiteral .fixMismatch>div:last-child pre {border-inline-start:3px solid var(--ok)}
+#fixLiteral button {white-space:normal}
+
+#fixDialog .fixReturn {padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}
+#fixDialog .fixReturn h3 {margin:0;font-size:16px;line-height:1.35}
+#fixDialog .fixMismatch {display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:8px;font-size:13px}
+#fixDialog .fixMismatch div {min-width:0}
+#fixDialog .fixMismatch code {font-size:13px;font-weight:650;white-space:pre-wrap}
+#fixDialog .fixMismatch div:first-child code {color:var(--error)}
+#fixDialog .fixReturn .fixReason {white-space:pre-wrap;color:var(--text)}
+#fixDialog .fixReturn summary,#fixDialog .fixMapping summary {font-weight:580}
+#fixDialog .fixReturn details p {white-space:pre-wrap;line-height:1.5}
+#fixDialog .fixReturn details details {margin-left:10px}
+#fixDialog .fixMapping div {font-size:12px;margin-block:6px}
+#fixDialog .fixMapping code {display:block;font-size:11px;overflow-wrap:anywhere;user-select:text}
+#fixDialog .fixPrior,#fixPrepareBlock {padding-top:6px;border-top:1px solid var(--line)}
+#fixDialog #fixPrepare {max-width:100%;white-space:normal}
+#fixDialog #fixReaderLabel small {margin:4px 0 0}
+#fixDialog #fixReaderLabel[hidden] {display:none}
+#fixDialog #fixReturn+#fixReviseBody {scroll-margin-top:4px}
+#fixDialog #fixReturn+#fixReviseBody textarea {font-size:14px;line-height:1.5;min-height:10rem}
+
+#fixDialog .fixHistory {margin:4px 0 12px;padding:12px 14px;border-inline-start:4px solid var(--ok);background:var(--surface);border-radius:8px;overflow-wrap:anywhere}
+#fixDialog .fixHistory h3 {font-size:16px;margin:0;line-height:1.35}
+#fixDialog .fixHistory p {margin:6px 0}
+#fixDialog .fixHistory summary {font-weight:580}
+#fixDialog .fixHistory blockquote {white-space:pre-wrap;margin:4px 0 10px;border-inline-start:2px solid var(--line);padding-inline-start:10px}
+#fixDialog #fixOrdinary>.seg:has(#fixReconcile) {flex-wrap:wrap;max-width:100%}
+#fixDialog #fixOrdinary>.seg:has(#fixReconcile) button {white-space:normal}
+#fixDialog .fixPatch,#fixDialog #fixEditPreview {padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--surface)}
+#fixDialog .fixPatch :is(textarea,select) {min-width:0;max-width:100%;width:100%;margin-bottom:8px}
+#fixDialog #fixEditPreview {scroll-margin-block:10px;border-inline-start:4px solid var(--blue);margin-bottom:10px}
+#fixDialog #fixEditPreview pre {max-height:11rem;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#fixDialog #fixEditPreview p {color:var(--muted);font-size:12px}
+#fixDialog #fixChanges h4 {margin:10px 0 0}
+#fixDialog #fixChanges p {white-space:pre-wrap}
+
+@media (max-width:520px) and (min-height:640px) {
+  #fixDialog footer .grow {display:none}
+  #fixDialog footer button {flex:1 1 auto}
+}
+
+#fixTextDifference {overflow-wrap:anywhere}
+#fixTextDifference h3 {margin:0;font-size:16px;line-height:1.35}
+#fixTextDifference .fixValues {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:8px;margin:10px 0}
+#fixTextDifference .fixValues>div {min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface);font-size:13px}
+#fixTextDifference .fixValues small {float:right;font-variant-numeric:tabular-nums}
+#fixTextDifference code {display:block;clear:both;margin-top:6px;white-space:pre-wrap;line-height:1.55;user-select:text;unicode-bidi:isolate}
+#fixTextDifference mark {padding:1px 2px;color:var(--surface);font-weight:700;background:var(--error);border-radius:3px}
+#fixTextDifference .fixValues>div+div mark {background:var(--text)}
+#fixTextDifference summary {font-size:13px;color:var(--muted)}
+#fixLocate {margin-top:10px}

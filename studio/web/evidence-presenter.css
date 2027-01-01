@@ -1,0 +1,132 @@
+.evView {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  color: var(--text, #202735);
+  background: var(--surface, white);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  user-select: text;
+}
+.evView summary {
+  font: 600 1rem/1.5 system-ui, sans-serif;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--text, #202735);
+}
+.evView :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+/* Keep table semantics. The labelled wrapper scrolls when columns need space. */
+.evView .evTable {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--edge, #78859a);
+  border-radius: .4rem;
+}
+.evView .evTable table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.evView .evTable :is(caption, th, td) {
+  padding: .45rem .6rem;
+  text-align: start;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.evView .evTable :is(th, td) {
+  min-inline-size: 9ch;
+  border-block-end: 1px solid var(--line);
+}
+.evView .evTable :is(caption, th) {
+  font-weight: 600;
+  background: var(--subtle, #eff2f7);
+}
+
+/* Retain native markers and list semantics. */
+.evView :is(.evTimeline, .evList) {
+  padding-inline-start: 3em;
+  margin-block: .5em;
+}
+.evView .evTimeline > li {
+  padding-block: .5em;
+  padding-inline-start: .4em;
+  border-inline-start: 2px solid var(--edge, #78859a);
+}
+.evView .evTimeline > li::marker {
+  color: var(--blue);
+  font-variant-numeric: tabular-nums;
+}
+.evView .evTimeline time {
+  display: block;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Let the existing reading pane own vertical scrolling. */
+.evView :is(pre.evRaw, pre.evSource, pre.evNested) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  max-height: none;
+  overflow: visible;
+  padding: .65rem;
+  margin-block: .5rem;
+  font: 1rem/1.55 ui-monospace, Menlo, monospace;
+  tab-size: 4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--subtle, #eff2f7);
+}
+
+.evView { margin-block: .7rem; line-height: 1.55; container-type: inline-size }
+.evView .evLabel { display: block; margin-block-end: .45rem; font-weight: 650 }
+.evView :is(.evLabel, .evText, dt) { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: isolate }
+.evView .evFields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .2rem .9rem;
+  margin-block: 0;
+}
+.evView .evFields > dt {
+  color: var(--muted);
+  padding-block-start: .45rem;
+  border-block-start: 1px solid var(--line);
+  font-weight: 600;
+}
+.evView .evFields > dd { margin: 0; min-inline-size: 0; padding-block-end: .55rem }
+@container (min-width: 32rem) {
+  .evView .evFields { grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr) }
+  .evView .evFields > dd { padding-block-start: .45rem; border-block-start: 1px solid var(--line) }
+}
+.evView .evLiteral { font-family: ui-monospace, Menlo, monospace; color: var(--text); font-size: .95em }
+.evView .evTimeline > li > time { font-weight: 640; color: var(--text); margin-block-end: .35rem }
+.evView .evList > li { padding: .2rem .25rem }
+.evView .evList > li::marker { color: var(--muted); font-variant-numeric: tabular-nums }
+.evView :is(.evOrder, .evCount) { color: var(--muted); font-size: .95rem }
+.evView .evMore { display: inline-flex; margin: .25rem .4rem; color: var(--blue); white-space: normal }
+.evView > details { margin-block: .3rem; border-top: 1px solid var(--line) }
+.evView > details > summary { color: var(--blue); padding: .45rem 0 }
+
+/* Let the question lead into its answer, including in a narrow inspector. */
+.evView .evResult > dt { font-weight: 500; line-height: 1.4 }
+.evView .evResult > dd { font-size: 1rem; font-weight: 600 }
+.evView .evResult > dd .evText { font-weight: 400 }
+.evView .evResult .evGroup {
+  color: var(--blue);
+  font-weight: 650;
+  padding-block: .6rem .2rem;
+  grid-column: 1 / -1;
+}
+.evView .evResult .evGroup + dd {
+  grid-column: 1 / -1;
+  border: 0;
+  padding: 0 0 .25rem .75rem;
+}
+.evView .evResult .evGroup + dd > dl > dt:first-child { border: 0 }
+.evView .evAbsent, .evView .evKey { color: var(--muted); font-weight: 400 }
+.evView .evKey { display: block; white-space: pre-wrap }
+.evView .evAnswer { white-space: pre-wrap; font-variant-numeric: tabular-nums }

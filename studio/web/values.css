@@ -1,0 +1,75 @@
+/* A value can occupy a full dialog or a narrow inspector. Wrap by available space. */
+.ve-editor {
+  min-width: 0;
+  margin-block: 10px;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.ve-editor[hidden], .ve-editor [hidden] { display: none !important }
+
+.ve-editor .ve-toolbar,
+.ve-editor .ve-node > .ve-actions,
+.ve-editor .ve-node > .ve-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 8px;
+}
+.ve-editor .ve-toolbar { align-items: center }
+.ve-editor .ve-node > .ve-actions { gap: 4px; margin-top: 5px }
+.ve-editor .ve-node > .ve-fields > .ve-field {
+  flex: 1 1 11rem;
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.ve-editor .ve-node > .ve-fields > .ve-type { flex: 1 1 9rem }
+.ve-editor .ve-node > .ve-fields > .ve-value { flex: 2 1 16rem }
+.ve-editor :is(input, select, textarea) { min-width: 0; max-width: 100% }
+.ve-editor .ve-value textarea { min-height: 4.5em }
+.ve-editor button {
+  min-height: 32px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ve-editor .ve-add {
+  background: var(--wash);
+  color: var(--blue);
+}
+
+/* Reset the program editor's fieldset panels. Stop indenting after three levels. */
+.ve-editor .ve-node {
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 6px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.ve-editor .ve-node > .ve-title {
+  max-width: 100%;
+  padding: 0 6px 0 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 650;
+}
+.ve-editor .ve-node > .ve-children {
+  display: block;
+  border-inline-start: 2px solid var(--edge);
+  padding-inline-start: min(3%, 12px);
+}
+.ve-editor .ve-children .ve-children .ve-children .ve-children {
+  border: 0;
+  padding: 0;
+}
+.ve-editor .ve-empty, .ve-editor .ve-add, .ve-editor .ve-preview { margin-top: 8px }
+.ve-editor .ve-preview button { margin: 4px 8px 4px 0 }
+.ve-editor .ve-preview pre { white-space: pre-wrap; overflow-wrap: anywhere }
+.ve-editor .ve-status:empty { margin: 0 }
+.ve-editor .ve-status:not(:empty) { margin-block: 8px }
+.ve-editor [aria-invalid=true] { border: 2px solid var(--error) }
+.ve-editor :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px }
+.ve-editor :is(input, textarea, select, button) { scroll-margin-block: 5rem }

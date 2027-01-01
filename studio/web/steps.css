@@ -1,0 +1,66 @@
+.stepPalette{gap:8px}
+.stepPalette .item{padding:12px;gap:12px;border:1px solid var(--edge);border-radius:12px;align-items:flex-start;margin:0}
+.stepPalette .item:hover{border-color:var(--blue)}
+.stepPalette small{margin-top:4px;font-weight:430;display:block}
+.stepPalette .tile{margin-top:2px}
+.loopFlow{overflow-wrap:anywhere;background:var(--subtle);border:1px solid var(--line);border-radius:10px;padding:12px}
+.loopFlow p:last-child{margin-bottom:0}
+.stepConfig>p{margin-top:-7px}
+.resultRequirement{margin-top:16px}
+.resultRequirement small{display:block;color:var(--muted);line-height:1.5;margin-top:6px}
+.resultRequirement code{color:var(--text)}
+.sampleLine{color:var(--text);background:var(--subtle);border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:12px}
+.configAction{border-radius:11px;padding:12px;background:var(--subtle)}
+.configAction strong{font-size:13px;font-weight:600}
+.configAction button{color:var(--blue)}
+.insertInputs{gap:4px;margin:-4px 0 12px}
+.insertInputs button{font-size:12px;min-height:28px;padding:4px 8px;max-width:100%;white-space:normal;overflow-wrap:anywhere;color:var(--blue)}
+.inputSummary{font-size:12px;background:var(--subtle);border:1px solid var(--line);padding:4px 12px;border-radius:10px}
+.inputSummary>div{display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:space-between;padding:8px 0;overflow-wrap:anywhere}
+.inputSummary>div+div{border-top:1px solid var(--line)}
+.inputSummary span{color:var(--muted)}
+.stepsDialog{width:min(824px,94vw);padding:22px}
+#stepWorkspace{max-height:61vh;overflow:auto;padding:0 4px 4px;overscroll-behavior:contain}
+#stepFooter{border-top:1px solid var(--line);margin-top:14px;padding-top:8px}
+#stepFooter .row{margin-top:6px}
+#stepFooter p:empty{display:none}
+#stepFooter .quiet{color:var(--muted)}
+#stepWorkspace .fileHead,.valueEditor .address{position:sticky;top:0;background:var(--surface);z-index:2;padding-block:6px}
+.fileHead button,.stepPalette button:not(.item),.valueEditor .address button{color:var(--blue)}
+.fileHead p{margin:0 20px 0 0}
+#fileList{margin-top:8px}
+.docLine{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1.5fr) 32px;align-items:end;gap:4px 12px;border-bottom:1px solid var(--line);padding:11px 4px 12px}
+.docLine>small{grid-column:1/4;font-size:12px;overflow-wrap:anywhere;color:var(--muted);line-height:1.4}
+.docLine label{margin:0;min-width:0;font-size:12px;overflow-wrap:anywhere}
+.docLine label :is(select,input){min-width:0;max-width:100%;font-size:13px;padding:8px}
+.docLine :is(select,input):disabled{color:var(--text);opacity:1;background:var(--subtle)}
+#fileError:not(:empty),#stepWorkspace p.bad:not(:empty){position:sticky;bottom:0;background:var(--error-bg);border-radius:7px;padding:10px 15px;margin:5px 0}
+.programSteps fieldset,.valueRow{min-width:0;border:1px solid var(--line);border-radius:12px;padding:12px 15px;margin:0 0 16px;background:var(--subtle)}
+.programSteps fieldset>legend{padding:3px 8px;background:var(--wash);border-radius:5px;color:var(--blue);font-weight:650;font-size:12px}
+.programSteps fieldset>label{display:inline-block;vertical-align:top;margin:4px 12px 11px 0;min-width:21%;max-width:98%}
+.programSteps fieldset>label:has(textarea){display:block}
+.programSteps fieldset>span{color:var(--muted);font-size:12px;display:inline-block;margin-top:34px}
+.programSteps button:not(.danger){color:var(--blue)}
+.programSteps fieldset button,.programSteps>button{min-height:28px;font-size:12px}
+.programSteps fieldset>div:not(.valueEditor){display:flex;flex-wrap:wrap;align-items:end;gap:8px}
+.programSteps fieldset>div:not(.valueEditor)>label{flex:1 1 9rem;min-width:0;margin:0 0 8px}
+.valueEditor .address{padding:8px;border-radius:8px}
+.address span{color:var(--muted)}
+.address button:disabled{opacity:1;color:var(--text)!important}
+.address button:last-child:not([data-navigate]){margin-left:auto}
+.valueRow{margin:7px 0;background:var(--surface)}
+.valueRow label{margin:3px 0 5px;flex:1;min-width:min(110px,100%)}
+.valueRow label:has(>select){flex:0 1 165px}
+.valueRow .danger{align-self:end;margin-bottom:6px}
+.valueRow .openValue{margin:6px 0 4px;background:var(--wash);color:var(--blue)}
+.valueRow textarea,.valueRow input,.valueRow select{font-size:13px}
+.valueRow small{overflow-wrap:anywhere}
+@media(max-width:680px){
+  .docLine{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .docLine>small{grid-column:1/3}
+  .docLine button{justify-self:end}
+}
+
+#stepWorkspace .entryWarning{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;font-weight:500}
+#stepWorkspace .entryWarning button{font-size:12px;color:var(--blue);padding:4px}
+#stepWorkspace input[data-incomplete]{border-color:var(--error)}

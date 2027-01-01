@@ -30,7 +30,7 @@ You are a `claude -p` session launched non-interactively by a launchd-driven sch
 - Job prompts: `~/.clauck/<name>.md` (frontmatter stripped before you see it)
 - Manifest with all jobs, their cron, their `semantic_hooks`, and their ad-hoc `trigger_command`: `~/.clauck/.manifest.json`
 - Per-job last-run timestamps: `~/.clauck/.state/<name>.last-run`
-- Per-run logs: `~/.clauck/<name>-<utc-ts>.log`
+- Per-run logs: `clauck logs <name>`
 
 ## Semantic hooks
 

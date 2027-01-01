@@ -1,0 +1,32 @@
+.api { --ink:var(--blue); --bg:var(--wash) }
+.apiSummary { padding:12px; background:var(--subtle); border-radius:10px; overflow-wrap:anywhere }
+.apiSummary h3 { margin:12px 0 4px }
+.apiSummary ul { list-style:none; margin:4px 0 8px; padding:0; line-height:1.55 }
+.apiSummary code, #apiEditor code, #apiEditor :is(input,textarea) { font:13px/1.45 ui-monospace,Menlo,monospace }
+dialog:has(#apiEditor) { width:min(800px,94vw); scroll-padding-bottom:88px }
+#apiEditor { container-type:inline-size; color:var(--text); font-size:13px; line-height:1.45 }
+#apiEditor section + section { border-top:1px solid var(--line); margin-top:16px; padding-top:16px }
+#apiEditor :is(p,h3), #apiEditor label { margin:0 0 8px }
+#apiEditor h3 { font-size:16px }
+#apiEditor small, .apiSummary small { display:block; color:var(--muted); font-size:12px; line-height:1.5 }
+#apiEditor :is(input,textarea,select) { display:block; min-width:0; width:100%; min-height:34px; margin:4px 0 0; padding:7px 8px; border:1px solid var(--edge); border-radius:8px }
+#apiEditor :is(.apiPair,.apiField,.apiHeader,.apiRequest) { display:grid; gap:8px; align-items:end; margin-top:8px }
+.apiPair { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.apiRequest { grid-template-columns:106px minmax(0,1fr) }
+.apiHeader { grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto }
+.apiField { grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) 104px minmax(0,1fr) auto }
+.apiField.full { grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) 104px auto }
+#apiEditor :is(.apiField,.apiHeader) button { margin-bottom:8px }
+.apiChips { margin:8px 0; font-size:12px; color:var(--muted) }
+.apiChips button { font-family:ui-monospace,Menlo,monospace }
+.apiWarning { color:var(--warning); background:var(--warning-bg); border-radius:8px; padding:8px }
+.apiLimits { margin-top:12px }
+#apiEditor footer { position:sticky; bottom:-20px; margin-top:16px; padding:12px 0; display:flex; align-items:center; gap:8px; background:var(--surface); border-top:1px solid var(--line) }
+#apiIssue { flex:1; max-height:116px; overflow:auto }
+@container (max-width:620px) {
+  #apiEditor :is(.apiHeader,.apiField,.apiRequest,.apiPair) { grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 8px }
+  #apiEditor :is(.apiField,.apiHeader) { background:var(--subtle); padding:8px; border-radius:8px }
+  #apiEditor .apiRequest label:last-child { grid-column:1/-1 }
+  #apiEditor footer { flex-wrap:wrap; justify-content:flex-end }
+  #apiIssue:not(:empty) { flex-basis:100% }
+}

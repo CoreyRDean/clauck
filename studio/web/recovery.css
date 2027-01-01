@@ -1,0 +1,42 @@
+#builderDrafts{color:var(--blue);font-size:12px;margin:0 8px 5px;min-height:24px;align-self:flex-start}
+#compose:has(#builderDrafts) #ask{padding-bottom:4px}
+.draftEntry{border-top:1px solid var(--line);padding:13px 0}
+.draftEntry .grow{flex:1 1 180px;min-width:0}
+.draftEntry small{display:block;color:var(--muted);margin-top:3px}
+.draftEntry small.bad{color:#ae3434}
+#draftMessage{color:var(--muted);font-size:12px;margin-top:0}
+#draftStatus{display:flex;flex-direction:column;align-items:center}
+#draftStatus #status{margin:0}
+#returnToDraft{min-height:24px;padding:1px 5px;color:var(--warning,#894506);background:var(--warning-bg,#fff2d8);font-size:12px;font-weight:600}
+#returnToDraft:hover{text-decoration:underline}
+.draftTools{gap:0;padding-right:12px}
+#requestNote{font-size:12px;color:var(--muted);margin-bottom:5px}
+@media(max-width:850px){
+  #draftStatus:has(#returnToDraft[hidden]){display:none}
+}
+@media(max-width:560px){
+  header:has(#returnToDraft:not([hidden])){flex-wrap:wrap;justify-content:center}
+  #draftStatus:has(#returnToDraft:not([hidden])){order:1;flex-basis:100%}
+}
+
+/* The closed builder occupies no canvas space, including Outline and first use. */
+#work > #compose.minimized {display:none!important}
+#builderToggle {font-size:12px;gap:6px;min-height:28px;color:var(--text)}
+#builderToggle::before {content:"";width:10px;height:2px;background:currentColor}
+#builderToggle[aria-expanded="false"]::before {
+  width:6px;height:6px;background:none;border:solid currentColor;border-width:2px 2px 0 0;
+  transform:translateY(2px) rotate(-45deg)
+}
+#compose .draftTools {flex-wrap:wrap}
+#compose #builderToggle {margin:0 0 5px auto;color:var(--muted)}
+#builderDock {
+  display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;
+  flex:none;margin-top:auto;padding:5px 10px;border-top:1px solid var(--line);background:var(--surface)
+}
+#builderDock button {white-space:normal;text-align:start;padding:4px 7px;font-size:12px}
+#builderDock #builderHold {color:var(--warning);background:var(--warning-bg)}
+
+#privateCopies { margin: 12px 0 18px; border-top: 1px solid var(--edge); padding-top: 12px }
+#privateCopies summary { color: var(--blue); cursor: pointer; font-weight: 600 }
+#conversationMessage:not(:empty) { color: var(--text); margin: 8px 0 }
+#conversationRows .draftEntry strong { overflow-wrap: anywhere }

@@ -1,0 +1,50 @@
+.providerHold {
+  border:1px solid var(--line);
+  border-inline-start:4px solid var(--warning);
+  border-radius:12px;
+  background:var(--surface);
+  color:var(--text);
+  padding:14px;
+  margin:8px 0 16px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+.providerHold h3 {font-size:16px;letter-spacing:-.2px;margin:0 0 10px}
+.providerHold p, .providerHold ol {margin:8px 0 0;font-size:13px;color:var(--text)}
+.providerHold ol {padding-inline-start:22px}
+.providerHold li + li {margin-top:5px}
+.providerHold li::marker {font-weight:700;color:var(--muted)}
+.providerHold time, .providerHold small {
+  display:block;margin-top:4px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums
+}
+.providerHold .holdAttempt, .providerHold .holdCompare {padding:11px 12px;border-radius:9px}
+.providerHold .holdAttempt {background:var(--warning-bg)}
+.providerHold .holdAttempt :is(time,strong) {color:var(--warning)}
+.providerHold .holdCompare {margin-top:12px;background:var(--canvas);border:1px solid var(--line)}
+.providerHold .holdReport:not(:empty) {margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.providerHold .holdReserve {font-weight:600;color:var(--text)}
+.providerHold .holdReview, .providerHold .holdDefault {margin-top:12px}
+.providerHold .holdHelp {margin-top:8px}
+.providerHold .holdHelp[open] {padding:6px 10px 10px;border-radius:9px;background:var(--canvas)}
+.providerHold .holdHelp summary {color:var(--blue)}
+.providerHold .holdHelp summary, .providerHold .holdReview summary {
+  cursor:pointer;font-size:13px;font-weight:600;padding-block:6px
+}
+.providerHold .holdReview[open] {border-top:1px solid var(--line);padding-top:8px}
+.providerHold label {
+  display:flex;align-items:flex-start;gap:10px;margin:12px 0 8px;
+  color:inherit;font-size:13px;cursor:pointer
+}
+.providerHold input[type=checkbox] {
+  margin:2px 0 0;flex:none;width:16px;height:16px;accent-color:var(--blue)
+}
+.providerHold button {
+  margin-top:10px;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+  border-color:var(--line);color:var(--blue);background:var(--surface)
+}
+.providerHold button:enabled:hover {background:var(--wash)}
+@media (max-width:480px){
+  .providerHold {padding:10px}
+  .providerHold .holdCompare,.providerHold .holdAttempt {padding:9px}
+  .providerHold button {width:100%;min-height:40px}
+}

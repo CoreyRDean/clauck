@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "name": "Check a release note",
+  "version": "1.0.0",
+  "nodes": [
+    {"id": "note", "label": "Release note", "kind": "input", "x": 40, "y": 80,
+     "out": "text", "config": {}},
+    {"id": "verify", "label": "Find Verification", "kind": "check", "x": 320, "y": 80,
+     "out": "text", "config": {"op": "contains", "arg": "\n## Verification\n"}},
+    {"id": "rollback", "label": "Find Rollback", "kind": "check", "x": 600, "y": 80,
+     "out": "text", "config": {"op": "contains", "arg": "\n## Rollback\n"}},
+    {"id": "characters", "label": "Count input characters", "kind": "script", "x": 880, "y": 80,
+     "out": "number", "config": {"op": "count", "arg": ""}}
+  ],
+  "edges": [
+    {"from": "note", "to": "verify", "port": "note", "type": "text", "when": "always"},
+    {"from": "verify", "to": "rollback", "port": "verify", "type": "text", "when": "always"},
+    {"from": "rollback", "to": "characters", "port": "rollback", "type": "text", "when": "always"}
+  ],
+  "packages": {}
+}

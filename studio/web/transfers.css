@@ -1,0 +1,30 @@
+#transferView .importRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  height: auto;
+  min-height: 56px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-bottom-color: var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  white-space: normal;
+  text-align: left;
+  background: var(--surface);
+  color: var(--text);
+}
+#transferView .importRow:hover, #transferView .importRow:focus-visible {
+  background: var(--wash);
+  border-color: var(--blue);
+}
+#transferView .importRow span:first-child { min-width: 0; overflow-wrap: anywhere }
+#transferView .importRow span:last-child { flex-shrink: 0; color: var(--blue) }
+#transferView .importRow small { display: block; margin-top: 4px; color: var(--muted); font-weight: 440 }
+#transferView .importTime { padding: 16px; background: var(--subtle); border-radius: 12px }
+#transferView :is(h3, details, li) { margin-top: 12px; overflow-wrap: anywhere }
+#transferView :is(pre, code) { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text }
+#transferView pre { max-height: 45vh; padding: 16px; overflow: auto }
+#transferView #moreRecords { margin-top: 12px }

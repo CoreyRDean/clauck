@@ -1,0 +1,95 @@
+.designer .prefillPicker {
+  margin: 4px 0 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.designer .prefillPicker > summary {
+  padding-block: 7px;
+  min-height: 34px;
+  color: var(--blue);
+  font: 550 13px/1.5 system-ui;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.designer .prefillPicker > summary:hover { text-decoration: underline }
+.designer .prefillPicker input[type=search] { min-width: 0; width: 100% }
+.designer .prefillStatus {
+  display: block;
+  margin: 6px 0;
+  color: var(--muted);
+}
+.designer .prefillOptions {
+  max-height: clamp(8rem, 28vh, 19rem);
+  overflow: auto;
+  scroll-padding-block: 6px;
+}
+.designer .prefillOptions:not(:empty) {
+  padding: 5px;
+  border-block: 1px solid var(--line);
+}
+.designer .prefillPicker button,
+.designer #useFieldName {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.designer .prefillChoice {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: start;
+  padding: 8px;
+  border-inline-start: 3px solid transparent;
+}
+.designer .prefillChoice > span { min-width: 0 }
+.designer .prefillIcon { display: flex; flex: none }
+.designer .prefillChoice :is(b, small, code) { display: block }
+.designer .prefillChoice code { color: var(--muted) }
+.designer .prefillChoice[aria-pressed=true] {
+  background: var(--wash);
+  border-inline-start-color: var(--blue);
+}
+.designer .prefillChoice[aria-pressed=true] svg { color: var(--blue) }
+.designer .prefillActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.designer .prefillMore { margin: 6px auto 0; color: var(--blue) }
+.designer #fieldIssue:not(:empty) {
+  margin-block: 6px;
+  padding: 8px 10px;
+  border-inline-start: 3px solid var(--warning);
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.designer #useFieldName {
+  margin-block-start: 6px;
+  background: var(--surface);
+  border-color: var(--edge);
+  color: var(--blue);
+}
+.designer #useFieldName:enabled:hover { background: var(--wash) }
+.designer .prefillPicker :focus-visible,
+.designer #useFieldName:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+@media (max-width: 420px) {
+  .designer .prefillActions button { flex: 1 1 7rem }
+  .designer #useFieldName { width: 100% }
+}
+.designer .prefillManual {
+  margin: 8px 0 0;
+}
+.designer .prefillManual summary {
+  color: var(--muted);
+  text-transform: none;
+  font-size: 12px;
+  letter-spacing: normal;
+  padding: 6px 0;
+}
+.designer .prefillManual label { margin: 4px 0 }

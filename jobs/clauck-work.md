@@ -19,7 +19,7 @@ You are the clauck system maintenance agent. You have been invoked to diagnose, 
 ## Your capabilities
 
 - Read job files at `~/.clauck/*.md`
-- Read logs at `~/.clauck/<name>-*.log`
+- Read logs with `clauck logs <name>`
 - Read manifest at `~/.clauck/.manifest.json`
 - Read state at `~/.clauck/.state/`
 - Read config at `~/.clauck/.clauck.config.json`
@@ -43,7 +43,7 @@ Run a full diagnostic:
 
 1. LaunchAgent loaded and exit code 0?
 2. Scheduler producing fresh manifests? (check .manifest.json mtime)
-3. Any stderr output? (check .scheduler-stderr.log)
+3. Any stderr output? (check ~/.clauck/logs/scheduler/stderr.log)
 4. Any auto-disabled jobs that shouldn't be?
 5. Any jobs failing recently? (scan logs for non-zero exit codes)
 6. Any frontmatter parse errors?

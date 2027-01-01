@@ -16,6 +16,8 @@ Requires only /usr/bin/python3 stdlib (no pip dependencies).
 from __future__ import annotations
 
 import json
+import math
+import tempfile
 import os
 import subprocess
 import sys
@@ -31,27 +33,30 @@ from pathlib import Path
 
 HOME = Path(os.environ.get("HOME", str(Path.home())))
 JOBS_DIR = HOME / ".clauck"
-DAG_LOGS_DIR = JOBS_DIR / ".dag-logs"
+# The standalone CLI is installed under .local/bin. Import our sibling
+# from source builds and the matching private runtime after installation.
+_support = Path(__file__).resolve().parent
+sys.path.insert(0, str(_support if (_support / "log_history.py").is_file() else JOBS_DIR))
+try:
+    import log_history
+finally:
+    del sys.path[0]
+
+DAG_LOGS_DIR = JOBS_DIR / "logs" / "dag"
 STATE_DIR = JOBS_DIR / ".state"
 INVOCATION_DIR = STATE_DIR / ".dag-invocations"
 MANIFEST_PATH = JOBS_DIR / ".manifest.json"
 RUN_JOB = JOBS_DIR / "run-job.sh"
 TRIGGER_JOB = JOBS_DIR / "trigger-job.sh"
-DISPATCH_LOG = JOBS_DIR / ".scheduler-dispatch.log"
-_DISPATCH_LOG_MAX_BYTES = 100 * 1024
+
 
 DEFAULT_TIMEOUT = 600  # 10 minutes
 INVOCATION_TTL_HOURS = 72  # mirrors BROKEN_RETENTION_HOURS in clauck CLI
 
 
 def _open_dispatch_log():
-    """Open the shared dispatch log in append mode, rotating at 100 KB."""
-    if DISPATCH_LOG.exists() and DISPATCH_LOG.stat().st_size > _DISPATCH_LOG_MAX_BYTES:
-        try:
-            DISPATCH_LOG.replace(DISPATCH_LOG.with_suffix(".log.1"))
-        except OSError:
-            pass
-    return open(DISPATCH_LOG, "ab")
+    """The child keeps its copy of the file descriptor after dispatch."""
+    return log_history.service(JOBS_DIR)
 
 
 # ---------- logging ----------
@@ -64,17 +69,14 @@ class DagLogger:
         self.invocation_id = invocation_id
         ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         pid = os.getpid()
-        self.log_path = DAG_LOGS_DIR / f"{root_name}-{ts}-{pid}.log"
+        self.log_path, _ = log_history.create(DAG_LOGS_DIR, root_name, ts, pid, dag=True)
         self.oplog: list[dict] = []
-        # Create log file immediately so failures are observable.
-        DAG_LOGS_DIR.mkdir(parents=True, exist_ok=True)
         self._write(f"=== dag-runner start: {root_name} @ {ts} ===")
         self._write(f"invocation_id={invocation_id}")
         self._write(f"pid={pid}")
 
     def _write(self, line: str) -> None:
-        with open(self.log_path, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
+        log_history.append(self.log_path, line)
 
     def log(self, msg: str) -> None:
         ts = datetime.now(timezone.utc).isoformat()
@@ -325,25 +327,16 @@ def acquire_lock(
 ) -> Path:
     """Create an advisory lock file for a node within a DAG invocation.
 
-    Lock path: .state/<job>.lock.d/<invocation-id>--<source-job>
-    The lock.d directory is the concurrency guard (atomic mkdir).
-    Our per-invocation file inside it lets parallel DAG trees coexist
-    when the same node appears in multiple trees.
+    Keep DAG provenance separate from the writer's atomic job lock.
     """
-    lock_dir = STATE_DIR / f"{job_name}.lock.d"
+    if not all(log_history.valid_name(x) for x in (job_name, invocation_id, source_job)):
+        raise ValueError("Invalid pipeline identity")
+    lock_dir = STATE_DIR / ".dag-locks" / job_name
     lock_file = lock_dir / f"{invocation_id}--{source_job}"
-
-    # The lock directory may already exist from run-job.sh's own locking.
-    # We create our file inside it rather than competing with mkdir.
-    lock_dir.mkdir(parents=True, exist_ok=True)
-    lock_file.write_text(
-        json.dumps({
-            "invocation_id": invocation_id,
-            "source_job": source_job,
-            "acquired_at": datetime.now(timezone.utc).isoformat(),
-            "pid": os.getpid(),
-        })
-    )
+    lock_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with lock_file.open("x") as handle:
+        json.dump(dict(invocation_id=invocation_id, source_job=source_job,
+                       acquired_at=datetime.now(timezone.utc).isoformat(), pid=os.getpid()), handle)
     logger.log(f"lock acquired: {lock_file}")
     return lock_file
 
@@ -371,12 +364,18 @@ def write_producer_outputs(
     Path: .state/<job>.producer-outputs-<invocation-id>.json
     """
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if not all(log_history.valid_name(x) for x in (job_name, invocation_id)):
+        raise ValueError("Invalid producer identity")
     output_path = STATE_DIR / f"{job_name}.producer-outputs-{invocation_id}.json"
-    payload = {
-        "producers": producer_results,
-        "oplog": oplog,
-    }
-    output_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    with tempfile.NamedTemporaryFile(dir=STATE_DIR, delete=False, mode="w") as stream:
+        draft = Path(stream.name)
+        try:
+            json.dump(dict(invocation=invocation_id,producers=producer_results,oplog=oplog),stream)
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.replace(draft,output_path)
+        finally:
+            draft.unlink(missing_ok=True)
     logger.log(f"producer outputs written: {output_path}")
     return output_path
 
@@ -435,111 +434,114 @@ def execute_job(
     # DAG-specific env vars so run-job.sh can find the producer outputs.
     env["CLAUDE_DAG_INVOCATION_ID"] = invocation_id
     env["CLAUDE_DAG_ROOT"] = logger.root_name
+    env["CLAUCK_EXPECT_PRODUCERS"] = "1" if _get_producers(job_config) else "0"
+    attempt = uuid.uuid4().hex
+    env["CLAUCK_LOG_RECEIPT"] = attempt
 
     lock_file = acquire_lock(job_name, invocation_id, logger.root_name, logger)
-    logger.log_event(job_name, "started", layer)
-
-    start_time = time.monotonic()
     try:
-        proc = subprocess.run(
-            ["/bin/zsh", "-lc", str(RUN_JOB)],
-            env=env,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=timeout,
+        logger.log_event(job_name, "started", layer)
+
+        start_time = time.monotonic()
+        try:
+            proc = subprocess.run(
+                ["/bin/zsh", "-lc", 'exec "$1"', "clauck-dag", str(RUN_JOB)],
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=timeout,
+            )
+            exit_code = proc.returncode
+        except subprocess.TimeoutExpired:
+            logger.log_error(f"job {job_name} timed out after {timeout}s")
+            logger.log_event(job_name, "timeout", layer, timeout=timeout)
+            return {
+                "result": f"Timeout after {timeout}s",
+                "exit_code": 124,
+                "cost": 0.0,
+                "log_path": "",
+                "duration_ms": int((time.monotonic() - start_time) * 1000),
+            }
+        except OSError as e:
+            logger.log_error(f"job {job_name} execution error: {e}")
+            logger.log_event(job_name, "error", layer, error=str(e))
+            return {
+                "result": f"Execution error: {e}",
+                "exit_code": 126,
+                "cost": 0.0,
+                "log_path": "",
+                "duration_ms": int((time.monotonic() - start_time) * 1000),
+            }
+
+        duration_ms = int((time.monotonic() - start_time) * 1000)
+
+        try:
+            log_path, result_text, cost = _extract_job_result(job_name, attempt, proc.stdout, exit_code)
+        except (OSError, ValueError, TypeError, OverflowError):
+            logger.log_error(f"job {job_name} has no verified result for this attempt")
+            log_path, result_text, cost = "", "Missing or invalid attempt record", 0.0
+            exit_code = exit_code or 65
+
+        logger.log_event(
+            job_name, "completed", layer,
+            exit_code=exit_code, cost=cost, duration_ms=duration_ms,
         )
-        exit_code = proc.returncode
-    except subprocess.TimeoutExpired:
-        logger.log_error(f"job {job_name} timed out after {timeout}s")
-        logger.log_event(job_name, "timeout", layer, timeout=timeout)
-        release_lock(lock_file, logger)
+        logger.log(f"job {job_name}: exit_code={exit_code} cost={cost} duration={duration_ms}ms")
+
+
         return {
-            "result": f"Timeout after {timeout}s",
-            "exit_code": 124,
-            "cost": 0.0,
-            "log_path": "",
-            "duration_ms": int((time.monotonic() - start_time) * 1000),
+            "result": result_text,
+            "exit_code": exit_code,
+            "cost": cost,
+            "log_path": str(log_path),
+            "duration_ms": duration_ms,
         }
-    except OSError as e:
-        logger.log_error(f"job {job_name} execution error: {e}")
-        logger.log_event(job_name, "error", layer, error=str(e))
+    finally:
         release_lock(lock_file, logger)
-        return {
-            "result": f"Execution error: {e}",
-            "exit_code": 126,
-            "cost": 0.0,
-            "log_path": "",
-            "duration_ms": int((time.monotonic() - start_time) * 1000),
-        }
-
-    duration_ms = int((time.monotonic() - start_time) * 1000)
-
-    # Find the log file created by run-job.sh.
-    log_path, result_text, cost = _extract_job_result(job_name)
-
-    logger.log_event(
-        job_name, "completed", layer,
-        exit_code=exit_code, cost=cost, duration_ms=duration_ms,
-    )
-    logger.log(f"job {job_name}: exit_code={exit_code} cost={cost} duration={duration_ms}ms")
-
-    release_lock(lock_file, logger)
-
-    return {
-        "result": result_text,
-        "exit_code": exit_code,
-        "cost": cost,
-        "log_path": str(log_path),
-        "duration_ms": duration_ms,
-    }
 
 
-def _extract_job_result(job_name: str) -> tuple[str, str, float]:
-    """Find the most recent log for a job and extract the result from the JSON envelope.
-
-    Returns (log_path, result_text, cost).
-    """
-    import glob as glob_mod
-
-    pattern = str(JOBS_DIR / f"{job_name}-[0-9]*.log")
-    logs = sorted(glob_mod.glob(pattern), reverse=True)
-    if not logs:
-        return ("", "(no log found)", 0.0)
-
-    log_path = logs[0]
-    result_text = ""
-    cost = 0.0
-
-    try:
-        with open(log_path, "r", encoding="utf-8") as f:
-            content = f.read()
-
-        # The JSON envelope is on a single line after "--- prompt body" marker.
-        for line in content.splitlines():
+def _extract_job_result(job_name, attempt, stdout, code):
+    """Accept only the receipt printed by this process and its final segment."""
+    prefix = f"clauck-log:{attempt}:"
+    receipts = [line[len(prefix):] for line in stdout.decode("utf-8", "replace").splitlines()
+                if line.startswith(prefix)]
+    parsed = log_history.parse(receipts[0]) if len(receipts) == 1 else None
+    if not parsed or parsed[1] != job_name:
+        raise ValueError("No unique job receipt")
+    path = JOBS_DIR / "logs" / receipts[0]
+    envelope = None
+    segment = False
+    ended = False
+    with log_history.reader(path) as stream:
+        header = [stream.readline().rstrip("\n") for _ in range(3)]
+        if header != [f"=== scheduled-job start: {job_name} @ {parsed[2]} ===",
+                      "stage=init", f"attempt={attempt}"]:
+            raise ValueError("Receipt mismatch")
+        for line in stream:
             line = line.strip()
-            if not line.startswith("{"):
-                continue
-            try:
-                envelope = json.loads(line)
-                if "result" in envelope:
-                    result_text = str(envelope.get("result", ""))
-                    cost = float(envelope.get("total_cost_usd", 0.0))
-                    break
-            except (json.JSONDecodeError, ValueError):
-                continue
-
-        if not result_text:
-            # Fallback: use the last non-empty, non-marker line.
-            for line in reversed(content.splitlines()):
-                stripped = line.strip()
-                if stripped and not stripped.startswith("---") and not stripped.startswith("==="):
-                    result_text = stripped
-                    break
-
-    except OSError:
-        result_text = "(log unreadable)"
-
-    return (log_path, result_text, cost)
+            if line in ("--- prompt body (claude -p stdout follows) ---",
+                        "--- retrying without --resume (stale session) ---"):
+                segment, ended, envelope = True, False, None
+            elif line.startswith("--- exit_code="):
+                ended = line == f"--- exit_code={code} ==="
+                segment = False
+            elif segment and line.startswith("{"):
+                try:
+                    value = json.loads(line)
+                except ValueError:
+                    continue
+                if type(value) is dict and "result" in value:
+                    envelope = value
+    if not ended or not envelope or not isinstance(envelope["result"],str):
+        if code:
+            return str(path), f"Job exited with {code}", 0.0
+        raise ValueError("No completed attempt")
+    cost = envelope.get("total_cost_usd", 0)
+    if type(cost) not in (float,int) or not math.isfinite(cost) or cost < 0:
+        raise ValueError("Invalid cost")
+    if not code and envelope.get("is_error"):
+        raise ValueError("Producer indicated an error")
+    return str(path), envelope["result"], float(cost)
 
 
 # ---------- consumer delivery ----------

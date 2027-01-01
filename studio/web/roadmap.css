@@ -1,0 +1,36 @@
+.roadmap{min-width:0;overflow-wrap:anywhere}
+.roadmap .planBar{margin:0 0 9px;font-size:12px;color:#43526d;font-variant-numeric:tabular-nums}
+.roadmap .planBar button[aria-pressed=true]{color:#2247bc;background:white;box-shadow:0 1px 4px #2027351c}
+.roadmap .planBar .holdMode{border:1px solid var(--line);white-space:normal}
+.roadmap .planBar .holdMode[aria-pressed=true]{background:#fff5e7;color:#8f4404}
+.roadmap .holdResult{padding:8px 12px;background:#fff8eb;color:#874004;border-radius:9px;margin-bottom:8px}
+.taskSpace{position:relative;max-height:236px;overflow:auto;overscroll-behavior:contain;border-radius:12px;background:#f5f7fc;border:1px solid var(--line);scroll-padding:7px}
+.taskMap{position:relative;min-width:100%;background-image:radial-gradient(#d6ddea .7px,transparent .7px);background-size:14px 14px}
+.taskMap svg{position:absolute;top:0;left:0}
+.taskMap path{stroke:#a3afc6;stroke-width:1.6}
+.taskMap path.traced{stroke:var(--blue);stroke-width:2.4}
+.taskSpace button{background:white;border:1px solid #cfd7e7;display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:2px;padding:8px 11px;font-size:13px;box-shadow:0 2px 5px #1728520b}
+.taskMap button{position:absolute;width:158px;height:64px}
+.taskSpace button .row{justify-content:space-between;gap:4px}
+.taskSpace button small{color:#345788;white-space:nowrap;font-size:11px}
+.taskSpace button .taskOutput{display:block;font-size:12px;font-weight:450;color:#4c5b75}
+.taskMap button .taskOutput{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.taskSpace button[aria-pressed=true]{background:#eaf0ff;color:#193cb4;border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.taskSpace button:hover{border-color:var(--blue)}
+.taskSpace button.blockedTask small{color:#8b4000}
+.taskSpace .blockedTask{background:#fff9ef;border-color:#ecba7b}
+.taskList{display:flex;flex-direction:column;gap:6px;padding:9px}
+.taskList button{white-space:normal}
+.taskDetails{padding:12px 3px}
+.taskDetails>.row>span{font-size:12px;color:#49576f}
+.taskDetails .currentTask{font-size:14px;flex:1 1 260px;white-space:pre-wrap}
+.depends{color:#4c5b75;margin:6px 0;font-size:12px}
+.depends button{background:#eef3ff;min-height:25px;padding:3px 7px;color:#294cba;font-size:12px;white-space:normal}
+.depends span{margin-left:10px}
+.taskDetails dl{display:grid;grid-template-columns:minmax(76px,auto) 1fr;gap:4px 15px;margin:0;font-size:13px}
+.taskDetails dt{color:#586781}
+.taskDetails dd{margin:0;min-width:0;white-space:pre-wrap}
+.roadmap .assumptions p{margin:8px 0}
+.roadmap .noteBar{margin-top:10px}
+.roadmap .noteBar small{color:#884301}
+#modal:has(.roadmap) .reading:has(.roadmap){max-height:55vh}

@@ -1,0 +1,62 @@
+/* Keep live status out of the inspector scroll area. */
+#runPulse {
+  flex: none;
+  margin: 0 12px 4px;
+  padding: 8px 10px;
+  border-inline-start: 3px solid var(--blue);
+  background: var(--wash);
+  border-radius: 8px;
+  color: var(--blue);
+}
+#runPulse > div:first-child { display: flex; align-items: center; gap: 7px }
+#runPulse strong { flex: 1; min-width: 0; font-size: 13px }
+#locateActive { flex: none; min-height: 26px; padding: 2px 6px; font-size: 12px; color: inherit; border: 1px solid currentColor }
+#locateActive[hidden] { display: none }
+#runPulse .pulseDetail { color: var(--muted); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere }
+.pulseElapsed, #runPulse .pulseDetail { font-variant-numeric: tabular-nums }
+.pulseElapsed { flex: none; white-space: nowrap; font-weight: 650 }
+#runPulse .pulseElapsed { font-size: 15px }
+#nodes .pulseElapsed:not(:empty)::before { content: '· '; color: var(--muted) }
+.pulseDial {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  display: inline-block;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  border-top-color: transparent;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-pulse-active]:not([data-reduce-motion], [data-run-stale]) .pulseDial {
+    animation: runTurn 950ms linear infinite;
+  }
+  @keyframes runTurn { to { transform: rotate(1turn) } }
+}
+@media (forced-colors: active) {
+  .pulseDial { display: none }
+}
+:root[data-run-stale] #runPulse {
+  border-color: var(--warning);
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+:root[data-run-stale] .pulseDial { display: none }
+:root[data-run-stale] .runMeter .inFlight::before { display: none }
+aside:has(#runPulse) > #activity { max-height: 28% }
+@media (max-height: 600px), (max-width: 660px) {
+  #runPulse { margin: 0 8px 2px; padding: 4px 8px }
+  #runPulse .pulseDetail { margin-top: 0 }
+  aside:has(#runPulse) > #activity { max-height: 20% }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-pulse-active][data-pulse-clock]:not([data-reduce-motion], [data-run-stale]) .pulseDial {
+    animation: none;
+    transform: rotate(var(--tick-turn, 0turn));
+  }
+  :root[data-pulse-active][data-pulse-clock]:not([data-reduce-motion], [data-run-stale]) .node.running > .cardRacer {
+    animation: none;
+    stroke-dashoffset: var(--tick-lap, 0);
+  }
+}

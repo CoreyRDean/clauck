@@ -1,0 +1,200 @@
+/* Saved definitions share the drawer's footprint with built-in nodes. */
+#cogToggle{flex:none;margin:7px 8px 0;color:var(--blue);justify-content:flex-start;padding:5px 7px;gap:6px}
+#cogToggle[aria-pressed=true]{background:var(--wash)}
+#cogCount{margin-left:auto;font-variant-numeric:tabular-nums}
+#nodeDrawer.compact #cogToggle{margin-inline:3px;justify-content:center}
+#nodeDrawer.compact :is(#cogCount,#cogCaption){display:none}
+#cogPane{padding:8px;overflow:auto;min-height:0;overscroll-behavior:contain}
+.cogShelfBody .row{gap:4px}
+.cogShelfBody :is(label,input){margin:8px 0}
+.cogShelfBody .cogOnly{display:flex;gap:7px;align-items:center}
+.cogShelfBody .cogOnly input{margin:0}
+.cogShelfBody small{display:block;line-height:1.45}
+.cogRows h3{font-size:12px;color:var(--muted);margin:13px 0 6px}
+.cogEntry{display:grid;grid-template-columns:1fr auto auto;align-items:center;border:1px solid var(--line);border-radius:9px;background:var(--surface);margin-bottom:6px}
+.cogEntry>button{font-size:13px;padding:4px;min-width:28px;min-height:29px}
+.cogEntry [data-star][aria-pressed=true]{color:var(--orange);background:var(--wash)}
+.cogEntry .insertName{min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:left;line-height:1.3}
+.cogEntry small{font-size:11px;font-variant-numeric:tabular-nums}
+#nodeDrawer .cogEntry{grid-template-columns:1fr 1fr}
+#nodeDrawer .cogEntry [data-insert=cog]{grid-column:1 / 3;min-width:0}
+#nodeDrawer .cogEntry [data-options]{color:var(--muted)}
+.cogActions{margin:10px 0}
+.cogActions small:not(:empty){display:block;color:var(--orange);margin-top:8px}
+#cogDetail>*{margin-block:12px}
+#cogDetail pre,.cgReview pre,#cgProperties pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}
+@media(max-width:849px){
+  #nodeDrawer #cogToggle{margin:5px;justify-content:center}
+  #nodeDrawer :is(#cogCaption,#cogCount){display:none}
+}
+
+/* The Design Cog dialog is the entire workspace. No parent tools remain interactive. */
+#modal.cogMode[open]{display:flex;flex-direction:column;overflow:hidden;padding:0;min-width:0;width:100vw;max-width:100vw;
+  height:100vh;max-height:100vh;margin:0;border:none;border-radius:0;background:var(--surface);color:var(--text)}
+#modal.cogMode>.row{padding:9px 18px;border-bottom:1px solid var(--line);margin:0;flex:none}
+#modal.cogMode #content,#cogEditor{min-height:0;min-width:0;flex:1;display:flex;flex-direction:column;overflow:hidden}
+#modal.cogMode #error{margin:3px 16px}
+#cogEditor .cgBar,#cogEditor .cgFoot,.cgTabs,.cgTools,.cgZoom,.cgRow{display:flex;align-items:center;gap:6px}
+#cogEditor .cgBar,#cogEditor .cgFoot{padding:9px 16px;flex-wrap:wrap;flex:none}
+#cogEditor .cgBar{border-bottom:1px solid var(--line)}
+#cogEditor .cgFoot{border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+#cogEditor button{font-size:13px}
+#cgBack{max-width:260px;overflow:hidden;text-overflow:ellipsis;display:block;text-align:left;color:var(--muted)}
+#cogMessage{min-width:0;overflow-wrap:anywhere;flex-basis:180px;max-height:96px;overflow:auto}
+.cgWork{display:grid;grid-template-columns:clamp(176px,18vw,252px) minmax(0,1fr) clamp(260px,24vw,342px);flex:1;min-height:0}
+#cgResources,#cgProperties{padding:16px;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain}
+#cgResources{border-right:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+#cgResources>*{flex:none}
+#cgResources #cgOptions{flex:1;overflow:auto;min-height:98px}
+.cgTabs,.cgTools{gap:2px;background:var(--subtle);border-radius:9px;padding:2px}
+.cgTabs button{flex:1;min-width:0}
+.cgTabs button[aria-pressed=true],.cgTools button:hover{background:var(--surface);color:var(--blue);box-shadow:var(--shadow)}
+.cgOption{width:100%;display:flex;flex-direction:column;align-items:flex-start;text-align:left;white-space:normal;
+  word-break:break-word;overflow-wrap:anywhere;touch-action:none;cursor:grab;border-bottom:1px solid var(--line);padding-block:12px}
+.cgOption:hover{background:var(--wash)}
+.cgOption small{display:block;margin-top:3px}
+#cgProperties{border-left:1px solid var(--line)}
+.cgAccess,.cgIO{border-top:1px solid var(--line);padding-top:14px;margin-top:16px}
+.cgAccess{font-size:12px;overflow-wrap:anywhere}
+.cgAccess h3{margin-bottom:10px}
+.cgAccess .cgRequirements{white-space:pre-wrap}
+.cgAccess details{margin-top:10px}
+.cgAccess summary,.cgReview summary{cursor:pointer}
+.cgAttention{color:var(--orange)}
+#cgProperties .cgCheck{display:flex;align-items:baseline;margin-block:8px;gap:7px}
+#cgProperties .cgCheck input{margin:0}
+.cgInput{border-bottom:1px solid var(--line);padding:10px 0}
+.cgInput label{margin-block:7px}
+.cgInput .row input{min-width:0;margin:0}
+.cgWork.cgSimple{grid-template-columns:minmax(145px,244px) minmax(0,522px);justify-content:center}
+.cgSimple .cgAbout{padding:18px;overflow:auto}
+#cgStage{position:relative;min-width:0;min-height:0;background-color:var(--canvas);overflow:hidden;touch-action:none;user-select:none;
+  background-image:radial-gradient(circle,var(--dot) .85px,transparent .95px);background-size:20px 20px;cursor:grab}
+#cgStage:active{cursor:grabbing}
+#cgWorld{position:absolute;inset:0;transform-origin:0 0;overflow:visible}
+#cgWires{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+#cgWires path{stroke:var(--blue);stroke-width:2;fill:none}
+.cgZoom{position:absolute;left:10px;bottom:10px;background:var(--surface);border:1px solid var(--line);
+  box-shadow:var(--shadow);border-radius:9px;padding:2px;gap:0}
+#cgScale{font-variant-numeric:tabular-nums}
+.cgTile{position:absolute;display:flex;flex-direction:column;width:186px;background:var(--surface);border:1.5px solid var(--edge);
+  border-radius:13px;box-shadow:var(--shadow);cursor:default;padding:11px 14px;gap:7px;font-size:13px}
+#cgCenter{width:218px;gap:10px;border:2px solid var(--blue);padding:15px}
+#cgCenter.cgTarget{box-shadow:0 0 0 5px var(--wash);background:var(--wash)}
+#cgCenter .cgDrag strong{display:flex;align-items:center;gap:6px;color:var(--blue)}
+#cgCenter #cgName{font-size:17px;line-height:1.22;overflow-wrap:anywhere}
+#cgCounts{color:var(--muted);font-size:12px}
+#cgSummary{max-width:100%;overflow-wrap:anywhere}
+.cgTile .cgDrag{cursor:grab;touch-action:none;min-height:23px}
+.cgResource .cgDrag strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.cgTile .cgDrag:active{cursor:grabbing}
+.cgResource.linked{border-color:var(--blue)}
+.cgResource .cgRow{justify-content:space-between;gap:4px}
+#cogEditor .cgRow button{min-height:26px;padding:3px 7px;font-size:12px;color:var(--blue);background:var(--wash)}
+#cogEditor .cgRow [data-drop]{color:var(--muted);background:transparent}
+#cogEditor .linked [data-link]{color:var(--text);background:var(--subtle)}
+#cogEditor .cgSocket,.cgDot{position:absolute;right:-9px;top:calc(50% - 8px);border-radius:50%;width:16px;height:16px;
+  min-height:16px;padding:0;background:var(--surface);border:2px solid var(--edge);cursor:crosshair;touch-action:none}
+#cogEditor .linked .cgSocket,#cogEditor .cgSocket:hover,.cgDot{background:var(--blue);border-color:var(--blue)}
+.cgDot{left:-9px;right:auto}
+.cgGhost{pointer-events:none;position:fixed;z-index:5;background:var(--surface);border:1px dashed var(--blue);box-shadow:var(--shadow);
+  padding:8px 11px;border-radius:8px;font-size:13px;max-width:230px;overflow-wrap:anywhere}
+.cgReview{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--canvas)}
+.cgReviewMain{flex:1;overflow:auto;min-height:0;padding:18px max(18px,calc((100% - 780px)/2))}
+.cgReviewMain h3{margin:14px 0 7px}
+.cgReviewMain details{margin:12px 0}
+.cgIdentity,.cgCompare{display:grid;grid-template-columns:minmax(0,2fr) minmax(92px,1fr);gap:14px}
+.cgCompare{grid-template-columns:repeat(2,minmax(0,1fr))}
+.cgCompare pre{min-width:0}
+.cgReviewEnd{flex:none;background:var(--surface);border-top:1px solid var(--line);
+  padding:10px max(18px,calc((100% - 780px)/2)) 16px}
+.cgReviewEnd p{margin:4px 0 10px}
+@media(max-width:959px){
+  .cgWork{grid-template-columns:160px minmax(0,1fr) 240px}
+  #cgResources,#cgProperties{padding:10px}
+  #cgBack{max-width:140px}
+  #cogEditor .cgBar{padding:6px}
+  #cogEditor .cgBar button{font-size:12px;padding-inline:7px}
+}
+@media(max-width:749px){
+  .cgWork:not(.cgSimple){grid-template-columns:minmax(0,2fr) minmax(0,3fr);grid-template-rows:minmax(130px,1fr) minmax(96px,.85fr)}
+  #cgStage{grid-area:1 / 1 / 2 / 3}
+  #cgResources{grid-area:2 / 1 / 3 / 2;border-top:1px solid var(--line);gap:5px}
+  #cgResources .cgTabs button{padding-inline:2px;font-size:12px}
+  #cgProperties{border-top:1px solid var(--line);border-left:0}
+  #cgBack{max-width:106px}
+  #cogEditor .cgBar,#cogEditor .cgFoot{gap:4px;padding:4px 8px}
+  #cogEditor .cgBar button{font-size:12px;padding:3px 6px}
+  .cgCompare,.cgWork.cgSimple{grid-template-columns:minmax(0,1fr)}
+  .cgSimple .cgAbout{display:none}
+  #modal.cogMode>.row{padding:2px 10px}
+}
+@media(max-height:510px){
+  #cogEditor .cgWork{overflow:auto}
+  #cogEditor .cgWork:not(.cgSimple){grid-template-rows:minmax(220px,1fr) minmax(180px,1fr)}
+  #cogEditor .cgFoot{max-height:54px;overflow:auto}
+}
+
+/* Agent Builder stays inside the same Cog and uses the existing admission and wait controls. */
+#cbTarget{min-width:0;overflow-wrap:anywhere}
+#cbHeading{font-size:12px;font-weight:650;color:var(--muted)}
+#cbWork{display:grid;grid-template-columns:clamp(264px,24vw,372px) minmax(0,1fr) clamp(268px,25vw,382px);min-height:0;flex:1}
+#cbWork>section{min-width:0;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere;min-height:0;padding:18px}
+#cbRequest{border-right:1px solid var(--line)}
+#cbCompare{border-left:1px solid var(--line)}
+#cbWork h3{margin:0 0 16px}
+#cbWork p,#cbWork small,#cbStatus,#cbWork details{font-size:13px;line-height:1.5;margin:9px 0}
+#cbWork small,#cbMode,#cbClock{color:var(--muted)}
+#cbWork small,#cbWork label,#cbWork strong{display:block}
+#cbWork button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#cbWork textarea,#cbWork select{width:100%;margin:7px 0}
+#cbWork select{min-width:0}
+#cbWork textarea{min-height:102px;font:inherit;line-height:1.48}
+#cbWork pre{margin:6px 0 16px;overflow:auto;max-height:42vh;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+#cbWork summary{white-space:normal;line-height:1.4}
+#cbWork .mono{font-size:12px;line-height:1.5;white-space:pre-wrap}
+#cbWork .jobNeeds>label{display:flex}
+#cbIntent{resize:vertical}
+#cbQuestion,#cbReview:not(:empty){padding:13px;margin:14px 0;border-radius:10px;background:var(--wash);border:1px solid var(--blue)}
+#cbReview:not(:empty){scroll-margin-block:12px}
+#cbQuestion{white-space:pre-wrap}
+#cbWork .cbOptions{margin-top:20px;padding-top:12px;border-top:1px solid var(--line)}
+#cbConfirm{min-width:0;flex-basis:190px}
+#cogEditor .cgCheck{margin:5px 0;font-size:13px;line-height:1.4}
+#cogEditor .cgCheck input{width:auto;margin:0 5px 0 0}
+#cbMap{background:radial-gradient(circle,var(--dot) .85px,transparent 1px) 0 0/20px 20px,var(--canvas)}
+.cbRoot,.cbNode{padding:14px 16px;border:1.5px solid var(--line);border-radius:13px;background:var(--surface)}
+.cbRoot{max-width:420px;margin:6px auto 0;border:2px solid var(--blue);box-shadow:var(--shadow)}
+#cbMap .cbRoot strong{margin-bottom:8px;color:var(--blue);font-size:17px}
+.cbRoot svg{vertical-align:middle}
+.cbLinks{max-width:420px;margin:0 auto;padding-left:34px}
+.cbNode{position:relative;margin-top:18px}
+#cbMap .cbNode small:first-child{margin:0 0 5px}
+#cbMap small:last-child{margin-bottom:0}
+.cbNode.live{border-color:var(--blue)}
+.cbNode.setup{border-color:var(--warning)}
+.cbNode.idle{border-style:dashed}
+.cbNode::before,.cbNode::after{content:'';position:absolute;left:-22px;pointer-events:none}
+.cbNode::before{width:21px;top:-20px;height:calc(50% + 20px);border:solid var(--edge);border-width:0 0 2px 2px;border-bottom-left-radius:10px}
+.cbNode::after{top:40%;bottom:-21px;border-left:2px solid var(--edge)}
+.cbNode.live::before{border-bottom-color:var(--blue)}
+.cbNode.idle::before,.cbNode.setup::before{border-bottom-style:dashed}
+.cbNode:last-child::after{display:none}
+.cbPages{display:none}
+#modal.cogMode>#longCalls{max-height:38vh;overflow:auto}
+@media(max-width:949px){
+  #cbTarget{flex:1;font-size:13px}
+  #cbWork{grid-template-columns:minmax(0,1fr)}
+  #cbWork:not([data-tab="request"]) #cbRequest,#cbWork:not([data-tab="map"]) #cbMap,
+  #cbWork:not([data-tab="compare"]) #cbCompare{display:none}
+  #cbWork>section{padding:14px max(14px,calc((100% - 520px)/2));border-inline:0}
+  #cbWork #cbMap{padding-inline:12px}
+  #cbHeading{display:none}
+  .cbPages{display:flex;flex:none;background:var(--subtle);padding:4px;gap:2px;border-bottom:1px solid var(--line)}
+  #cogEditor .cbPages button{flex:1;min-width:0;font-size:12px;padding:4px}
+  .cbPages [aria-pressed=true]{background:var(--surface);color:var(--blue);box-shadow:var(--shadow)}
+  #cbConfirm{flex-basis:100%}
+  #cbConfirm:empty{display:none}
+  #cbApply{margin-left:auto}
+  #cogEditor .cgFoot:has(#cbApply){max-height:30vh;overflow:auto}
+}

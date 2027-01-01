@@ -3,7 +3,7 @@
 #
 # Invoked:
 #   • Ad-hoc by user or agent (no args)                  → report only
-#   • By scheduler.py on its periodic update-check tick  → may apply if configured
+#   • By scheduler.py on its periodic update-check tick  → report only
 #   • Explicit self-update request: `--apply`            → force apply the latest release
 #
 # Source of truth: the `tag_name` of the latest GitHub Release on the configured
@@ -15,7 +15,7 @@
 #     "auto_update": {
 #       "enabled": true,                   # auto-check enabled
 #       "check_interval_seconds": 3600,    # how often scheduler.py checks
-#       "auto_apply": false                # whether to auto-install new releases
+#       "auto_apply": false                # scheduled checks never install
 #     }
 #   }
 #
@@ -39,16 +39,16 @@ _CFG="$HOME/.clauck/.clauck.config.json"
 if [ -f "$_CFG" ]; then
     _CONFIG_REPO=$(/usr/bin/python3 -c "
 import json, sys
-try: print(json.load(open('$_CFG')).get('repo',''))
+try: print(json.load(open(sys.argv[1])).get('repo',''))
 except: pass
-" 2>/dev/null || true)
+" "$_CFG" 2>/dev/null || true)
     _CONFIG_CHANNEL=$(/usr/bin/python3 -c "
 import json, sys
 try:
-    d = json.load(open('$_CFG'))
+    d = json.load(open(sys.argv[1]))
     print(d.get('auto_update', {}).get('channel', ''))
 except: pass
-" 2>/dev/null || true)
+" "$_CFG" 2>/dev/null || true)
 fi
 REPO="${CLAUCK_REPO:-${_CONFIG_REPO:-CoreyRDean/clauck}}"
 # Channel: stable (default), nightly, or local. local = dev tree install,
@@ -74,7 +74,7 @@ update-check.sh — check clauck for a newer release.
 Usage:
   update-check.sh              Check. Write state files. Print status.
   update-check.sh --apply      Check. If newer release available, install it.
-  update-check.sh --quiet      Check. Update state files. Print nothing unless apply fails.
+  update-check.sh --quiet      Check and record the result. Never install in quiet mode.
 
 Configuration lives at:
   $CONFIG_FILE
@@ -90,8 +90,14 @@ HELP
     esac
 done
 
-log() { [ "$QUIET" -eq 0 ] && printf "%s\n" "$*"; }
+log() { if [ "$QUIET" -eq 0 ]; then printf "%s\n" "$*"; fi; }
 err() { printf "%s\n" "$*" >&2; }
+
+# Older schedulers can still send both flags during a runtime upgrade.
+if [ "$QUIET" -eq 1 ] && [ "$APPLY" -eq 1 ]; then
+    err "Quiet update checks cannot install releases. Use clauck update --apply manually."
+    exit 2
+fi
 
 [ -d "$HOME/.clauck" ] \
     || { err "clauck is not installed at ~/.clauck"; exit 2; }
@@ -235,7 +241,7 @@ cat > "$AVAILABLE_FILE" <<EOF
 EOF
 
 if [ "$CHANNEL" = "nightly" ]; then
-    log "nightly update available ($INSTALLED @ $CURRENT_NIGHTLY_SHA → @ $LATEST_SHA)"
+    log "nightly update available ($INSTALLED → $LATEST_TAG)"
 else
     log "update available: $INSTALLED → $LATEST_TAG"
 fi
@@ -245,9 +251,6 @@ if [ "$APPLY" -eq 0 ]; then
     log ""
     log "To install this release now, run:"
     log "  clauck update --apply"
-    log ""
-    log "To enable auto-apply (applies new releases automatically), edit:"
-    log "  $CONFIG_FILE"
     exit 0
 fi
 

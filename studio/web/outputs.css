@@ -1,0 +1,62 @@
+#panel .resultLead{display:grid;gap:4px;min-width:0;padding:10px 12px;margin:8px 0 4px;border-radius:10px;background:var(--subtle);overflow-wrap:anywhere}
+#panel .resultLead h3{font-size:15px;margin:0;overflow-wrap:anywhere}
+#panel .resultLead small{display:block;color:var(--muted)}
+#panel .resultLead .resultText{margin:2px 0}
+#panel .resultLead .resultText summary{cursor:pointer;font-size:13px;letter-spacing:0;text-transform:none}
+#panel .resultLead .resultText pre{max-height:10em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;user-select:text;padding:8px 0}
+#panel .resultLead #resultBack{font-size:12px}
+#panel .resultLead button{color:var(--blue);text-decoration:underline;text-underline-offset:3px;justify-content:start;text-align:left;width:fit-content;min-height:28px;white-space:normal;max-width:100%;padding:2px 0}
+#panel .runBar #runResults {padding:5px 12px}
+#panel .runBar #jumpEvidence {color:var(--muted)}
+#outputShelf {display:grid;gap:14px;min-width:0}
+#outputShelf>p,#outputReceipt p {margin:0;color:var(--muted)}
+#outputShelf>bdi {font-weight:600;overflow-wrap:anywhere}
+#outputShelf #outputReceipt:empty {display:none}
+#outputShelf #outputReceipt pre {font-size:12px;user-select:all;margin:6px 0}
+#outputShelf .outputItems {border-block:1px solid var(--line)}
+#outputShelf .outputItem {margin:0;padding:12px 0;min-width:0}
+#outputShelf .outputItem+.outputItem {border-top:1px solid var(--line)}
+#outputShelf .outputItem summary {font-size:14px;font-weight:600;text-transform:none;letter-spacing:normal;overflow-wrap:anywhere;color:var(--text)}
+#outputShelf .outputItem summary small {margin-inline-start:8px;color:var(--muted);font-weight:400}
+#outputShelf .outputItem pre {max-height:32vh;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}
+#outputShelf .outputItem button {display:block}
+#outputShelf #outputFresh[hidden] {display:none}
+#outputShelf .outputItems:empty {display:none}
+
+/* The same named files at a decision and after acceptance. */
+#outputShelf .reviewedSet {display:grid;gap:10px;min-width:0}
+#outputShelf .reviewedSet :is(h3,p) {margin:0}
+#outputShelf .reviewedSet :is(small,p) {color:var(--muted);overflow-wrap:anywhere}
+#outputShelf .reviewedSet .fileReceipt:empty,
+#outputShelf .reviewedSet [hidden],.resultFiles .resultFile[hidden] {display:none}
+#outputShelf .reviewedSet .fileReceipt pre {user-select:all;white-space:pre-wrap;overflow-wrap:anywhere}
+#outputShelf .reviewedSet .quiet {justify-self:start}
+#outputShelf .rawOutputs[open] {display:grid;gap:10px;min-width:0}
+.resultFiles {min-width:0;overflow-wrap:anywhere}
+.resultFiles .fileFilter {display:flex;align-items:center;gap:10px;margin:4px 0 10px}
+.resultFiles .fileFilter input {min-width:0;flex:1}
+.resultFiles .fileFilter span {color:var(--muted);font-weight:400}
+.resultFiles .resultFile {margin:0;border-block-start:1px solid var(--line)}
+.resultFiles .resultFile:last-child {border-block-end:1px solid var(--line)}
+.resultFiles .resultFile summary,.claimChecks .claimCheck>summary {
+  color:var(--text);letter-spacing:normal;text-transform:none;font-size:14px;padding:10px 0;font-weight:600;
+}
+.resultFiles .resultFile pre,.claimPair pre {
+  margin:6px 0 12px;max-height:32vh;white-space:pre-wrap;overflow-wrap:anywhere;
+  overflow:auto;user-select:text;-webkit-user-select:text;font:inherit;line-height:1.55;
+}
+.resultFiles .resultFile pre {padding:12px}
+.claimChecks {min-width:0;overflow-wrap:anywhere;container-type:inline-size}
+.claimChecks p {margin:0 0 6px}
+.claimChecks .claimCheck {border-block-start:1px solid var(--line);margin:0}
+.claimChecks .claimPair {display:grid;gap:14px;margin:8px 0}
+.claimChecks .claimPair section {display:grid;align-content:start;min-width:0;gap:4px}
+.claimChecks .claimPair mark {color:var(--canvas);background:var(--warning)}
+.claimChecks .claimPair .evExcerpt pre {max-height:23vh;padding:0}
+@container (min-width:600px) {
+  .claimChecks .claimPair {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+}
+#panel .resultPart {display:grid;gap:3px;min-width:0;padding:7px 0 3px;border-top:1px solid var(--line);margin-top:6px}
+#panel .resultPart code {user-select:text;overflow-wrap:anywhere;white-space:normal}
+#panel .resultFileProof {margin-top:2px;font-size:13px;line-height:1.4}
+#panel .resultFileProof>div {display:flex;gap:0 10px;flex-wrap:wrap}

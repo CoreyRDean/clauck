@@ -1,0 +1,16 @@
+{
+  "original": {
+    "revision": "report-1",
+    "policy": "Keep unpublished notes private.",
+    "terms": [
+      {
+        "id": "sample",
+        "text": "Two lists were inspected."
+      },
+      {
+        "id": "status",
+        "text": "Sharing remains untested."
+      }
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "original": {
+    "revision": "plan-1",
+    "policy": "Keep unpublished notes private.",
+    "requirements": [
+      {
+        "id": "R1",
+        "text": "Keep a reading list after closing the app."
+      },
+      {
+        "id": "R2",
+        "text": "Show the list name before sharing."
+      }
+    ],
+    "tests": [
+      {
+        "id": "T1",
+        "requirements": [
+          "R1"
+        ],
+        "expected": "The saved list reopens with its original title.",
+        "method": "automated"
+      },
+      {
+        "id": "T2",
+        "requirements": [
+          "R1",
+          "R2"
+        ],
+        "expected": "The title in the sharing preview matches the reopened list.",
+        "method": "manual"
+      }
+    ]
+  }
+}

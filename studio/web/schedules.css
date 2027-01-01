@@ -1,0 +1,44 @@
+dialog:has(#scheduleWorkspace){width:min(710px,94vw)}
+#scheduleWorkspace{font-variant-numeric:tabular-nums}
+#scheduleWorkspace .sc-entry{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(85px,.6fr);
+  gap:15px;width:100%;border-top:1px solid var(--line);border-radius:0;
+  text-align:left;padding:14px 5px;white-space:normal
+}
+#scheduleWorkspace .sc-entry:last-of-type{border-bottom:1px solid var(--line)}
+#scheduleWorkspace .sc-entry small{display:block;font-weight:400;margin-top:3px}
+#scheduleWorkspace .sc-entry span:last-child{text-align:right}
+#scheduleWorkspace .sc-empty{padding:32px 12px;text-align:center;border-block:1px solid var(--line)}
+#scheduleWorkspace .sc-strip{
+  display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 15px;
+  padding:10px 12px;background:var(--wash);color:var(--blue);
+  border-inline-start:3px solid currentColor;margin:12px 0;font-size:12px
+}
+#scheduleWorkspace .sc-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}
+#scheduleWorkspace .sc-pair label{margin:0}
+#scheduleWorkspace .sc-pair input{min-width:0}
+#scheduleWorkspace .sc-event{display:flex;align-items:baseline;gap:12px;border-bottom:1px solid var(--line)}
+#scheduleWorkspace .sc-event details{min-width:0;flex:1;margin:6px 0}
+#scheduleWorkspace input[type=checkbox]{accent-color:var(--blue);vertical-align:middle;margin-top:0}
+#scheduleWorkspace [role=status]:not(:empty){margin-block:12px}
+#scheduleWorkspace[aria-busy=true]{opacity:.68}
+@media(max-width:560px){
+  #scheduleWorkspace .sc-entry{grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  #scheduleWorkspace .sc-entry span:nth-child(2){grid-column:1/-1;grid-row:2}
+  #scheduleWorkspace .sc-pair{grid-template-columns:minmax(0,1fr)}
+}
+#scheduleWorkspace .sc-decision{
+  position:sticky;bottom:-20px;padding:12px 0;
+  background:white;border-top:1px solid var(--line)
+}
+dialog:has(#scheduleWorkspace) #heading{min-width:0;overflow-wrap:anywhere}
+#scheduleWorkspace .sc-opt{display:flex;align-items:baseline;cursor:pointer;line-height:1.45}
+#scheduleWorkspace .sc-opt small{display:block;margin-top:3px;font-size:12px;font-weight:400}
+#scheduleWorkspace .sc-timer{border-block-start:1px solid var(--line);padding-top:10px;font-size:12px}
+#scheduleWorkspace .sc-recovery{padding:0 12px 12px;border-inline-start:3px solid var(--blue)}
+#scheduleWorkspace .sc-recovery p{line-height:1.5;margin-block:0 8px}
+#scheduleWorkspace [aria-invalid=true]{border-color:#ae3434;outline-offset:3px}
+#scheduleWorkspace .row button{max-width:100%;white-space:normal}
+@media(max-width:560px),(max-height:520px){
+  #scheduleWorkspace .sc-decision{position:static}
+}

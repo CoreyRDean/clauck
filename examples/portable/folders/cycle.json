@@ -1,0 +1,64 @@
+{
+  "format": 1,
+  "version": "1.0.0",
+  "name": "Folder planner",
+  "nodes": [
+    {
+      "id": "brief",
+      "label": "Project brief",
+      "kind": "input",
+      "x": 60,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "required": true
+      }
+    },
+    {
+      "id": "build",
+      "label": "Propose folders",
+      "kind": "dynamic",
+      "x": 330,
+      "y": 160,
+      "out": "array",
+      "config": {
+        "generator": "folders",
+        "goal": "Propose folder names and descriptions for this project. Return data only.",
+        "guidance": "",
+        "maxSteps": 18,
+        "maxIterations": 0,
+        "allowInference": false,
+        "allowScripts": false,
+        "allowHalt": false
+      }
+    },
+    {
+      "id": "accept",
+      "label": "Accept these names",
+      "kind": "human",
+      "x": 600,
+      "y": 160,
+      "out": "array",
+      "config": {
+        "prompt": "Do these names and descriptions fit the new brief?"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "brief",
+      "to": "build",
+      "port": "brief",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "build",
+      "to": "accept",
+      "port": "build",
+      "type": "array",
+      "when": "always"
+    }
+  ],
+  "packages": {}
+}

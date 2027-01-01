@@ -1,0 +1,4 @@
+interface:
+  display_name: "Clauck Studio"
+  short_description: "Set up Studio and turn a conversation into a Cycle"
+  default_prompt: "Use $clauck to turn the process we discussed into a Cycle for review."

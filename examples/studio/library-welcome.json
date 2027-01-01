@@ -1,0 +1,115 @@
+{
+  "format": 1,
+  "version": "1.1.0",
+  "name": "Library welcome",
+  "nodes": [
+    {
+      "id": "name",
+      "label": "Library name",
+      "kind": "input",
+      "x": 60,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "required": true
+      }
+    },
+    {
+      "id": "trim",
+      "label": "Trim the name",
+      "kind": "script",
+      "x": 330,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "op": "trim",
+        "arg": ""
+      }
+    },
+    {
+      "id": "check",
+      "label": "Check for Library",
+      "kind": "check",
+      "x": 600,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "op": "contains",
+        "arg": "Library"
+      }
+    },
+    {
+      "id": "welcome",
+      "label": "Write a greeting",
+      "kind": "script",
+      "x": 870,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "op": "template",
+        "arg": "Welcome to {check}!"
+      }
+    },
+    {
+      "id": "review",
+      "label": "Review the greeting",
+      "kind": "human",
+      "x": 1140,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "prompt": "Is the library name correct? Approval adds a check mark. Nothing is sent."
+      }
+    },
+    {
+      "id": "final",
+      "label": "Approved greeting",
+      "kind": "script",
+      "x": 1410,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "op": "template",
+        "arg": "✓ {review}"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "name",
+      "to": "trim",
+      "port": "name",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "trim",
+      "to": "check",
+      "port": "trim",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "check",
+      "to": "welcome",
+      "port": "check",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "welcome",
+      "to": "review",
+      "port": "welcome",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "review",
+      "to": "final",
+      "port": "review",
+      "type": "text",
+      "when": "always"
+    }
+  ],
+  "packages": {}
+}

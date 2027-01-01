@@ -1,0 +1,171 @@
+{
+  "format": 1,
+  "version": "1.0.0",
+  "name": "Stamped greeting",
+  "nodes": [
+    {
+      "id": "place",
+      "label": "Place name",
+      "kind": "input",
+      "x": 60,
+      "y": 160,
+      "out": "text",
+      "config": {}
+    },
+    {
+      "id": "tidy",
+      "label": "Prepare the name",
+      "kind": "cycle",
+      "x": 330,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "pin": "274abc0d355e6297b4cf17de88c30d66f0f935fc80c4bc96fd240cc94e3b647c"
+      }
+    },
+    {
+      "id": "stamps",
+      "label": "Add two stars",
+      "kind": "repeat",
+      "x": 600,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "pin": "d1182c3c4f6d9adff26770811d4855da9eeadfbf5e89a78fcd36fed26157a519",
+        "limit": 2
+      }
+    },
+    {
+      "id": "greeting",
+      "label": "Finished greeting",
+      "kind": "script",
+      "x": 870,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "op": "template",
+        "arg": "Greetings from {stamps}"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "place",
+      "to": "tidy",
+      "port": "place",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "tidy",
+      "to": "stamps",
+      "port": "text",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "stamps",
+      "to": "greeting",
+      "port": "stamps",
+      "type": "text",
+      "when": "always"
+    }
+  ],
+  "packages": {
+    "274abc0d355e6297b4cf17de88c30d66f0f935fc80c4bc96fd240cc94e3b647c": {
+      "format": 1,
+      "version": "1.0.0",
+      "name": "Prepare a place name",
+      "nodes": [
+        {
+          "id": "place",
+          "label": "Place name",
+          "kind": "input",
+          "x": 60,
+          "y": 160,
+          "out": "text",
+          "config": {}
+        },
+        {
+          "id": "trim",
+          "label": "Trim the name",
+          "kind": "script",
+          "x": 330,
+          "y": 160,
+          "out": "text",
+          "config": {
+            "op": "trim",
+            "arg": ""
+          }
+        },
+        {
+          "id": "upper",
+          "label": "Use capital letters",
+          "kind": "script",
+          "x": 600,
+          "y": 160,
+          "out": "text",
+          "config": {
+            "op": "upper",
+            "arg": ""
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "place",
+          "to": "trim",
+          "port": "place",
+          "type": "text",
+          "when": "always"
+        },
+        {
+          "from": "trim",
+          "to": "upper",
+          "port": "trim",
+          "type": "text",
+          "when": "always"
+        }
+      ],
+      "packages": {}
+    },
+    "d1182c3c4f6d9adff26770811d4855da9eeadfbf5e89a78fcd36fed26157a519": {
+      "format": 1,
+      "version": "1.0.0",
+      "name": "Add a star",
+      "nodes": [
+        {
+          "id": "text",
+          "label": "Text so far",
+          "kind": "input",
+          "x": 60,
+          "y": 160,
+          "out": "text",
+          "config": {}
+        },
+        {
+          "id": "star",
+          "label": "Add one star",
+          "kind": "script",
+          "x": 330,
+          "y": 160,
+          "out": "text",
+          "config": {
+            "op": "template",
+            "arg": "{text} ★"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "text",
+          "to": "star",
+          "port": "text",
+          "type": "text",
+          "when": "always"
+        }
+      ],
+      "packages": {}
+    }
+  }
+}

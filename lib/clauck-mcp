@@ -10,6 +10,7 @@ content. No network access, no new dependencies — pure Python stdlib.
 """
 from __future__ import annotations
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -71,11 +72,11 @@ TOOLS = [
             "properties": {
                 "name": {"type": "string", "description": "Job name"},
                 "last": {
-                    "type": "integer",
+                    "type": "integer", "minimum": 1, "maximum": 20,
                     "description": "Number of recent runs to list (default: 5, max: 20)",
                 },
                 "show": {
-                    "type": "integer",
+                    "type": "integer", "minimum": 1,
                     "description": (
                         "Print the full content of the Nth most-recent log (1 = latest). "
                         "Omit to return metadata only."
@@ -286,11 +287,18 @@ def _dispatch(name: str, args: dict) -> str:
             cmd.extend(raw_inputs.split())
         return _run(*cmd)
     if name == "get_logs":
+        if not isinstance(args, dict) or not isinstance(args.get("name"), str) or not args["name"]:
+            return "error: supply a job name"
         cmd = ["logs", args["name"]]
-        if args.get("last"):
-            cmd += ["--last", str(int(args["last"]))]
-        if args.get("show"):
-            cmd += ["--show", str(int(args["show"]))]
+        for key in ("last", "show"):
+            if key not in args:
+                continue
+            value = args[key]
+            if type(value) is not int or value < 1:
+                return f"error: {key} must be a positive integer"
+            if key == "last" and value > 20:
+                return "error: last cannot exceed 20"
+            cmd += ["--" + key, str(value)]
         return _run(*cmd)
     if name == "inspect_job":
         return _run("inspect", args["name"])
@@ -378,5 +386,81 @@ def serve() -> None:
             _error(msg_id, -32601, f"Method not found: {method}")
 
 
+def _app_sources(app):
+    """Check the local bundle and its packaged sources before importing any of them."""
+    import hashlib
+    import plistlib
+
+    resources = app / "Contents/Resources"
+    if app.resolve() != app or not app.is_dir():
+        raise ValueError
+    # Ad hoc signing checks integrity only. Reject bundles controlled by other users.
+    remaining = 128 * 1024 * 1024
+    pending = [app]
+    files = set()
+    budget = 1024
+    while pending:
+        budget -= 1
+        if budget < 0:
+            raise ValueError
+        path = pending.pop()
+        meta = path.lstat()
+        if path.is_symlink() or meta.st_uid != os.getuid() or meta.st_mode & 0o022:
+            raise ValueError
+        if path.is_dir():
+            pending.extend(path.iterdir())
+        elif path.is_file() and meta.st_nlink == 1:
+            remaining -= meta.st_size
+            if remaining < 0:
+                raise ValueError
+            if resources in path.parents:
+                files.add(path.relative_to(resources).as_posix())
+        else:
+            raise ValueError
+    subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)],
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, check=True, timeout=20)
+    try:
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    except Exception as error:
+        raise ValueError from error
+    if (not isinstance(info, dict) or info.get("CFBundleIdentifier") != "org.clauck.studio.preview"
+            or info.get("ClauckLocalUpdate") is not True):
+        raise ValueError
+    files.difference_update({"SHA256SUMS", "Studio.icns"})
+    for line in (resources / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
+        digest, name = line.split("  ", 1)
+        if name not in files or hashlib.sha256((resources / name).read_bytes()).hexdigest() != digest:
+            raise ValueError
+        files.remove(name)
+    if files:
+        raise ValueError
+    return resources / "studio"
+
+
+def launch_studio(entry, args):
+    here = Path(__file__).resolve().parent
+    if here.name == "lib":
+        studio = here.parent / "studio"
+    elif here.name == ".clauck":
+        studio = here.parent / ".local/share/clauck/studio"
+        if not os.path.lexists(studio):
+            try:
+                studio = _app_sources(Path("/Applications/Clauck Studio.app"))
+            except (OSError, ValueError, subprocess.SubprocessError, RuntimeError):
+                sys.exit("No verified Studio app found. Restore Clauck Studio in /Applications.")
+    else:
+        sys.exit("Unknown Clauck location. Use the checkout or installed Studio launcher.")
+    script = studio / entry
+    if os.path.realpath(script) != str(script) or not script.is_file():
+        sys.exit("Missing Studio entry point. Restore the Studio files at " + str(studio))
+    # Keep stdin, stdout, working directory, signals and exit status intact.
+    os.execv(sys.executable, [sys.executable, "-B", "-E", "-s", "-S", str(script), *args])
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["studio"]:
+        if sys.argv[2:]:
+            sys.exit("Studio accepts no server options here. Use clauck-mcp studio.")
+        launch_studio("mcp.py", [])
     serve()

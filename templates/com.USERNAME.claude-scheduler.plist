@@ -22,10 +22,10 @@
     <string>Background</string>
 
     <key>StandardOutPath</key>
-    <string>__HOME__/.clauck/.scheduler-stdout.log</string>
+    <string>__HOME__/.clauck/logs/scheduler/stdout.log</string>
 
     <key>StandardErrorPath</key>
-    <string>__HOME__/.clauck/.scheduler-stderr.log</string>
+    <string>__HOME__/.clauck/logs/scheduler/stderr.log</string>
 
     <key>EnvironmentVariables</key>
     <dict>

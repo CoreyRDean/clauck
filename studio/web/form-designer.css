@@ -1,0 +1,19 @@
+.designer #tryField{color:var(--blue);margin-left:auto}
+.designer .question:has(.sampleError:not([hidden])){border-left:3px solid #ae3434;padding-left:10px}
+.designer .sampleError,.designer #sampleStatus{font-size:13px;font-weight:550}
+.designer #sampleTools{margin-top:16px}
+.designer #sampleTools p{font-size:13px;line-height:1.5;margin:8px 0}
+.designer #sampleOutput{background:white;border:1px solid var(--line);color:#126c62;padding:14px}
+.designer #sampleOutput:focus{outline:2px solid var(--blue)}
+.designer .fieldMeta .mono{min-width:4em}
+@media(max-width:420px){
+  .designer .editOrder{flex-wrap:wrap}
+  .designer .editOrder select{flex-basis:100%}
+  .designer .editOrder #addField{flex:1}
+  .designer .modeLine button{white-space:normal}
+}
+.designer .author .sampleError{margin-top:5px}
+@media(max-width:420px){
+  .designer .footer #formResult{order:-1;flex-basis:100%}
+  .designer .footer{gap:4px}
+}

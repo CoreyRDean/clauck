@@ -1,0 +1,93 @@
+/* Keep the rehearsal action secondary to Run in every theme. */
+body > header > #trySafely {
+  flex: none;
+  color: var(--text);
+  border-color: var(--edge);
+}
+body > header > #trySafely:enabled:hover {
+  background: var(--wash);
+  color: var(--blue);
+}
+
+/* Keep Save, Try safely and Run together without changing tab order. */
+@media (max-width: 1050px) {
+  body > header:has(> #trySafely:not([hidden])) {
+    height: auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 3px 6px;
+    padding-block: 6px;
+  }
+  body > header:has(> #trySafely:not([hidden]))::after {
+    content: "";
+    order: 1;
+    flex: 0 0 100%;
+    height: 0;
+  }
+  body > header:has(> #trySafely:not([hidden])) > :is(#saveAs, #save, #trySafely, #start) {
+    order: 2;
+  }
+}
+@media (max-width: 560px) {
+  body > header:has(> #trySafely:not([hidden])) {
+    justify-content: center;
+    column-gap: 4px;
+  }
+  body > header:has(> #trySafely:not([hidden])) > :is(#saveAs, #save, #trySafely, #start) {
+    padding-inline: 5px;
+  }
+  body > header:has(> #trySafely:not([hidden])):has(#returnToDraft:not([hidden]))::after {
+    content: none;
+  }
+}
+@media (min-width: 1051px) and (max-width: 1200px) {
+  body > header:has(> #trySafely:not([hidden])) {
+    padding-inline: 10px;
+    gap: 5px;
+  }
+  body > header:has(> #trySafely:not([hidden])) > .brand span {
+    display: none;
+  }
+}
+
+#panel .tryStepButton {width:100%;margin:12px 0;white-space:normal}
+#modal[open]:has(#trySheet) {
+  display:flex;flex-direction:column;width:min(660px,94vw);max-height:90vh;max-height:90dvh;
+  overflow:hidden;overscroll-behavior:contain
+}
+#modal:has(#trySheet) #content, #trySheet {display:flex;flex-direction:column;min-height:0}
+#tryBody {min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:6px;padding:5px}
+#trySheet {overflow-wrap:anywhere}
+#tryResults:has(#fieldIssuePanel){border-radius:10px;outline-offset:1px}
+#tryResults #fieldIssuePanel{padding:14px;background:var(--wash);border-radius:10px;gap:10px}
+#tryResults #fieldIssuePanel :is(p,h3){margin:0}
+#trySheet h3 {font-size:15px;letter-spacing:-.2px;margin:16px 0 4px}
+#trySheet p {margin:4px 0 0;color:var(--muted);line-height:1.5}
+#trySheet .tryIntro {margin-top:7px;background:var(--wash);padding:14px 16px;border-radius:12px;border-inline-start:4px solid var(--blue)}
+#trySheet .tryIntro h3 {font-size:19px;margin-top:4px}
+#trySheet .kicker {color:var(--blue)}
+#trySheet .tryValue {margin:10px 0}
+#trySheet .trySample, #trySheet .tryStep {
+  border:1px solid var(--line);border-radius:10px;margin:7px 0;background:var(--surface);padding:0 12px
+}
+#trySheet summary {padding:11px 0;cursor:pointer;font-weight:600}
+#trySheet .trySample > button {margin:10px 0}
+#trySheet .tryStep summary {display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#trySheet .tryStep summary::before {content:'›';font-size:19px;line-height:1;color:var(--muted)}
+#trySheet .tryStep[open] summary::before {transform:rotate(90deg)}
+#trySheet .tryStep strong {flex:1 1 9rem;min-width:0}
+#trySheet .tryStep > div {padding:0 0 12px}
+#trySheet .tryStep pre {white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:26vh;background:var(--canvas);color:var(--text);margin:8px 0 0;padding:10px;border-radius:7px}
+#trySheet .tryIndex {color:var(--muted);font-variant-numeric:tabular-nums}
+#trySheet .tryBadge {font-size:12px;padding:3px 8px;border-radius:7px;color:var(--muted);background:var(--subtle)}
+#trySheet .completed .tryBadge {color:var(--ok);background:var(--ok-bg)}
+#trySheet .simulated .tryBadge {color:var(--blue);background:var(--wash)}
+#trySheet .blocked .tryBadge {color:var(--warning);background:var(--warning-bg)}
+#trySheet .failed .tryBadge {color:var(--error);background:var(--error-bg)}
+#trySheet footer {flex:none;border-top:1px solid var(--line);margin-top:10px;padding-top:10px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#trySheet #tryStatus {flex:1 1 14rem;max-height:12vh;overflow:auto;margin:0}
+#trySheet footer .row {margin-left:auto;flex-wrap:wrap}
+@media (max-height:480px) {
+  #modal:has(#trySheet) {padding:10px;max-height:96vh;max-height:96dvh}
+  #trySheet footer {gap:5px;margin-top:4px;padding-top:4px}
+}

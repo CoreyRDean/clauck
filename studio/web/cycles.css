@@ -1,0 +1,130 @@
+.branchList{max-height:45vh;overflow:auto;border-block:1px solid var(--line);padding:6px 0;margin:6px 0 16px}
+.branchList label{margin:3px 0;display:flex;align-items:center;gap:11px;padding:10px;cursor:pointer;border-radius:9px;font-weight:560}
+.branchList label:has(input:checked){background:#eaf6f4;color:#106b63}
+.branchList input{accent-color:#107368;margin:0;flex-shrink:0}
+.branchList small,.io small{font-weight:400;color:#546277}
+.branchList small{display:block;margin-top:2px}
+.node.member,#outline .member{border-color:#168378;box-shadow:0 0 0 3px #1894853a,0 4px 10px #13393811;background:#f1fdf9}
+.node.member:after{content:'✓';position:absolute;top:-9px;right:-7px;width:20px;height:20px;display:grid;place-items:center;border-radius:50%;background:#10786f;color:white;font-size:12px;font-weight:700}
+.extractLink{color:var(--blue)}
+.interfaces,.comparePorts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.interfaces{padding:12px 14px;background:#f6f8fc;border:1px solid #e5eaf1;border-radius:12px;margin:12px 0}
+.interfaces h3{margin:0 0 7px}
+.io{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline;justify-content:space-between;overflow-wrap:anywhere}
+.io code{color:#243754}
+.updatePill,.updateAction{background:#e9efff;color:#2149bd;border:1px solid #b7c8f6}
+.updatePill{position:absolute;top:-10px;right:8px;border-radius:14px;font-size:11px;max-width:95%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:2px 9px;font-weight:600}
+.updateAction{width:100%;margin:12px 0 4px}
+.portSummary{color:var(--muted);font-size:12px;margin-top:4px}
+#wires .brokenWire .link{stroke:#c12f38;stroke-dasharray:7 3;stroke-width:3}
+#wires .brokenWire text,#outline .brokenWire{fill:#ae1f2f;color:#ae1f2f}
+.broken,.fitNotice{border:1px solid #ffbcbf;background:#fff5f4;border-radius:10px;padding:12px;color:#952b36;margin:16px 0}
+.broken p{margin:4px 0;overflow-wrap:anywhere}
+.fitNotice{border-color:#a8d5c6;background:#ecfaf3;color:#135844}
+#repairError{max-width:72%;font-size:12px}
+@media(max-width:720px){.comparePorts{grid-template-columns:1fr}}
+.comparePorts .io{padding-block:4px}
+.portDelta{flex-basis:100%;font-size:11px;font-weight:600;color:#90531a}
+.comparePorts .io:has(.portDelta){border-left:2px solid #d59547;padding-left:7px}
+.updateHeading label{display:flex;align-items:center;gap:8px;margin:0;white-space:nowrap}
+.updateHeading select{margin:0;width:auto}
+.updateChecks{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.updateChecks>*{flex:1 1 280px;margin:0}
+.updateChecks label{margin:7px 0 0}
+/* Cycle update preview */
+.updateHeading > *, .updateChecks > *, .comparePorts > *, .comparePorts .interfaces > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.updateHeading .grow { flex: 1 1 14rem }
+.updateHeading label { flex-wrap: wrap; white-space: normal; color: inherit }
+.updateHeading select { max-width: 100%; min-width: 0 }
+.updateChecks .broken {
+  color: var(--error, #912c21);
+  background: var(--error-bg, #fff0e8);
+  border-color: currentColor;
+}
+.updateChecks .broken:has(#acceptPorts) {
+  color: var(--warning, #763d0d);
+  background: var(--warning-bg, #fff2d8);
+}
+.updateChecks .fitNotice {
+  color: var(--ok, #285a32);
+  background: var(--ok-bg, #edf5e2);
+  border-color: currentColor;
+}
+.updateChecks .broken ul { padding-inline-start: 1.3em; margin: 8px 0 0 }
+.updateChecks .broken li + li { margin-top: 6px }
+.updateChecks .broken label {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+.updateChecks #acceptPorts { flex: none; margin: 2px 0 0 }
+.comparePorts > div { font-weight: 650 }
+.comparePorts .interfaces {
+  margin: 6px 0 0;
+  background: var(--subtle, #faf5eb);
+  color: var(--text, #372e24);
+  border-color: var(--line);
+  font-weight: 400;
+}
+.comparePorts .io code { color: inherit; min-width: 0 }
+.comparePorts .io small { color: var(--muted); font-size: 12px }
+.comparePorts .io:has(.portDelta) { border-left-color: var(--warning, #763d0d) }
+.comparePorts .portDelta { color: var(--warning, #763d0d); font-size: 12px }
+.updateScope { border-block-start: 1px solid var(--line); padding-top: 12px }
+.updateActions { flex-wrap: wrap }
+.updateActions button { max-width: 100%; white-space: normal; overflow-wrap: anywhere }
+#modal:has(.updateHeading) :focus-visible {
+  outline: 2px solid var(--text, #372e24);
+  outline-offset: 3px;
+  scroll-margin: 8px;
+}
+@media (forced-colors: active) {
+  #modal:has(.updateHeading) :focus-visible { outline-color: Highlight }
+}
+@media (max-width: 720px) {
+  .comparePorts { grid-template-columns: minmax(0, 1fr) }
+}
+@media (max-width: 480px) {
+  .comparePorts .interfaces { grid-template-columns: minmax(0, 1fr) }
+  .updateActions .grow { display: none }
+  .updateActions button { flex: 1 1 100% }
+  .updateHeading label, .updateHeading select { width: 100% }
+}
+
+.repairSummary button { width: 100%; white-space: normal; margin-top: 6px }
+.repairSummary p { overflow-wrap: anywhere }
+
+.updateWires { margin-block: 14px; overflow-wrap: anywhere }
+.updateWires ul { list-style: none; margin: 0; padding: 0 }
+.updateWires li { border-block-start: 1px solid var(--line); padding-block: 10px }
+.updateWires li > code { display: block; color: var(--muted); margin-top: 3px }
+.updateWires dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; margin: 8px 0 }
+.updateWires dt { color: var(--muted) }
+.updateWires dd, .updateWires p { margin: 0 }
+.updateWires code { white-space: normal; overflow-wrap: anywhere }
+@media (max-width: 480px) {
+  .updateWires dl { grid-template-columns: minmax(0, 1fr) }
+  .updateWires dd + dt { margin-top: 4px }
+}
+
+#nodeActions {
+  position:fixed;z-index:40;overflow:auto;overscroll-behavior:contain;
+  width:280px;padding:6px;border:1px solid var(--edge);border-radius:12px;
+  color:var(--text);background:var(--surface);box-shadow:var(--shadow)
+}
+#nodeActions > div {padding:4px 10px 7px;color:var(--muted);font-size:12px}
+#nodeActions button {
+  width:100%;justify-content:flex-start;align-items:flex-start;text-align:left;white-space:normal;
+  padding:9px 10px;gap:10px;font-size:13px;font-weight:620
+}
+#nodeActions small {display:block;font-size:12px;font-weight:430;color:var(--muted);margin-top:2px}
+#nodeActions svg {margin-top:2px;color:var(--blue)}
+#nodeActions [aria-disabled=true],#nodeActions [aria-disabled=true] svg {color:var(--muted);cursor:default}
+#nodeActions button:focus-visible {outline-offset:-2px;background:var(--wash)}

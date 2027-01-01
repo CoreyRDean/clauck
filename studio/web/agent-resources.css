@@ -1,0 +1,159 @@
+.agentBox{display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+.agentBox section,.agentBox .agentSave,.agentBox #agentReviewText:not(:empty){
+  display:grid;gap:8px;min-width:0;padding-top:12px;border-top:1px solid var(--line)
+}
+.agentBox small{display:block;color:var(--muted)}
+.agentBox p{font-size:13px}
+.agentBox pre{white-space:pre-wrap;max-height:220px;overflow:auto;overflow-wrap:anywhere;margin:6px 0}
+.agentBox .agentRow,.agentBox .agentRow label{
+  display:flex;align-items:center;gap:10px;min-width:0;margin:0;min-height:38px
+}
+.agentBox .agentRow label,.agentBox .agentRow span{flex:1;min-width:0}
+.agentBox .agentRow small{margin-left:auto}
+.agentBox .agentRow input{flex:none;margin:0}
+.agentBox .agentRow+.agentRow{border-top:1px solid var(--line)}
+.agentBox button{white-space:normal}
+.agentBox .agentList{max-height:215px;overflow:auto;overscroll-behavior:contain;padding:5px}
+.agentBox .agentList p{padding:6px 0}
+#modal:has(#agentEditor){width:min(600px,94vw)}
+#agentEditor>section:first-of-type{padding-top:8px}
+#agentRunChoice[hidden]{display:none}
+#agentRunChoice{background:var(--surface);padding:9px;border:1px solid var(--line);border-radius:8px}
+#agentRunChoice small{margin-top:3px;line-height:1.45}
+#agentPreview:empty,#agentStatus:empty,#agentPins:empty{display:none}
+#agentEditor .agentSave{position:sticky;bottom:-20px;background:var(--surface,Canvas);padding:10px 0 14px}
+#agentEditor .agentSave .row{justify-content:space-between}
+/* A server review has its own actions. Make room for them and the command. */
+#agentEditor:has(#mcpPicker button) .agentSave{position:static}
+#agentEditor #mcpPicker :is(button,input){scroll-margin-block:14px}
+#agentEditor .agentSave p{color:var(--muted)}
+#agentReviewText,.agentBox details,.agentBox section{min-width:0}
+#agentEditor input[type=file]{max-width:100%}
+
+/* Keep launch and tool decisions next to the specific registration. */
+#mcpDirectory[open]>summary{margin-bottom:10px}
+#mcpDirectory .agentRow{flex-wrap:wrap}
+#mcpDirectory .agentRow>span{min-width:115px}
+#mcpSelected:not(:empty){border-left:3px solid var(--blue);padding-left:8px;margin:10px 0}
+#mcpSets{margin:10px 0 14px;padding:11px 12px;border:1px solid var(--line);border-radius:8px}
+#mcpSets[open]>summary{margin-bottom:8px}
+#mcpSets>p{color:var(--muted)}
+#mcpBookmarks .agentRow{padding:9px 0}
+#mcpBookmarks .agentRow>span{margin-right:auto}
+#mcpBookmarks .agentRow>div{gap:4px}
+#mcpSetError:empty,#mcpSetsStatus:empty{display:none}
+#mcpSetError{color:var(--error)}
+#agentEditor .localSet{color:var(--ok)}
+#mcpDirectory :is(button,summary,input){scroll-margin-block:65px 124px}
+#mcpPicker:empty{display:none}
+#mcpSetup,.mcpTools{display:grid;min-width:0;gap:10px}
+#mcpSetup{scroll-margin:15px 0 105px}
+.mcpTools{max-height:min(300px,42vh);overflow:auto;overscroll-behavior:contain;padding:5px}
+#mcpSetup pre,#mcpDecision pre{background:var(--canvas);color:var(--text);padding:10px;direction:ltr;unicode-bidi:isolate}
+#mcpWaiting{display:flex;flex:none;align-items:center;justify-content:center;gap:12px;padding:8px 12px;background:var(--warning-bg);color:var(--warning);overflow-wrap:anywhere}
+#mcpWaiting strong{min-width:0}
+#modal>#mcpWaiting{position:sticky;top:-20px;z-index:5}
+#mcpDecision{width:min(660px,94vw);color:var(--text);background:var(--surface);overflow-wrap:anywhere}
+#mcpDecision .row{justify-content:flex-end}
+#mcpDecision .row button{min-height:36px}
+
+#agentJump {position:sticky;top:-20px;background:var(--surface);z-index:1;padding:6px 0;border-bottom:1px solid var(--line)}
+#agentEditor :is(#agentInstructions,#mcpDirectory,#agentFiles,#mcpSetup) {scroll-margin:64px 0 108px}
+#agentEditor .agentSave {z-index:1}
+#mcpSetup .mcpTools {max-height:min(228px,28vh)}
+#mcpSetup [role=alert],#mcpSetup[role=alert] {color:var(--warning)}
+@media(max-width:520px){
+  #agentJump{position:static}
+  #agentEditor .agentSave{bottom:-14px}
+  #agentEditor .agentSave .row{gap:4px}
+  #agentEditor .agentSave .row button{flex:1}
+}
+
+.workTools .runGrant span, .workTools label, #workView, #workList {display:grid;gap:6px;min-width:0}
+.workTools small {display:block;line-height:1.45}
+.workTools details, .workBanner, #workView {margin-block:8px}
+.workTools details .row {margin-block:10px}
+.workTools details input {width:10em}
+.workTools .workConflict {color:var(--warning)}
+.workBanner {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#workView {gap:12px;overflow-wrap:anywhere}
+#workList button {text-align:left;white-space:normal;overflow-wrap:anywhere}
+#workPreview {max-height:35vh;white-space:pre-wrap}
+
+/* Show the distinction between possible access and completed work at the decision. */
+.toolReadiness{
+  margin-block:12px;padding:12px 14px;overflow-wrap:anywhere;
+  background:var(--wash);border:1px solid var(--line);border-radius:10px
+}
+.toolReadiness strong,.toolReadiness small{display:block}
+.toolReadiness p,.toolReadiness ul,.toolReadiness small{margin:6px 0;line-height:1.45}
+.toolReadiness ul,.workRecipients ul{padding-left:18px;max-height:10em;overflow:auto}
+.toolReadiness button,.workBanner summary{white-space:normal;overflow-wrap:anywhere;max-width:100%;height:auto}
+.toolReadiness button{min-height:32px;margin-right:6px}
+.toolReadiness small,.workRecipients{color:var(--muted)}
+.toolReadiness summary,.workBanner summary{letter-spacing:normal;text-transform:none;cursor:pointer}
+#researchGap,#fixToolStatus:not(:empty){border-inline-start:3px solid var(--warning)}
+#researchGap>strong,#fixToolStatus:not(:empty){color:var(--warning)}
+#fixToolStatus:not(:empty){padding-inline-start:10px;margin-top:8px}
+#workScope{margin-block:6px;font-weight:600}
+.workBanner{gap:5px;overflow-wrap:anywhere}
+.workBanner details{width:100%;min-width:0}
+.workBanner details small{display:block;padding-block:5px}
+.workAttempts{margin-block:10px;overflow-wrap:anywhere}
+.workAttempts ol{padding-left:24px}
+.workAttempts li{padding:8px 0;border-top:1px solid var(--line)}
+.workAttempts small{display:block;line-height:1.5}
+#fixToolReview>summary{font-weight:600;line-height:1.45}
+#fixToolSummary{margin-block:8px}
+.fixToolsRow{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.fixToolsRow button[hidden]{display:none}
+#fixToolEditor .fixSearchDraft{border-left:3px solid var(--blue);padding-left:10px}
+#fixToolEditor .workTools{border-block:1px solid var(--line);padding-block:8px}
+#fixToolEditor .runGrant,#workView .runGrant{display:flex;align-items:flex-start;gap:8px;margin-block:9px}
+#fixToolEditor .runGrant input,#workView .runGrant input{margin-top:4px;flex:none}
+
+/* A single reviewed topic can cover multiple search attempts. */
+#workPublic [hidden],.workTools [hidden]{display:none!important}
+#workPublic,#workResearch,#workRoles{min-width:0;overflow-wrap:anywhere}
+#workPublic{margin-block:10px;padding-left:12px;border-left:2px solid var(--line)}
+#workResearch{display:grid;gap:7px;margin-block:10px}
+#workPublic textarea,#workPublic select{min-width:0;max-width:100%;width:100%}
+#workPublic textarea{min-height:4em;resize:vertical}
+#workTermsLabel{margin-top:6px}
+#workTermsHint{margin-top:8px}
+#workCopyStatus:empty{display:none}
+#workNames,#workFlags{max-height:7em;overflow:auto;overflow-wrap:anywhere}
+#workFlags{font-size:var(--small,13px);margin:8px 0}
+#workAgents{margin-bottom:0}
+#workAgents summary{cursor:pointer;letter-spacing:normal;text-transform:none}
+#workRoles{max-height:min(300px,38vh);overflow:auto;margin-top:8px}
+#workRoles label,.workCopy,.workTools label.workLimit{
+ display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px
+}
+#workRoles label{border-top:1px solid var(--line);padding:9px 3px}
+#workRoles label span,.workCopy select{flex:1 1 140px;min-width:0}
+#workRoles label select{flex:0 1 188px}
+#workLimit{width:7em;max-width:100%}
+#workConfirm{margin-block:10px}
+#workPublic .runGrant input[type=checkbox]{flex:none}
+#workUseTopic{max-width:100%;white-space:normal;height:auto;min-height:32px}
+@media(max-width:500px){#workPublic{padding-left:7px}#workRoles label select{flex-basis:100%}}
+
+.jobNeeds, .needsGap {
+  min-width:0; max-width:100%; font-size:13px; line-height:1.5; margin-block:8px;
+  overflow-wrap:anywhere; white-space:normal;
+}
+.jobNeeds > summary { font-size:13px; color:var(--text); white-space:normal; line-height:1.45; padding:6px 0 }
+.jobNeeds[open] > summary { margin-bottom:6px }
+.jobNeeds small,.needsGap small { display:block; font-size:12px; color:var(--muted); white-space:normal }
+.jobNeeds p,.needsGap p { margin:6px 0; font-size:13px }
+.jobNeeds h4 { font-size:14px; margin:16px 0 4px }
+.jobNeeds > p + p { padding-top:7px; border-top:1px solid var(--line) }
+.jobNeeds > label {
+ display:flex; gap:12px; flex-wrap:wrap; align-items:center; justify-content:space-between;
+ min-width:0; padding:10px 0; border-top:1px solid var(--line); margin:0;
+}
+.jobNeeds > label > span { flex:1 1 192px; min-width:0 }
+.jobNeeds > label > select { flex:0 1 138px; min-width:0; max-width:100%; margin:0 }
+.jobNeeds > button { margin:8px 0 }
+.needsGap { padding:10px 12px; border-inline-start:3px solid var(--warning); background:var(--warning-bg); }

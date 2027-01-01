@@ -1,0 +1,65 @@
+dialog:has(#cycleCatalog){width:min(820px,95vw)}
+#cycleCatalog{min-width:0;overflow-wrap:anywhere}
+#cycleCatalog .catBar,#cycleCatalog .catOrigin{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+#cycleCatalog .catOrigin{font-size:12px;color:var(--muted)}
+#cycleCatalog .catBar :is(input,select){flex:1 1 180px;min-width:0;margin:0}
+#catScope{max-width:320px;font-weight:600}
+#cycleCatalog .catShelf{display:grid;grid-template-columns:minmax(192px,37%) minmax(0,1fr);border-block:1px solid var(--line)}
+#catList,#catDetail{min-height:min(38vh,300px);max-height:48vh;overflow:auto;padding:12px 5px}
+#catList{border-right:1px solid var(--line);padding-right:12px}
+#catList button{width:100%;justify-content:flex-start;white-space:normal;text-align:left;gap:12px;padding:10px}
+#catList button[aria-pressed=true]{background:var(--wash);color:var(--blue)}
+#catList small{display:block;font-weight:400;font-size:12px;color:var(--muted);margin-top:3px}
+#catDetail{padding:16px 12px 12px 22px}
+#catDetail p{color:var(--muted)}
+#cycleCatalog dl{display:grid;grid-template-columns:minmax(88px,auto) minmax(0,1fr);gap:7px 14px;margin:14px 0 18px}
+#cycleCatalog dt{color:var(--muted)}
+#cycleCatalog dd{margin:0;font:12px/1.55 ui-monospace,Menlo,monospace}
+#cycleCatalog .catPorts{display:grid;grid-template-columns:1fr 1fr;gap:10px 26px;padding:10px 0;border-block:1px solid var(--line)}
+#cycleCatalog .catPorts label{margin:0;min-width:0}
+#cycleCatalog .catPorts small{color:var(--muted);margin-left:5px}
+#cycleCatalog summary{cursor:pointer;color:var(--blue);padding:5px 0}
+#cycleCatalog pre{white-space:pre-wrap;overflow-wrap:anywhere}
+#catNotice:not(:empty){position:sticky;bottom:0;background:var(--wash);padding:10px;border-radius:8px;margin-top:12px}
+#catPage[inert]{opacity:.68}
+#cycleCatalog button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+#catList button span{min-width:0}
+@media(max-width:600px){
+  #cycleCatalog .catShelf,#cycleCatalog .catPorts{grid-template-columns:minmax(0,1fr)}
+  #catList{min-height:0;max-height:30vh;padding:4px;border:0}
+  #catList button{padding:7px}
+  #catDetail{padding:12px 4px;max-height:none;min-height:0;border-top:1px solid var(--line)}
+  #cycleCatalog dl{grid-template-columns:minmax(0,1fr);gap:2px}
+  #cycleCatalog dd+dt{margin-top:7px}
+}
+#catDetail .catRun{color:inherit;font-weight:600;font-size:13px}
+#catList button[tabindex]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+#cycleCatalog .catPinUsage{border-block:1px solid var(--line);padding-block:8px}
+#cycleCatalog .catPinUsage :is(h3,p){margin:6px 0}
+#cycleCatalog .catPinUsage dl{grid-template-columns:minmax(0,1fr);gap:3px}
+#cycleCatalog .catPinUsage dd+dt{margin-top:8px}
+#cycleCatalog .catTarget{border-inline-start:3px solid var(--blue);background:var(--wash);padding:12px 16px}
+#cycleCatalog .catTarget h3{margin:0}
+#cycleCatalog .catTarget p{margin:5px 0 0}
+#cycleCatalog #catDetail .catSuggestion{color:inherit;border-inline-start:3px solid var(--blue);padding-inline-start:10px}
+#cycleCatalog .catReceipt .bad{border-inline-start:3px solid currentColor;padding-inline-start:12px}
+#cycleCatalog .catReceipt dd{user-select:all}
+#cycleCatalog .catSetup{margin-block:12px;padding-block:4px;border-block:1px solid var(--line)}
+#cycleCatalog .catSetup pre{background:var(--wash);padding:10px;-webkit-user-select:all;user-select:all}
+#cycleCatalog #catPage:not([inert]) + #catNotice:not(:empty){border-inline-start:3px solid var(--error,currentColor);line-height:1.5}
+#cycleCatalog .catGuide{margin-block:6px 12px;font-size:13px}
+#cycleCatalog .catGuide p{margin:6px 0;line-height:1.5}
+#cycleCatalog .catFrom{color:var(--muted);overflow-wrap:anywhere}
+#catPrivateFile{max-width:100%;min-width:0}
+#catFileReview h2{margin:6px 0 12px}
+#catFileReview code{overflow-wrap:anywhere;font-size:12px}
+#catFileReview details{margin-top:8px}
+#catFileReview details section{border-inline-start:2px solid var(--line);padding-inline-start:12px}
+#catFileReview dd dl{margin:2px 0 0}
+#catFileReview .catPrivateAccept{display:flex;align-items:flex-start;gap:10px;line-height:1.5}
+#catFileReview .catPrivateAccept input{margin:3px 0 0;flex:none}
+#catFileReview .bad{color:var(--error)}
+@media(max-width:600px){
+  #catFileReview dl{grid-template-columns:minmax(0,1fr)}
+  #catFileReview dt+dd{margin-block-end:5px}
+}

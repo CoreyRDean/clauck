@@ -1,0 +1,26 @@
+// Use a real pending approval. The fixture refuses actions and all providers.
+press('inbox');
+await until(() => find('#modal[open] #ticket0'), 'Missing guide decision');
+press('ticket0');
+await until(() => find('#modal[open] .drOpen'), 'Missing document reader');
+const trigger = find('.drOpen');
+trigger.click();
+const reader = selector => find('dialog.docReader[open] ' + selector);
+check(reader('.drTitle') && !reader('.drFlag'), 'Unexpected correction route');
+if (reader('.drOutline').hidden) reader('.drFind').click();
+check(!reader('.drItems').textContent.includes('T11'), 'Diagram became a test');
+const search = reader('.drSearch');
+search.value = 'R14 —';
+search.dispatchEvent(new Event('input'));
+reader('.drItem').click();
+check(reader('table').textContent.includes('22:48'), 'Wrong passage');
+check(reader('pre').textContent.endsWith('diagram only  '), 'Lost fixed-width spaces');
+reader('.drLink').click();
+check(reader('.drTitle').textContent.includes('T14'), 'No test link');
+check(!reader('img') && reader('.drArticle').textContent.includes('<img'), 'Interpreted HTML');
+check(reader('.drMargin').textContent.includes('No independent execution'), 'Accepted a reported result');
+reader('.drBack').click();
+check(find('#reviewAnswers') && document.activeElement === trigger, 'Lost focus or decision');
+trigger.click();
+check(reader('.drTitle').textContent.includes('T14'), 'Lost reading position');
+return {read: true};

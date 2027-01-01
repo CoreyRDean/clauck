@@ -1,0 +1,438 @@
+#saveAs:disabled { display: none }
+@media(max-width:960px) { #saveAs svg { display:none } }
+
+dialog.graphPicker, .copySource {
+  --lib-ink: var(--text);
+  --lib-muted: var(--muted);
+  --lib-panel: var(--subtle);
+  --lib-base: var(--surface);
+  --lib-accent: var(--blue);
+  --lib-selected: var(--wash);
+  --lib-edge: var(--line);
+}
+
+#graphRows .libraryEntry {
+  padding: 12px;
+  gap: 10px;
+  margin: 0;
+  align-items: start;
+  scroll-margin: 6px;
+}
+.libraryEntry > .grow { min-width: 0 }
+.libraryEntry strong, .libraryEntry small, .copySource small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.libraryEntry strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.libraryEntry small, .copySource small { margin-top: 3px; font-weight: 440 }
+.copySource { display: flex; align-items: center; gap: 12px; border-radius: 10px; padding: 12px }
+.copySource strong { overflow-wrap: anywhere }
+.rowBadge {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: inline-grid;
+  place-items: center;
+}
+.versionTag {
+  font-size: 11px;
+  border: 1px solid var(--lib-edge);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 740px) {
+  #graphRows .rowBadge { display: none }
+  #graphRows .libraryEntry { flex-wrap: wrap; gap: 5px }
+}
+#graphPreview { overflow-wrap: anywhere; min-width: 0 }
+#graphPreview h3 { font-size: 18px; font-weight: 650; letter-spacing: -.3px; line-height: 1.25 }
+#graphPreview p { margin: 6px 0 12px }
+#graphPreview .sampleSummary { color: var(--lib-ink); line-height: 1.5 }
+#graphPreview label { display: block; margin-top: 12px }
+#graphPreview select { width: 100%; min-width: 0; text-overflow: ellipsis }
+#graphPreview small { color: var(--lib-muted) }
+#graphPreview .portList, #graphPreview .singleVer {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 12px;
+}
+#graphPreview .portList > b {
+  flex: 0 0 28px;
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--lib-muted);
+}
+#graphPreview .portList > div { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0 }
+#graphPreview .portList span {
+  display: inline-block;
+  padding: 3px 7px;
+  background: var(--lib-base);
+  border: 1px solid var(--lib-edge);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+#graphPreview .portList em { color: var(--lib-muted); font-style: normal; font-size: 11px }
+#graphPreview .graphID { font-size: 12px; color: var(--lib-muted); margin: 10px 0 }
+#graphPreview .graphID summary { color: var(--lib-accent) }
+dialog.graphPicker {
+  width: min(860px, 95vw);
+  padding: clamp(12px, 3vw, 22px);
+  background: var(--lib-base);
+  color: var(--lib-ink);
+  border-color: var(--lib-edge);
+  overflow: auto;
+  scroll-padding: 8px;
+}
+.graphPicker .findGraphs, .graphPicker .graphFooter, #graphFilters {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.graphPicker .graphQuery {
+  position: relative;
+  min-width: 0;
+  flex: 1 1 18rem;
+}
+.graphQuery svg {
+  color: var(--lib-muted);
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+#graphSearch {
+  margin: 0;
+  border-radius: 10px;
+  padding: 10px 12px 10px 38px;
+  font-size: 14px;
+  appearance: none;
+  background: var(--lib-panel);
+  color: var(--lib-ink);
+  border-color: var(--lib-edge);
+}
+#graphSearch::placeholder { color: var(--lib-muted); opacity: 1 }
+#graphSearch:focus { border-color: var(--lib-accent) }
+#graphFilters { margin: 12px 0 14px }
+#graphFilters button {
+  color: var(--lib-muted);
+  font-size: 12px;
+  padding-inline: 10px;
+}
+#graphFilters button[aria-pressed=true] {
+  color: var(--lib-accent);
+  background: var(--lib-selected);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.graphPicker :is(.findGraphs, .graphFooter, #graphFilters) button, #resetFind {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.graphPicker .findGraphs button, .graphPicker .graphFooter button {
+  min-height: 40px;
+  color: var(--lib-ink);
+  background: var(--lib-panel);
+  border-color: var(--lib-edge);
+}
+.graphPicker .graphFooter .quiet, #resetFind {
+  color: var(--lib-accent);
+  border-color: transparent;
+  background: transparent;
+}
+.graphPicker :is(.findGraphs, .graphFooter, #graphFilters) button:enabled:hover,
+#resetFind:hover {
+  color: var(--lib-ink);
+  background: var(--lib-selected);
+  border-color: var(--lib-accent);
+}
+.graphPicker .graphFooter button.primary {
+  background: var(--lib-accent);
+  color: var(--on-accent);
+  border-color: var(--lib-accent);
+}
+.graphPicker .graphFooter { margin-top: 16px }
+.graphPicker .loopHint { margin: 10px 0; font-size: 13px }
+.loopHint p { margin: 0 0 8px }
+.loopHint .row { gap: 6px 12px }
+.loopHint small { flex: 1 1 15rem; font-size: 12px; line-height: 1.4 }
+@media (min-width: 641px) { .graphPicker .loopHint + .graphBrowser { height: clamp(192px, 100vh - 390px, 400px) } }
+.graphPicker .graphBrowser {
+  display: grid;
+  grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: clamp(260px, 48vh, 476px);
+  border: 1px solid var(--lib-edge);
+  border-radius: 13px;
+  overflow: hidden;
+}
+.graphPicker .graphResults {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+#graphRows, #graphPreview {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  scroll-padding: 6px;
+}
+#graphRows { height: 100%; padding: 6px }
+#graphPreview {
+  padding: clamp(12px, 2vw, 20px);
+  border-inline-start: 1px solid var(--lib-edge);
+  background: var(--lib-panel);
+}
+#graphStatus { margin: 16px 12px 10px }
+#graphStatus:has(+ #graphRows:not([hidden])) {
+  position: absolute;
+  margin: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+#resetFind { margin: 0 12px 16px; max-width: calc(100% - 24px) }
+.graphPicker :focus-visible, .graphPicker #graphSearch:focus-visible {
+  outline: 2px solid var(--lib-accent);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .graphPicker :focus-visible, .graphPicker #graphSearch:focus-visible {
+    outline-color: Highlight;
+  }
+}
+@media (max-width: 640px) {
+  .graphPicker .graphBrowser {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    height: auto;
+  }
+  #graphRows { height: auto; max-height: clamp(144px, 32vh, 280px) }
+  #graphPreview { border-inline-start: 0; border-top: 1px solid var(--lib-edge) }
+  #graphPreview:empty, .graphPicker .graphFooter > .grow { display: none }
+  .graphPicker .graphFooter button { flex: 1 1 11rem }
+}
+#graphRows {
+  background: var(--lib-base);
+  color: var(--lib-ink);
+}
+#graphRows .libraryEntry {
+  background: var(--lib-base);
+  border: 1px solid transparent;
+  border-inline-start-width: 3px;
+  color: var(--lib-ink);
+  text-align: start;
+  transition: none;
+}
+#graphRows .libraryEntry + .libraryEntry { margin-block-start: 4px }
+#graphRows .libraryEntry:hover {
+  background: var(--lib-panel);
+  border-color: var(--lib-edge);
+}
+#graphRows .libraryEntry[aria-selected=true] {
+  background: var(--lib-selected);
+  border: 1px solid var(--lib-edge);
+  border-inline-start: 3px solid var(--lib-accent);
+}
+#graphRows .libraryEntry:focus-visible {
+  outline: 2px solid var(--lib-accent);
+  outline-offset: 1px;
+}
+#graphRows .libraryEntry strong,
+#graphRows .libraryEntry[aria-selected=true] strong,
+.copySource strong {
+  color: var(--lib-ink);
+  font-size: 14px;
+  font-weight: 630;
+  line-height: 1.35;
+  letter-spacing: -.012em;
+}
+#graphRows .libraryEntry small,
+.copySource small {
+  color: var(--lib-muted);
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+#graphRows .libraryEntry .entryOrigin {
+  font-size: 11px;
+  letter-spacing: .015em;
+}
+#graphRows .rowBadge,
+.copySource .rowBadge {
+  color: var(--lib-muted);
+  background: var(--lib-panel);
+  border: 1px solid var(--lib-edge);
+}
+#graphRows .libraryEntry[aria-selected=true] .rowBadge,
+.copySource .rowBadge.saved {
+  color: var(--lib-accent);
+  background: var(--lib-base);
+}
+#graphRows .versionTag {
+  color: var(--lib-ink);
+  background: var(--lib-panel);
+  border-color: var(--lib-edge);
+  max-inline-size: 44%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 550;
+  line-height: 1.4;
+}
+#graphRows .libraryEntry[aria-selected=true] .versionTag {
+  background: var(--lib-base);
+  color: var(--lib-ink);
+  border-color: var(--lib-edge);
+}
+.copySource {
+  color: var(--lib-ink);
+  background: var(--lib-panel);
+  border: 1px solid var(--lib-edge);
+}
+.copySource .grow { min-width: 0 }
+@media (max-width: 740px) {
+  #graphRows .libraryEntry > .grow { flex-basis: 100% }
+  #graphRows .versionTag { max-inline-size: 100% }
+}
+@media (forced-colors: active) {
+  #graphRows .libraryEntry[aria-selected=true] { border-inline-start: 3px double Highlight }
+  #graphRows .libraryEntry:focus-visible { outline-color: CanvasText }
+}
+.graphPicker .miniGraph {
+  display:block; width:100%; height:101px; border-radius:10px;
+  background:var(--lib-base); border:1px solid var(--lib-edge);
+}
+.graphPicker .miniGraph path {
+  fill:none; stroke:var(--lib-muted); stroke-width:1.5; stroke-linejoin:round;
+}
+.graphPicker .miniGraph rect[class] {
+  fill:var(--lib-panel); stroke:var(--lib-accent); stroke-width:1.6;
+}
+.graphPicker .miniGraph rect.terminal { fill:var(--lib-accent) }
+.graphPicker .miniGraph text { fill:var(--lib-ink); font-size:13px }
+#graphPreview .graphID summary{cursor:pointer}
+#graphPreview .graphID code{display:block;overflow-wrap:anywhere;user-select:text;margin-top:5px}
+#graphPreview .singleVer{flex-wrap:wrap;overflow-wrap:anywhere}
+#graphPreview .snapshotChange {
+  margin-top: 10px;
+  border-inline-start: 2px solid var(--lib-accent);
+  padding-inline-start: 9px;
+  color: var(--lib-ink);
+  font-weight: 550;
+}
+#graphPreview .snapshotChange small {
+  display: block;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+#graphPreview :is(#versionPick, .graphID small) { font-variant-numeric: tabular-nums }
+#graphPreview .graphID :is(strong, small) { display: block; margin-top: 4px }
+#graphPreview .graphID strong { margin-top: 10px; color: var(--lib-ink) }
+#graphPreview .graphID code { direction: ltr; unicode-bidi: isolate }
+
+#graphPreview .snapshotChoices {border:0;min-width:0;padding:0;margin:12px 0 0}
+#graphPreview .snapshotChoices legend {padding:0;color:var(--lib-ink);font-weight:600}
+#graphPreview .snapshotChoices label {
+  display:flex;gap:9px;align-items:flex-start;margin:6px 0 0;padding:9px;
+  border:1px solid var(--lib-edge);border-radius:9px;background:var(--lib-base);
+  color:var(--lib-ink);cursor:pointer;font-size:13px;font-variant-numeric:tabular-nums
+}
+#graphPreview .snapshotChoices input {width:16px;height:16px;margin:2px 0 0;flex:none;accent-color:var(--lib-accent)}
+#graphPreview .snapshotChoices label:has(:checked) {border-color:var(--lib-accent);background:var(--lib-selected)}
+#graphPreview .snapshotChoices label:focus-within {outline:2px solid var(--lib-accent);outline-offset:1px}
+
+#graphPreview #snapshotOptions {
+  position:relative;max-height:clamp(140px,27vh,240px);overflow:auto;
+  padding:4px;scroll-padding:6px;scrollbar-gutter:stable
+}
+#graphPreview .snapshotChoices label:first-child {margin-top:0}
+#graphPreview .snapshotChoices span {min-width:0;overflow-wrap:anywhere}
+#graphPreview .snapshotChoices small {display:block;margin-top:3px}
+
+.graphPicker .graphSourcesBar {justify-content:space-between;flex-wrap:wrap;gap:4px}
+.graphPicker .graphFooter #deleteGraph {color:var(--bad,#dc644f);background:transparent;border-color:transparent}
+.graphPicker .graphFooter #deleteGraph:enabled:hover {border-color:currentColor}
+#graphReceipt {display:flex;align-items:center;gap:8px;margin-top:10px;background:var(--wash);border-radius:10px;padding:8px 12px}
+#graphReceipt[hidden],.graphPicker #deleteGraph[hidden] {display:none}
+dialog.graphRemoval {
+  width:min(540px,92vw);height:fit-content;max-height:min(720px,88vh);padding:0;
+  background:var(--lib-base);border:1px solid var(--lib-edge);color:var(--lib-ink);overflow:hidden;
+}
+dialog.graphRemoval[open] {display:flex;flex-direction:column}
+.graphRemoval h2 {font-size:20px;margin:0;line-height:1.3;padding:18px 20px 14px}
+.graphRemoval .binBody {overflow:auto;overscroll-behavior:contain;padding:0 20px 12px;line-height:1.45;overflow-wrap:anywhere}
+.graphRemoval .binBody p {margin:0 0 12px}
+.graphRemoval .binCard {padding:12px 14px;border:1px solid var(--lib-edge);border-radius:12px;margin-bottom:14px}
+.graphRemoval .binIdentity {display:flex;gap:3px 10px;flex-wrap:wrap;align-items:baseline;min-width:0}
+.graphRemoval .binIdentity strong {flex:1 1 auto;overflow-wrap:anywhere;min-width:0}
+.graphRemoval .binIdentity span {color:var(--lib-muted);font-size:13px}
+.graphRemoval .binIdentity details {flex-basis:100%;min-width:0;margin:0;padding:0;border:0}
+.graphRemoval .binIdentity summary {text-transform:none;letter-spacing:0;color:var(--lib-muted);font-size:12px;padding:4px 0}
+.graphRemoval .binIdentity code {font-size:12px;overflow-wrap:anywhere;white-space:normal}
+.graphRemoval .binAll {display:flex;align-items:center;gap:9px;margin:10px 0;font-weight:600;cursor:pointer}
+.graphRemoval .binAll input {flex:none;margin:0;width:17px;height:17px}
+.graphRemoval .binSiblings {border-inline-start:2px solid var(--lib-edge);padding-inline-start:14px;margin:0 0 14px 8px}
+.graphRemoval .binSiblings .binIdentity {padding-block:5px;font-size:13px}
+.graphRemoval .binRow {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding-top:10px;margin-top:8px;border-top:1px solid var(--lib-edge)}
+.graphRemoval footer {padding:14px 20px;border-top:1px solid var(--lib-edge)}
+.graphRemoval footer .row {flex-wrap:wrap;gap:8px}
+.graphRemoval footer button {white-space:normal;overflow-wrap:anywhere;min-height:40px}
+.graphRemoval #confirmDeleteGraph:enabled {border:1px solid currentColor}
+.graphRemoval .muted {font-size:13px;color:var(--lib-muted)}
+@media(max-width:640px){
+  .graphPicker .graphSourcesBar {gap:0}
+  .graphPicker #deletedGraphs {margin-inline-start:auto}
+}
+
+/* Opening a version and preparing a run are independent decisions. */
+dialog.graphPicker:has(#browseStore) {width:min(970px,96vw)}
+.graphPicker:has(#browseStore) .graphBrowser {
+  grid-template-columns:minmax(0, .92fr) minmax(0, 1.08fr);
+}
+@media (min-width:641px) {
+  .graphPicker:has(#browseStore) .graphBrowser {height:clamp(245px,calc(100vh - 326px),535px)}
+}
+#favoritesOnly {display:flex;align-items:center;gap:7px;margin:0;padding:8px;cursor:pointer;color:var(--lib-muted)}
+#favoritesOnly input {width:16px;height:16px;margin:0;accent-color:var(--lib-accent)}
+.libHeading {display:flex;gap:10px;align-items:center;justify-content:space-between}
+.libHeading h3 {margin:0;min-width:0}
+#libStar {color:var(--lib-accent);font-size:21px;border-radius:50%;width:34px;flex:none}
+#libStar[aria-pressed=true] {background:var(--lib-selected);border-color:var(--lib-edge)}
+#graphPreview .libActions {gap:6px;margin:12px 0}
+.libActions button {white-space:normal;overflow-wrap:anywhere;min-height:36px;max-width:100%}
+#graphPreview .libActions .quiet,.libOrigins summary,.libPins summary {color:var(--lib-accent)}
+#graphPreview .libNote {font-size:12px;line-height:1.5;color:var(--lib-muted)}
+#graphPreview .libScope {font-size:13px;font-weight:500;color:var(--lib-muted);margin-top:4px}
+.libExample,.libResources {display:grid;gap:4px;padding:13px 15px;margin:12px 0;background:var(--lib-base);border:1px solid var(--lib-edge);border-radius:11px}
+.libExample strong,.libResources strong {font-size:12px;font-weight:590;color:var(--lib-muted)}
+.libExample code,.libExample samp,.libResources pre,.libPins code,.libOrigins code {white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font-size:12px;line-height:1.5;min-width:0}
+#graphPreview .libResources pre {margin:0;background:transparent;padding:0;border:0;color:var(--lib-ink)}
+.libExample strong:not(:first-child),.libResources strong:not(:first-child) {margin-top:7px}
+.libExample samp {font-weight:600;color:var(--lib-ink)}
+#libReadiness:not(:empty) {display:block;color:var(--lib-ink);padding:8px;background:var(--lib-selected);border-radius:6px;line-height:1.5}
+.libraryHistory {padding:10px 12px;margin:12px 0;background:var(--wash);border-radius:10px;overflow-wrap:anywhere}
+.libraryHistory small {display:block;margin-top:2px}
+.libraryHistory button {margin:5px 0 0 -9px;color:var(--blue)}
+@media (max-width:640px) {
+  .graphPicker:has(#browseStore) .graphBrowser {grid-template-columns:minmax(0,1fr)}
+  #graphFilters {gap:2px;margin-block:6px}
+  #graphFilters button {padding-inline:7px}
+  .graphPicker .findGraphs {gap:4px}
+  .graphPicker .findGraphs button {font-size:12px;padding-inline:6px}
+  .graphPicker:has(#browseStore) .graphQuery {flex-basis:100%}
+  .graphPicker:has(#browseStore) #graphRows {max-height:clamp(104px,24vh,230px)}
+  #graphPreview .libActions {align-items:stretch}
+  #graphPreview .libActions button {flex:auto}
+}

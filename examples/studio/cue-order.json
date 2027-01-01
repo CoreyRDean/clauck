@@ -1,0 +1,196 @@
+{
+  "format": 1,
+  "version": "1.0.0",
+  "name": "Check rehearsal cues",
+  "nodes": [
+    {
+      "id": "planned",
+      "label": "Planned cue IDs",
+      "kind": "input",
+      "x": 60,
+      "y": 55,
+      "out": "array",
+      "config": {}
+    },
+    {
+      "id": "actual",
+      "label": "Rehearsed cue IDs",
+      "kind": "input",
+      "x": 60,
+      "y": 495,
+      "out": "array",
+      "config": {}
+    },
+    {
+      "id": "plan",
+      "label": "Require a cue list",
+      "kind": "check",
+      "x": 330,
+      "y": 55,
+      "out": "array",
+      "config": {
+        "op": "nonempty",
+        "arg": ""
+      }
+    },
+    {
+      "id": "expected",
+      "label": "Count planned cues",
+      "kind": "script",
+      "x": 600,
+      "y": 55,
+      "out": "number",
+      "config": {
+        "op": "count",
+        "arg": ""
+      }
+    },
+    {
+      "id": "matches",
+      "label": "Compare exact order",
+      "kind": "script",
+      "x": 600,
+      "y": 275,
+      "out": "boolean",
+      "config": {
+        "op": "program",
+        "arg": "{\"version\":1,\"steps\":[{\"let\":\"same\",\"op\":\"equals\",\"args\":[\"plan\",\"actual\"],\"type\":\"boolean\"}],\"result\":\"same\"}"
+      }
+    },
+    {
+      "id": "observed",
+      "label": "Count rehearsed cues",
+      "kind": "script",
+      "x": 600,
+      "y": 495,
+      "out": "number",
+      "config": {
+        "op": "count",
+        "arg": ""
+      }
+    },
+    {
+      "id": "aligned",
+      "label": "Confirm cue order",
+      "kind": "script",
+      "x": 870,
+      "y": 115,
+      "out": "text",
+      "config": {
+        "op": "template",
+        "arg": "All {expected} cues match in order."
+      }
+    },
+    {
+      "id": "different",
+      "label": "Flag a discrepancy",
+      "kind": "script",
+      "x": 870,
+      "y": 435,
+      "out": "text",
+      "config": {
+        "op": "template",
+        "arg": "Check the cue IDs and order. Planned {expected}, rehearsed {observed}."
+      }
+    },
+    {
+      "id": "report",
+      "label": "Rehearsal result",
+      "kind": "script",
+      "x": 1140,
+      "y": 275,
+      "out": "text",
+      "config": {
+        "op": "join",
+        "arg": "\n"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "planned",
+      "to": "plan",
+      "port": "planned",
+      "type": "array",
+      "when": "always"
+    },
+    {
+      "from": "plan",
+      "to": "expected",
+      "port": "plan",
+      "type": "array",
+      "when": "always"
+    },
+    {
+      "from": "plan",
+      "to": "matches",
+      "port": "plan",
+      "type": "array",
+      "when": "always"
+    },
+    {
+      "from": "actual",
+      "to": "matches",
+      "port": "actual",
+      "type": "array",
+      "when": "always"
+    },
+    {
+      "from": "actual",
+      "to": "observed",
+      "port": "actual",
+      "type": "array",
+      "when": "always"
+    },
+    {
+      "from": "expected",
+      "to": "aligned",
+      "port": "expected",
+      "type": "number",
+      "when": "always"
+    },
+    {
+      "from": "matches",
+      "to": "aligned",
+      "port": "matches",
+      "type": "boolean",
+      "when": "only-true"
+    },
+    {
+      "from": "matches",
+      "to": "different",
+      "port": "matches",
+      "type": "boolean",
+      "when": "only-false"
+    },
+    {
+      "from": "expected",
+      "to": "different",
+      "port": "expected",
+      "type": "number",
+      "when": "always"
+    },
+    {
+      "from": "observed",
+      "to": "different",
+      "port": "observed",
+      "type": "number",
+      "when": "always"
+    },
+    {
+      "from": "aligned",
+      "to": "report",
+      "port": "aligned",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "different",
+      "to": "report",
+      "port": "different",
+      "type": "text",
+      "when": "always"
+    }
+  ],
+  "packages": {}
+}
