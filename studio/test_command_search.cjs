@@ -11,10 +11,10 @@ const command = (label, keywords=[], group='Graph') => ({
 });
 const entries = [
   command('Run graph',['start','execute']), command('Save graph'),
-  command('Make a Copy'), command('Validate'), command('Fit graph'),
-  command('Add node'), command('Open Inbox', [], 'View'), command('Show runs', [], 'View'),
-  command('Café total',['cafe_total','value'],'Go to node'),
-  command('Validate graph',['verify','check'],'Go to node')
+  command('Make a Copy'), command('Validate'), command('Fit Cycle'),
+  command('Add Cog'), command('Open Inbox', [], 'View'), command('Show runs', [], 'View'),
+  command('Café total',['cafe_total','value'],'Go to Cog'),
+  command('Validate graph',['verify','check'],'Go to Cog')
 ];
 function matches(query,items=entries){
   return Array.from(results(items,query)).flatMap(group=>Array.from(group,x=>x.entry));
@@ -35,10 +35,11 @@ assert.deepEqual(matches('save as',[entries[1]]),[]);
 assert.deepEqual(matches('save as run'),[]);
 
 for(const [label,query] of [
-  ['New graph','start from scratch'],['New graph','blank'],['Get started','how to start'],['Show runs','past runs'],['Open graphs','my graphs'],
-  ['Cycle Library','reusable steps'],['Schedules','scheduled runs'],['Settings','preferences'],
-  ['Arrange graph','auto layout'],['Import Markdown','import md'],
-  ['Go to workflow builder','describe a workflow'],['Make a copy','save as']
+  ['New Cycle','start from scratch'],['New Cycle','blank'],['Get started','how to start'],['Show runs','past runs'],['Open graphs','my graphs'],
+  ['Cycle Library','reusable steps'],['Package sources','cycle library'],['Open Library','my graphs'],['Open Library','saved cogs'],['Schedules','scheduled runs'],['Settings','preferences'],
+  ['Arrange Cycle','auto layout'],['Import Markdown','import md'],
+  ['Go to Smith','describe a workflow'],['Go to Smith','Go to workflow builder'],['Go to Smith','Builder'],
+  ['Arrange Cycle','Arrange graph'],['New Cycle','New graph'],['Fit Cycle','Fit graph'],['Add Cog','Add node'],['Make a copy','save as']
 ]){
   const target=command(label);
   const unrelated=command('Run',query.split(' '));

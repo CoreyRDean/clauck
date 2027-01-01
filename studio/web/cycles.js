@@ -2,7 +2,7 @@
 // Local versions are immutable. The origin pin, not a display name, identifies an update.
 const CycleEditor=(()=>{
   let branch=null, generation=0, versions=new Map();
-  const sinks=g=>g.nodes.filter(n=>!g.edges.some(e=>e.from===n.id));
+  const sinks=g=>g.nodes.filter(n=>n.kind!=='halt'&&!g.edges.some(e=>e.from===n.id));
   const outputOf=g=>{const ends=sinks(g);return ends.length===1?ends[0].out:'object';};
   function ports(n,g=graph){
     const child=pinned(n)?g.packages[n.config.pin]:null;
@@ -19,7 +19,7 @@ const CycleEditor=(()=>{
     const child=g.packages?.[source.config?.pin];
     if(!child?.nodes||!child.edges) return null;
     const internal=new Set(child.edges.map(edge=>edge.from));
-    const outputs=child.nodes.filter(step=>!internal.has(step.id));
+    const outputs=child.nodes.filter(step=>step.kind!=='halt'&&!internal.has(step.id));
     const output=outputs.find(step=>step.id===n.id);
     if(!output||output.out!==n.out||source.out!==(outputs.length>1?'object':output.out)) return null;
     if(wire.outlet!==(outputs.length>1?output.id:undefined)) return null;
@@ -100,7 +100,7 @@ const CycleEditor=(()=>{
     const updates=next(n), pc=ports(n);
     const version=pinned(n)&&graph.packages[n.config.pin]?.version;
     const interfaceInfo=pinned(n)?`<div class="portSummary">${version?`v${esc(version)} · `:''}${pc.ins.length} in · ${pc.outs.length} out</div>`:'';
-    return `${updates&&!locked?button('reviewUpdate','Review update · v'+updates.version,'updateAction'):''}${interfaceInfo}`;
+    return `${updates&&!locked?button('reviewUpdate','Review update · v'+updates.version,'updateAction'):''}${interfaceInfo}${pinned(n)&&n.config.limit!==0?globalThis.HaltUI?.notice(graph.packages[n.config.pin])||'':''}`;
   }
   function mount(n){
     if($('retryRepair')) click('retryRepair',()=>{if(finishInspectorEdit()&&node(n.id)===n) return track();});
@@ -187,10 +187,11 @@ const CycleEditor=(()=>{
       <h2>${esc(child.name)}</h2><p>${report.steps} ${report.steps===1?'step moves':'steps move'} into this Cycle.
       <b>${esc(graph.name)}</b> will use a pinned version.</p>
       ${returns}
+      ${globalThis.HaltUI?.notice(child)||''}
       ${describe(report.ports)}
-      <p>${report.effects.length?'Requests inference when run.':'Runs without inference.'} Saving grants no permissions.</p>
+      <p>${report.effects.includes('inference')?'Requests inference when run.':'Runs without inference.'} Saving grants no permissions.</p>
       <details><summary>Steps and exact definition</summary>${showData(child)}</details>
-      <p>Undo restores this parent. The new Cycle remains in Graphs for reuse.</p>
+      <p>Undo restores this parent. The new Cycle remains in Library for reuse.</p>
       <div class="row wrap">${button('adjustCycle','Edit selection','')}<span class="grow"></span>${button('createCycle','Save & collapse','primary')}</div>`);
     click('adjustCycle',closeModal);
     click('createCycle',async()=>{
@@ -215,6 +216,11 @@ const CycleEditor=(()=>{
   function editNext(){
     if(!locked||snapshot||!parents.length||parents.at(-1).locked) return;
     const pin=node(parents.at(-1).selection,parents.at(-1).graph).config.pin;
+    if(globalThis.CogShelf?.known(pin)){
+      leaveChild();
+      if(!locked&&current()?.config.pin===pin)return CogShelf.openSaved(pin);
+      return;
+    }
     if(versions.get(pin)?.length) throw Error('A later version already exists. Review it in the parent first.');
     edition=copy(graph);
     graph=copy(graph);
@@ -250,8 +256,8 @@ const CycleEditor=(()=>{
       `<option ${current===id?'selected':''} value="${esc(id)}">${esc(label)}</option>`).join('')}</select></label>`;
   }
   function allowGraphEdit(){
-    if(preparingBuilder||$('send')?.disabled) throw Error('Wait for the builder to finish.');
-    return !(proposal||builderUpdate)||confirm('Discard the pending builder proposal or repair request and change this draft?');
+    if(preparingBuilder||$('send')?.disabled) throw Error('Wait for Smith to finish.');
+    return !(proposal||builderUpdate)||confirm('Discard the pending Smith proposal or repair request and change this draft?');
   }
   const routeName=e=>e.from+(e.outlet?'.'+e.outlet:'')+' → '+e.to+'.'+e.port;
   function wireImpact(base,result,old,candidate){
@@ -356,10 +362,11 @@ const CycleEditor=(()=>{
     if(saving) throw Error('Wait for the save to finish, then review the update.');
     if(repair) throw Error('Finish or undo the current repair first.');
     const scope=epoch,rev=revision,id=n.id,previous=n.config.pin,base=copy(graph);
+    const updateTitle=globalThis.CogShelf?.known(previous)?'Review Cog update':'Review Cycle update';
     const switching=!!$('chooseVersion');
     const unchanged=()=>scope===epoch&&rev===revision&&!locked&&!snapshot&&!saving&&!repair&&node(id)?.config.pin===previous&&same(graph,base);
     // Replacing the old controls also discards consent for the old port mapping.
-    modal('Review Cycle update',`<p role="status">Checking connections for ${esc(id)}…</p>${button('cancelUpdate','Keep current')}`);
+    modal(updateTitle,`<p role="status">Checking connections for ${esc(id)}…</p>${button('cancelUpdate','Keep current')}`);
     const pending=$('cancelUpdate');
     const reviewing=()=>pending.isConnected&&$('modal').open;
     click('cancelUpdate',closeModal);
@@ -388,10 +395,11 @@ const CycleEditor=(()=>{
     const warnings=result.changes.map(message=>
       (result.error||n.kind==='repeat'&&n.config.limit===0)&&message.startsWith('The same wire will feed')?
         'The child input changed. Check its intended use before continuing.':message);
-    modal('Review Cycle update',`<div class="row wrap updateHeading">
+    modal(updateTitle,`<div class="row wrap updateHeading">
       <div class="grow"><div class="kicker">${esc(id)} · only this instance</div><h2>${esc(old.name)}</h2></div>
       <b>v${esc(result.fromVersion)} → v${esc(result.toVersion)}</b>
       ${chain.length>1?field('chooseVersion','Update to',pin,chain.map(v=>v.pin)):''}</div>
+      ${globalThis.HaltUI?.notice(candidate)||''}
       ${impact.html}
       <div class="updateChecks">${verdict}${consent?'<div class="broken">'+warnings.map(x=>'<p>'+esc(x)+'</p>').join('')+
         '<label><input type="checkbox" id="acceptPorts"> I checked how these values will be used</label></div>':''}</div>
@@ -422,7 +430,7 @@ const CycleEditor=(()=>{
     }
     if(result.error) click('askRepair',()=>{
       check();
-      if(preparingBuilder||$('send').disabled) throw Error('Wait for the builder to finish.');
+      if(preparingBuilder||$('send').disabled) throw Error('Wait for Smith to finish.');
       if((proposal||builderUpdate||messages.length||$('intent').value)&&
         !confirm('Replace the current conversation, proposal and request with a Codex repair draft? Nothing will be sent.')) return;
       closeModal();
@@ -483,32 +491,44 @@ const CycleEditor=(()=>{
   }
   // Keep the saved-run fork separate. This menu is for editable steps only.
   let dismissMenu,menuVersion=0;
-  function actions(e,id){
+  function actions(e,id,index){
     e.preventDefault();
     if(e.repeat||e.isComposing||locked||snapshot||drag||$('modal').open||!finishInspectorEdit()) return;
     dismissMenu?.();
-    const anchor=e.target.closest('[data-node]'),surface=e.target.closest('#stage,#outline');
-    const step=node(id);
-    if(!step||!anchor?.isConnected||!surface) return;
+    const wire=index!==undefined,comments=globalThis.CanvasComments;
+    const room=globalThis.CanvasRoom;
+    const ground=!wire&&!id&&room?.expanded;
+    const spot=ground?room.location(e):null;
+    if(ground&&!spot) return notify('Choose a point closer to the Cycle.');
+    const surface=e.target.closest('#stage,#outline');
+    const anchor=ground?surface:e.target.closest(wire?'[data-edge]':'[data-node]');
+    const step=ground?graph:wire?graph.edges[index]:node(id);
+    if(!step||!anchor?.isConnected||!surface||(wire&&!comments)) return;
+    const target=wire?{kind:'edge',...step}:{kind:'node',id};
+    const title=ground?'Canvas':wire?comments.label(target):step.label;
     if(branch) return notify('Finish or cancel packaging before choosing another action.');
-    const scope=epoch,rev=revision,version=++menuVersion;
+    const scope=epoch,rev=revision,version=++menuVersion,layout=room?.expanded;
     const current=()=>version===menuVersion&&scope===epoch&&rev===revision&&
-      !locked&&!snapshot&&!branch&&node(id)===step;
-    const blocked=parents.length?'Return to the main graph first.':repair?'Repair the graph first.':'';
+      !locked&&!snapshot&&!branch&&layout===room?.expanded&&(ground?graph:wire?graph.edges[index]:node(id))===step;
+    const blocked=parents.length?'Return to the main Cycle first.':repair?'Repair the Cycle first.':'';
     const noBranch=saving?'Wait for the save to finish.':
-      step.kind==='input'&&!graph.edges.some(edge=>edge.from===id)?'Connect a step to this input first.':'';
-    const items=[
+      step.kind==='input'&&!graph.edges.some(edge=>edge.from===id)?'Connect a Cog to this input first.':'';
+    const items=ground?[['plus','Add Cog','Place the Cog here.',!saving,()=>room.drawer(spot)]]:wire?[]:[
       ['play','Run to here',blocked||'Review inputs and permissions for a new run.',!blocked,
         ()=>showRunSheet(copy(graph),null,{id,current})],
       ['check','Try this step safely',blocked||'Use samples without model calls or a new run.',
         !!globalThis.Rehearsal?.available(),()=>Rehearsal.open(id)],
-      ['cycle','Package a branch',noBranch||'Choose steps to reuse in a Cycle.',!noBranch,()=>begin(id)]
+      ['cycle','Package a branch',noBranch||'Choose Cogs to reuse in a Cycle.',!noBranch,()=>begin(id)]
     ];
+    if(layout&&!ground) items.unshift(['sliders','Inspect',wire?'Edit this connection.':'Edit this Cog beside the canvas.',
+      true,()=>room.inspect(wire?index:id)]);
+    if(comments&&!ground) items.push(['comment','Add comment','Private to this Cycle version.',true,
+      ()=>comments.open(target,anchor)]);
     const menu=document.createElement('div');
     menu.id='nodeActions';
     menu.setAttribute('role','menu');
-    menu.setAttribute('aria-label','Actions for '+step.label);
-    menu.innerHTML='<div class="cut" aria-hidden="true">'+esc(step.label)+'</div>'+
+    menu.setAttribute('aria-label','Actions for '+title);
+    menu.innerHTML='<div class="cut" aria-hidden="true">'+esc(title)+'</div>'+
       items.map(([symbol,label,hint,enabled],i)=>
         '<button type="button" role="menuitem" tabindex="-1" aria-label="'+label+'" aria-describedby="actionHint'+i+'" aria-disabled="'+!enabled+'">'+
         icon(symbol,17)+'<span>'+label+'<small id="actionHint'+i+'">'+hint+'</small></span></button>').join('');
@@ -519,8 +539,9 @@ const CycleEditor=(()=>{
     const right=Math.min(innerWidth,bounds.right)-4,bottom=Math.min(innerHeight,bounds.bottom)-4;
     menu.style.maxWidth=Math.max(1,right-x)+'px';
     menu.style.maxHeight=Math.max(1,bottom-y)+'px';
-    menu.style.left=Math.max(x,Math.min(keyboard?card.left+16:e.clientX,right-menu.offsetWidth))+'px';
-    menu.style.top=Math.max(y,Math.min(keyboard?card.top+24:e.clientY,bottom-menu.offsetHeight))+'px';
+    const where=spot|| (keyboard?{clientX:card.left+16,clientY:card.top+24}:e);
+    menu.style.left=Math.max(x,Math.min(where.clientX,right-menu.offsetWidth))+'px';
+    menu.style.top=Math.max(y,Math.min(where.clientY,bottom-menu.offsetHeight))+'px';
 
     const buttons=[...menu.querySelectorAll('button')],events=new AbortController();
     function close(restore=false){
@@ -564,6 +585,9 @@ const CycleEditor=(()=>{
       el.oncontextmenu=guard(e=>{
         const id=e.target.closest('[data-node]')?.dataset.node;
         if(id&&locked&&snapshot) return forkContext(e,id);
+        const index=e.target.closest('[data-edge]')?.dataset.edge;
+        if(!locked&&index!==undefined) return actions(e,null,Number(index));
+        if(!id&&!locked&&globalThis.CanvasRoom?.expanded&&el===$('stage')&&!e.target.closest('[data-return]')) return actions(e,null);
         if(!id||locked) return;
         return actions(e,id);
       });

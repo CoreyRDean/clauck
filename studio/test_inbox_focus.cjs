@@ -20,7 +20,8 @@ function $(id){
   return elements.get(id);
 }
 let race=false, stale=false, moved=false, offline=false, success=false, submissions=0;
-async function api(op){
+let lastAction;
+async function api(op,data){
   if(op==='decision') return view;
   if(op==='inbox'&&race){
     race=false;
@@ -31,6 +32,7 @@ async function api(op){
   if(op==='inbox'&&offline) throw Error('Offline');
   if(op==='inbox') return {items:stale?[]:[ticket],warnings:[]};
   assert.equal(op,'action');
+  lastAction=data;
   submissions++;
   if(success){stale=true;return {};}
   if(moved) $('allTickets').focus();
@@ -50,12 +52,13 @@ async function check(){
   focused('heading');
   for(const id of ['reviewAnswers','decline','revise']){
     await activate(id);
-    focused(id==='revise'?'note':'reviewTitle');
+    focused(id==='revise'?'revisionNote':'reviewTitle');
     if(id==='revise'){
       $('notes').open=false;
+      $('note').value='This private comment must not authorize a revision.';
       await assert.rejects(activate('confirmAction'),/Describe the change/);
-      assert.ok($('notes').open);
-      focused('note');
+      assert.equal($('notes').open,false);
+      focused('revisionNote');
     }
     await activate('editAnswers');
     focused(id);
@@ -95,6 +98,28 @@ async function check(){
   assert.equal(submissions,5);
   assert.equal($('modal').open,false);
   focused('inbox');
+  assert.equal(lastAction.extraRevision,undefined);
+  elements.clear();
+  stale=false;
+  delete view.expiresAt;
+  Object.assign(view,{canRevise:false,extraRevision:'exact-offer',revisionCount:2});
+  await inbox.open(ticket);
+  await activate('revise');
+  assert.match($('reviewDetails').innerHTML,/2 revisions/);
+  assert.match($('reviewDetails').innerHTML,/attempt limit and permissions stay the same/);
+  assert.equal($('confirmAction').textContent,'Allow 1 more revision');
+  await activate('editAnswers');
+  assert.equal(submissions,5);
+  await activate('revise');
+  $('note').value='private';
+  $('revisionNote').value='Check the draft again';
+  await activate('confirmAction');
+  assert.equal(lastAction.command,'revise');
+  assert.equal(lastAction.note,'Check the draft again');
+  assert.ok(!JSON.stringify(lastAction).includes('private'));
+  assert.equal(lastAction.extraRevision,'exact-offer');
+  assert.equal(lastAction.token,ticket.token);
+  assert.equal(submissions,6);
   console.log('Decision focus checks passed');
 }
 check().catch(error=>{console.error(error);process.exitCode=1;});

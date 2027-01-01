@@ -1,0 +1,58 @@
+#routePreview {
+  width:min(1050px,96vw); max-width:96vw; height:min(800px,90vh); max-height:90vh;
+  padding:0; overflow:hidden; background:var(--surface,#fff); overflow-wrap:anywhere;
+}
+#routePreview[open] { display:flex; flex-direction:column }
+#routePreview [hidden] { display:none!important }
+#routePreview :is(h2,h3,p,label,ol,fieldset) { margin:0 }
+#routePreview .rpTop,#routePreview .rpTools,#routePreview .rpRow {
+  display:flex; justify-content:space-between; align-items:center; gap:10px
+}
+#routePreview .rpTop { padding:15px 20px; border-bottom:1px solid var(--line) }
+#routePreview :is(#rpClose,#rpPin) { border:1px solid var(--line) }
+#routePreview #rpMessage { padding:9px 20px; background:var(--wash); color:var(--blue); max-height:22vh; overflow:auto }
+#routePreview .rpBody { display:grid; grid-template-rows:minmax(0,1fr); grid-template-columns:minmax(255px,34%) minmax(0,1fr); min-height:0; flex:1 }
+#routePreview :is(.rpSide,.rpResults) { overflow:auto; overscroll-behavior:contain; min-width:0; scroll-padding-block:12px 68px }
+#routePreview .rpSide { border-right:1px solid var(--line); background:var(--canvas) }
+#routePreview fieldset { border:0; min-width:0; padding:16px }
+#routePreview h3:not(:first-child) { margin-top:20px }
+#routePreview label { margin:10px 0 }
+#routePreview textarea { min-height:56px }
+#routePreview details { margin:12px 0; line-height:1.5; font-size:12px }
+#routePreview summary { color:var(--blue); font-weight:550; cursor:pointer }
+#routePreview details p { margin-top:8px }
+#routePreview .rpAnswer>div { padding-left:12px; border-left:2px solid var(--line) }
+#routePreview .rpApply { position:sticky; bottom:0; padding:12px 16px; background:inherit; border-top:1px solid var(--line) }
+#routePreview #rpUpdate { width:100% }
+#routePreview .rpResults { padding:18px 20px }
+#routePreview #rpSummary strong { font-size:16px; letter-spacing:-.2px }
+#routePreview .rpStats { color:var(--muted); margin-top:5px; font-variant-numeric:tabular-nums }
+#routePreview .rpCompare { background:var(--wash); padding:10px 12px; color:var(--blue); border-radius:8px; margin-bottom:12px }
+#routePreview small { display:block; margin-top:3px; line-height:1.45 }
+#routePreview .rpTools { flex-wrap:wrap; margin-bottom:10px }
+#routePreview #rpFilter { width:auto; margin:0 }
+#routePreview .rpWarning { background:var(--warning-bg); padding:10px 14px; border-radius:8px }
+#routePreview .rpWarning,#routePreview .rpWarning :is(summary,p) { color:var(--warning) }
+#routePreview ol { padding:0; list-style:none }
+#routePreview ol li { border-top:1px solid var(--line); padding:12px 4px; line-height:1.55 }
+#routePreview ol li.rpChanged { border-left:3px solid var(--blue); padding-left:10px; background:var(--wash) }
+#routePreview li small { margin:3px 0 }
+#routePreview .rpRow { align-items:baseline; flex-wrap:wrap; gap:4px }
+#routePreview [data-outcome] { color:var(--ok); font-weight:600; font-size:12px }
+#routePreview :is([data-outcome=skip],[data-outcome=stopped]) { color:var(--muted) }
+#routePreview :is([data-outcome=unknown],[data-outcome=hold]) { color:var(--warning) }
+#routePreview :is([data-outcome=failed],[data-outcome=halt],.rpDanger),#routePreview #rpMessage.rpDanger { color:var(--error) }
+@media(max-width:700px) {
+  #routePreview .rpBody { display:block; overflow:auto; overscroll-behavior:contain }
+  #routePreview :is(.rpSide,.rpResults) { overflow:visible }
+  #routePreview .rpSide { border-right:0; border-bottom:1px solid var(--line) }
+  #routePreview .rpApply { position:static }
+  #routePreview .rpResults { padding:14px }
+}
+#routePreview [data-rp-focus] { color:var(--blue); font-size:12px; padding:0 5px; margin:3px 0 0 -5px }
+#routePreview #rpPending { color:var(--muted); text-align:center; margin:auto; max-width:30ch; padding:16px }
+#routePreview #rpFocusEvidence { color:inherit; text-decoration:underline; min-height:28px }
+#routePreview .rpHint { margin:10px 0 6px; font-size:12px }
+#routePreview .rpEvidence { margin:6px 0 0 }
+#routePreview .rpEvidence small { font-size:12px; color:inherit }
+#routePreview .rpEarlier { border-top:1px solid var(--line); margin-top:8px; padding-top:6px }

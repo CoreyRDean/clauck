@@ -6,12 +6,31 @@ from graph import digest
 def cards():
     for make, summary in [
         (meeting, 'Combine a topic, decisions and next steps into one note.'),
+        (chain_calls, 'Pass an item ID from a GET response to a POST request. Both use offline samples.'),
         (practice, 'Repeat a phrase four times on separate lines for handwriting practice.'),
         (returns, 'Find the right shelf for a returned book. Change either answer to true or false.'),
         (review_text, 'Check the pickup location before you finish the notice. Nothing gets posted.'),
     ]:
         graph, inputs = make()
         yield graph, dict(summary=summary, inputs=inputs)
+
+
+def chain_calls():
+    sample = dict(headers={}, auth='', timeout=30, maxBytes=1048576, mock=True)
+    return cycle('Chain API calls', [
+        node('query', 'Search term', 'input', 0),
+        node('lookup', 'Find an item', 'api', 1, out='object', method='GET', body='',
+             url='https://catalog.example.test/search?q={term}',
+             fields={'itemId':dict(path='/items/0/id',type='text')},
+             sample=dict(status=200, body={'items':[{'id':'M-42'}]}), **sample),
+        node('item', 'Read item ID', 'script', 2, op='field', arg='itemId'),
+        node('order', 'Request a sample', 'api', 3, out='object', method='POST', body='itemId',
+             url='https://orders.example.test/samples',
+             fields={'reference':dict(path='/ref',type='text')},
+             sample=dict(status=201, body={'ref':'Sample 142'}), **sample),
+        node('result', 'Read reference', 'script', 4, op='field', arg='reference'),
+    ], [('query','lookup','term'), ('lookup','item'), ('item','order','itemId'), ('order','result')]), {
+        'query':'mint tea'}
 
 
 def meeting():

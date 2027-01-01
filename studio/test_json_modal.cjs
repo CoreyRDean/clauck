@@ -161,6 +161,23 @@ function reopen(expected){
   assert.equal(get('source').value,run('json(graph)'));
   run('closeModal(); past=firstHistory; jsonModal()');
   assert.equal(get('source').value,'\n</textarea>&amp;');
+  // A standalone definition can validate without being eligible for a child pin.
+  const standalone=JSON.stringify({...JSON.parse(original),nodes:[
+    {id:'draft',label:'Draft',kind:'agent',x:0,y:0,out:'object',config:{
+      prompt:'Write a title',fields:['title'],access:{tools:[],instructions:[]},startOnRun:true}}
+  ]});
+  const prior=run('JSON.stringify(graph)');
+  run('parents.push({})');
+  type(standalone);
+  await get('replace').onclick();
+  assert.equal(dialog.open,true);
+  assert.match(get('error').textContent,/Start on run.*top level/);
+  assert.equal(run('JSON.stringify(graph)'),prior);
+  reopen(standalone);
+  run('parents.pop()');
+  await get('replace').onclick();
+  assert.equal(dialog.open,false);
+  assert.equal(run('JSON.stringify(graph)'),standalone);
   assert.ok(calls.every(op=>op==='parse'||op==='validate'));
   console.log('JSON modal retention, discard, stale edit, recovery and isolation passed');
 })();

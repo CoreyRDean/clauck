@@ -135,8 +135,13 @@ class PackagingTests(unittest.TestCase):
         import graph
         import re
         doc = (Path(__file__).parent / 'NODES.md').read_text(encoding='utf-8')
-        _, expr, data, docs = [graph.loads(s) for s in
+        _, program, expr, data, docs = [graph.loads(s) for s in
                                re.findall(r'\x60\x60\x60json\n(.*?)\n\x60\x60\x60', doc, re.S)]
+
+        import local_script
+        local_script.validate(dict(kind='program', out='text', config=program),
+                              dict(heading='text', body='text'))
+        self.assertEqual((program['stdin'], program['argv']), ('body', ['heading']))
 
         def execute(config, values, out='object'):
             return graph.compute(dict(kind='script', out=out, config=config), values)

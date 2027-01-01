@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import engine
 import graph
-import inspection
+import plan_inspection as inspection
 
 
 def _closure(target, dependencies):
@@ -32,7 +32,7 @@ def plan(data):
     scoped = graph.validate(deepcopy(dict(
         source, name=source['name'][:120-len(suffix)] + suffix, nodes=nodes,
         edges=[e for e in source['edges'] if e['to'] in keep],
-        packages={p: g for p, g in source['packages'].items() if p in pins})))
+        packages={p: g for p, g in source['packages'].items() if p in pins})), check_fields=True)
 
     # A named exit can bypass its container. Never run an entire pinned child
     # for one exit when it would also execute unrelated steps or decisions.

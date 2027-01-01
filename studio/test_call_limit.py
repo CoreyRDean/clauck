@@ -43,7 +43,7 @@ class Limits(unittest.TestCase):
         return self.service.create(g or parallel(),self.input,self.grants,call_limit=n)
 
     def test_limit_bounds_and_zero_permits_independent_local_work(self):
-        for n in ('1',False,1.0,-1,100001,{}):
+        for n in ('1',False,1.0,-1,2**53,{}):
             with self.subTest(n=n),self.assertRaises(ValueError):
                 self.create(n)
         rid=self.create(0)
@@ -56,7 +56,7 @@ class Limits(unittest.TestCase):
         self.service.action(rid,'resume')
         self.assertEqual(self.service.advance(rid)['callHold'],hold)
         self.assertFalse(self.calls)
-        for amount in (True,False,1.0,'2',0,-1,100001,None):
+        for amount in (True,False,1.0,'2',0,-1,2**53,None):
             with self.assertRaises(ValueError):
                 self.service.action(rid,'extend',token=hold['token'],add=amount)
         with self.assertRaises(ValueError):
@@ -65,6 +65,30 @@ class Limits(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.service.action(rid,'extend',token=hold['token'],add=1)
         self.assertFalse(self.calls)
+
+    def test_large_caps_round_trip_and_reject_overflow(self):
+        maximum = 2**53 - 1
+        for limit in (100000, 100001, maximum):
+            rid = self.create(limit)
+            reopened = engine.Engine(self.root, self.answer).read(rid)
+            self.assertEqual(reopened['callBudget'], dict(initial=limit, maximum=limit, used=0))
+        self.assertFalse(self.calls)
+        rid = self.create(1)
+        token = self.service.advance(rid)['callHold']['token']
+        with self.assertRaises(ValueError):
+            self.service.action(rid, 'extend', token=token, add=maximum)
+        self.service.action(rid, 'extend', token=token, add=maximum-1)
+        done = engine.Engine(self.root, self.answer).advance(rid)
+        self.assertEqual(done['callBudget'], dict(initial=1, maximum=maximum, used=2))
+        self.assertEqual(len(self.calls), 2)
+        proof = packet.evidence(done)
+        packet.verify(proof, packet.sha(proof))
+        # Even a consistent arithmetic sum must stay in the safe integer range.
+        event = next(e for e in done['events'] if e['event'] == 'extend')
+        event.update(add=maximum, maximum=maximum+1)
+        done['callBudget']['maximum'] = maximum+1
+        with self.assertRaises(ValueError):
+            packet.evidence(done)
 
     def test_saturate_parallel_work_restart_and_duplicate_extension(self):
         rid=self.create(1)

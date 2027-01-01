@@ -92,7 +92,7 @@ def write_held(pending, decision):
     with guard._storage():
         lock = guard.STORE / 'guarded-turn.lock'
         prior = guard._settled_marker(lock)
-        guard._require(prior['version'] == 1 and prior['status'] == 'pending'
+        guard._require(not guard.separated() and prior['version'] == 1 and prior['status'] == 'pending'
                        and graph.encode(prior) == graph.encode(pending)
                        and not os.path.lexists(guard.STORE / _RECORD))
         row = _envelope(prior, decision)

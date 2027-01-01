@@ -12,6 +12,39 @@ import app
 import graph
 
 
+class WindowRequests(unittest.TestCase):
+    def send(self, body, size, error=None):
+        conn, studio = Mock(), Mock()
+        self.conn, self.studio = conn, studio
+        server = SimpleNamespace(studio=studio, session='synthetic', server_port=1234)
+        studio.request.return_value = {'ack': True}
+        headers = ('POST /api/validate HTTP/1.0\r\nHost: 127.0.0.1:1234\r\n'
+                   'X-Studio-Session: synthetic\r\nOrigin: http://127.0.0.1:1234\r\n'
+                   'X-Clauck: 1\r\nContent-Type: application/json\r\n'
+                   f'Content-Length: {size}\r\n\r\n')
+        conn.makefile.return_value = BytesIO(headers.encode() + body)
+        if error:
+            conn.sendall.side_effect = error
+        app.Handler(conn, ('127.0.0.1', 1), server)
+
+    def test_closed_window_before_complete_message_does_not_dispatch(self):
+        self.send(b'{}', 3)
+        self.studio.request.assert_not_called()
+        self.assertIn(b'400', self.conn.sendall.call_args_list[0].args[0])
+        self.send(b'', 2, BrokenPipeError())
+        self.studio.request.assert_not_called()
+
+    def test_closed_window_after_message_does_not_repeat_dispatch(self):
+        for error in ([None, BrokenPipeError()], ConnectionResetError(), ConnectionAbortedError()):
+            self.send(b'{}', 2, error)
+            self.studio.request.assert_called_once_with('validate', {})
+
+    def test_distinct_write_error_is_visible(self):
+        with self.assertRaisesRegex(OSError, 'other write failure'):
+            self.send(b'{}', 2, OSError('other write failure'))
+        self.studio.request.assert_called_once_with('validate', {})
+
+
 class ActivityGet(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

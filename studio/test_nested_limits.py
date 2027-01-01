@@ -11,7 +11,7 @@ import graph
 import packet
 
 
-MAX_REPEAT = 25
+MAX_REPEAT = 84  # 3 parent nodes plus 3 per pass, under 256.
 
 
 def model_child():
@@ -111,7 +111,7 @@ class NestedLimits(unittest.TestCase):
             return output, attempts, replay['callBudget']
 
     def test_pinned_admission_and_recovery(self):
-        for count in (0, 1, MAX_REPEAT):
+        for count in (0, 1, 25):
             direct = manual(self.child, count)
             draft = self.proposed(count)
             self.assertEqual(draft, direct)
@@ -121,7 +121,8 @@ class NestedLimits(unittest.TestCase):
                                      self.exercise(draft, count, cap))
 
     def test_over_max_rejected_on_both_paths(self):
-        with self.assertRaisesRegex(ValueError, 'repeat count'):
+        self.assertEqual(manual(self.child, MAX_REPEAT), self.proposed(MAX_REPEAT))
+        with self.assertRaisesRegex(ValueError, '256 expanded nodes'):
             manual(self.child, MAX_REPEAT + 1)
-        with self.assertRaisesRegex(ValueError, 'repeat count'):
+        with self.assertRaisesRegex(ValueError, '256 expanded nodes'):
             self.proposed(MAX_REPEAT + 1)

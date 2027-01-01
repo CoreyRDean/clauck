@@ -140,6 +140,11 @@ class Transport(unittest.TestCase):
 
 
 class Output(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+
     def test_partial_writes_preserve_complete_frames(self):
         import io
         if __package__:
@@ -152,7 +157,7 @@ class Output(unittest.TestCase):
                 return super().write(data[:7])
 
         sink = ShortWriter()
-        mcp.serve(source=io.BytesIO(request('ping', 1) + request('ping', 2)), sink=sink)
+        mcp.serve(home=self.home, source=io.BytesIO(request('ping', 1) + request('ping', 2)), sink=sink)
         self.assertEqual([json.loads(line)['id'] for line in sink.getvalue().splitlines()], [1, 2])
 
     def test_output_failure_prevents_queued_side_effects(self):
@@ -168,5 +173,5 @@ class Output(unittest.TestCase):
                 return 0
 
         with patch.object(mcp, '_session') as session:
-            mcp.serve(source=io.BytesIO(request('ping', 1) + call(2)), sink=ClosedWriter())
+            mcp.serve(home=self.home, source=io.BytesIO(request('ping', 1) + call(2)), sink=ClosedWriter())
             session.assert_not_called()

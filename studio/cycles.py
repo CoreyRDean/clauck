@@ -1,11 +1,12 @@
 """Extract a branch and inspect immutable, local Cycle updates. No provider."""
+from contextlib import contextmanager
 from copy import deepcopy
 import os
 from pathlib import Path
 import re
 import tempfile
 
-from graph import digest, effects, encode, interface, loads, require, result_type, shape, slug, string, validate
+from graph import digest, effects, encode, interface, loads, require, result_type, shape, slug, string, validate, require_child_steps
 import privacy
 
 
@@ -69,6 +70,7 @@ def extract(original, selected, name):
         outside.update(more)
 
     body = [n for n in parent['nodes'] if n['id'] in move]
+    require_child_steps(body)
     anchors = [n for n in body if not any(e['to'] == n['id'] and e['from'] in move for e in parent['edges'])]
     anchor = min(anchors, key=lambda n: (n['x'], n['y']))
     x, y = anchor['x'], anchor['y']
@@ -177,6 +179,7 @@ def update(original, key, child):
     old = node['config']['pin']
     previous = parent['packages'][old]
     successor(previous, child)
+    require_child_steps(child['nodes'])
     before, after = ports(previous), ports(child)
     pin = digest(child)
     node['config']['pin'] = pin
@@ -221,6 +224,21 @@ def update(original, key, child):
                 conflicts=[dict(index=index, message=msg) for index, msg in issues.items()])
 
 
+@contextmanager
+def library_lock(directory, *, write=True):
+    """Use the same directory lock as save_graph, including across Studio windows."""
+    import fcntl
+    import drafts
+    fd = os.open(directory, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+        drafts._directory(directory)
+        require(os.path.samestat(directory.lstat(), os.fstat(fd)), 'Check the private library folder.')
+        yield
+    finally:
+        os.close(fd)
+
+
 class Versions:
     """Explicit, append-only edges between saved hashes. A name match is never an update."""
     def __init__(self, library):
@@ -261,10 +279,13 @@ class Versions:
             links.append(dict(pin=key, version=child['version']))
         raise ValueError('Too many linked versions. Fork the latest copy.')
 
-    def record(self, previous, child, save):
+    def record(self, previous, child, save, *, cog=False):
         successor(previous, child)
         privacy.screen([previous, child])
         a, b = digest(previous), digest(child)
+        marker = self.library.parent / 'cogs' / (a + '.json')
+        require(cog or not os.path.lexists(marker),
+                'Use Design Cog for a new Cog version. Fork to edit it as a separate Cycle.')
         path = self.root / (a + '.json')
         link = encode(dict(previous=a, next=b))
         if path.exists():
@@ -279,10 +300,15 @@ class Versions:
             temp.write(link)
             temp.flush()
             os.fsync(temp.fileno())
-            try:
-                os.link(temp.name, path)
-            except FileExistsError:
-                raise ValueError('Another editor saved an update. Reopen the Cycle first.')
+            # A deletion can occur between the two saves. Publish a link only
+            # while both immutable definitions still exist under the library lock.
+            with library_lock(self.library):
+                self.read(a)
+                self.read(b)
+                try:
+                    os.link(temp.name, path)
+                except FileExistsError:
+                    raise ValueError('Another editor saved an update. Reopen the Cycle first.')
             folder = os.open(self.root, os.O_RDONLY)
             try:
                 os.fsync(folder)

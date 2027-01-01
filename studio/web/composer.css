@@ -1,0 +1,144 @@
+/* Keep the editor on its own line. Opening options never resizes the canvas. */
+#work #compose {
+  width: min(720px, calc(100% - 28px));
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+}
+/* Let long history scroll first. Keep the editor and current wait in view. */
+#work #compose #thread { min-height: min(90px, 18vh) }
+#work #compose #ask {
+  display: block;
+  flex: none;
+  padding: 10px;
+}
+#ask #intent {
+  width: 100%;
+  min-height: 64px;
+  max-height: clamp(88px, 28vh, 260px);
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 15px;
+  line-height: 22px;
+  border-radius: 10px;
+  resize: none;
+  overflow-y: auto;
+}
+#ask #draftLine { margin: 8px 4px 0; flex-wrap: wrap }
+#builderBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+#builderOptions {
+  gap: 6px;
+  padding-inline: 10px;
+  background: var(--subtle);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 13px;
+  border-radius: 16px;
+}
+#builderOptions:hover, #builderOptions[aria-expanded=true] { background: var(--wash); color: var(--blue) }
+#builderBar #providerLine { padding: 0 2px; min-width: 0; flex: 0 1 auto; line-height: 17px }
+#builderBar .builderWarning, #builderAlert { color: var(--warning) }
+#builderAlert { background: var(--warning-bg); font-weight: 600 }
+#builderBar .draftTools { padding: 0; margin: 0; flex: none }
+#builderBar #builderToggle {
+  margin: 0;
+  font-size: 0;
+  gap: 0;
+  padding: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+#builderBar #builderToggle::before { width: 13px; border-radius: 1px }
+#builderBar #send { width: 40px; height: 40px; padding: 0; border-radius: 50%; flex: none }
+#builderBar #send svg { width: 20px; height: 20px }
+#builderBar #send :is(path,polyline) { stroke-width: 2.1 }
+#builderOptionsPanel {
+  position: fixed;
+  margin: 0;
+  padding: 10px;
+  width: min(300px, calc(100vw - 20px));
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  overscroll-behavior: contain;
+}
+#builderOptionsPanel::backdrop { background: transparent; backdrop-filter: none }
+#builderOptionsPanel > .row { padding-inline-start: 9px }
+#builderOptionsPanel label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  margin: 0 0 6px;
+  padding: 8px 8px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+#builderOptionsPanel :is(#builderDrafts,#history,#reviewSend,#providerSettings) {
+  width: 100%;
+  margin: 0;
+  justify-content: flex-start;
+  min-height: 34px;
+  padding: 6px 9px;
+  color: var(--text);
+  white-space: normal;
+  text-align: start;
+  font-size: 13px;
+}
+#builderOptionsPanel :is(#requestNote:not(:empty),#reviewHint) {
+  display: block;
+  margin: 0 9px 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+#builderOptionsPanel #reviewSend:disabled { opacity: 1; color: var(--muted) }
+#builderDraftActions { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 5px }
+@container (max-width: 410px) {
+  #builderBar #providerLine { flex: 1 1 6rem }
+  #builderBar .grow { flex: 0; margin-inline-start: auto }
+}
+@media (max-height: 520px) {
+  #ask #intent { min-height: 48px; padding-block: 6px }
+  #work #compose #ask { padding: 8px }
+}
+#builderBar #providerLine:not([hidden]) { display:flex;flex-wrap:wrap;gap:0 8px;align-items:center }
+#builderBar #builderFixHint {
+  display:block; font-size:12px; color:var(--blue); min-height:22px; line-height:16px;
+  border:0; padding:2px 0; margin:0; white-space:normal; text-align:left; height:auto
+}
+#builderBar #builderFixHint:hover {text-decoration:underline}
+#builderBar #builderFixHint[hidden] { display: none }
+#builderFixLimit { width: 68px; padding: 5px }
+#builderFixPolicy { margin-bottom: 9px; padding-bottom: 9px; border-bottom: 1px solid var(--edge) }
+#builderFixPolicy label { margin-bottom: 0; padding-bottom: 4px }
+#builderFixCost { display: block; padding-inline: 8px; color: var(--muted) }
+#stopBuilderFixes { font-size: 12px; margin-inline-start: 6px }
+
+#ask #steerNote {
+  margin: 5px 4px 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+#thread .earlierReply, #thread .decisionDelta {
+  border-left: 3px solid var(--blue);
+  margin: 12px 0;
+  padding: 12px 14px;
+  background: var(--wash);
+  overflow-wrap: anywhere;
+}
+#thread .earlierReply p { margin: 5px 0 8px }
+#thread .earlierReply details { margin: 8px 0 12px }
+#thread .decisionDelta { border-left-color: var(--warning); background: var(--warning-bg) }
+#thread .decisionDelta label { margin: 0; cursor: pointer }
+#thread .decisionDelta ul { padding-left: 20px; margin: 8px 0 }

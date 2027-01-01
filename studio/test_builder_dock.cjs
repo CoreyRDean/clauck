@@ -28,7 +28,7 @@ toggle.click();
 assert.equal(focused,'builderToggle');
 assert.equal(toggle.parentElement,$('builderDock'));
 assert.equal(toggle['aria-expanded'],'false');
-assert.equal(toggle.textContent,'Builder');
+assert.equal(toggle.textContent,'Smith');
 assert.equal($('builderHold').hidden,true);
 env.providerChoice.hold='prior_attempt';dock.sync();
 assert.equal($('builderHold').textContent,'Review hold · Credits off');
@@ -49,7 +49,7 @@ for(const [kind,label] of [['Question','Question'],['Error','Check request'],['S
   assert.match(toggle.textContent,/Working/);
   focused='canvas';
   env.messages.push([kind,'secret']);$('send').disabled=false;dock.sync();
-  assert.equal(focused,'canvas');assert.equal(toggle.textContent,'Builder · '+label);
+  assert.equal(focused,'canvas');assert.equal(toggle.textContent,'Smith · '+label);
   toggle.click();assert.equal(focused,'thread');
 }
 const proposal=env.proposal={nodes:[]};

@@ -1,0 +1,25 @@
+/* In flow, so the strip cannot cover the canvas, composer or inspector. */
+#longCalls {
+  flex:none; display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+  padding:9px 20px; border-block-end:1px solid var(--line);
+  color:var(--text); background:var(--warning-bg);
+  box-shadow:inset 4px 0 var(--warning);
+  max-height:38vh; overflow:auto; scroll-padding:8px;
+}
+#longCalls.compact {padding-block:4px; background:var(--canvas); box-shadow:inset 4px 0 var(--edge)}
+#longCalls .callSummary {min-width:0; flex:1 1 290px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 10px}
+#longCalls strong {color:var(--warning); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#longCalls .callTime {font-variant-numeric:tabular-nums; font-weight:600; color:var(--warning)}
+#longCalls :is(p,small) {grid-column:1/-1; margin:0; overflow-wrap:anywhere; color:var(--text); font-size:12px}
+#longCalls .callIssue {color:var(--error); font-weight:600}
+#longCalls .callActions {display:flex; margin-left:auto; gap:6px; flex-wrap:wrap}
+#longCalls button {white-space:normal; min-height:32px; max-width:100%; line-height:1.25}
+#longCalls .callAnnouncement {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+}
+@media(max-width:700px) {
+  #longCalls {padding:7px 10px; gap:5px}
+  #longCalls .callActions {gap:4px}
+  #longCalls button {font-size:12px; padding-inline:7px}
+  #longCalls.compact .callSummary {flex-basis:100px}
+}

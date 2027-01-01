@@ -73,11 +73,46 @@ checkState({states:{B:{status:'ready'}, 'B:1/C':{status:'waiting'}}}, 'Needs inp
 checkState({states:{B:{status:'running'}}, needsRecovery:true}, 'Interrupted', /Running/);
 checkState({states:{B:{status:'completed'}}, needsBaseline:true}, 'Unverified', /Completed/);
 checkState({states:{B:{status:'completed'}}}, 'Completed', /Unverified/);
+const checked=/data-tone="completed"><svg aria-hidden="true"/;
+assert.doesNotMatch(elements.nodes.innerHTML,checked);
+checkState({states:{B:{status:'completed'}},trace:{B:{verified:true}}}, 'Completed', /Unverified/);
+assert.match(elements.nodes.innerHTML,checked);
+checkState({states:{B:{status:'completed'}},trace:{B:{verified:false}}}, 'Unverified', /Completed/);
+assert.doesNotMatch(elements.nodes.innerHTML,checked);
+for(const [status,copy] of [['skipped','Skipped'],['uncertain','Uncertain']]){
+  checkState({states:{B:{status}},trace:{B:{verified:true}}},copy,/Completed/);
+  assert.doesNotMatch(elements.nodes.innerHTML,checked);
+  assert.ok(elements.nodes.innerHTML.includes('data-tone="'+status+'"><svg aria-hidden="true"'));
+}
+evaluate("selection='B'");
+const mixed = {states:{B:{status:'ready'},'B:1/C':{status:'waiting'},'B:2/N/f':{status:'failed'},
+  'B:2/N/other':{status:'running'},'Bigger:1/D':{status:'failed'}}};
+checkState(mixed, 'Failed inside', /Ready|Running|Needs input/);
+assert.equal(evaluate("heldInside('B')"), 'B:2/N/f');
+assert.equal(evaluate("heldInside('B:2/N')"), 'B:2/N/f');
+assert.equal(evaluate("heldInside('B:1/N')"), '');
+assert.match(elements.nodes.innerHTML,/node repeat failed selected/);
+assert.match(elements.nodes.innerHTML,/data-tone="failed"><svg aria-hidden="true"/);
+checkState({states:{B:{status:'cancelled'},'B:1/H':{status:'rejected'}}},'Rejected',/Cancelled/);
+checkState({states:{B:{status:'ready'},'Bigger:1/Q':{status:'failed'}}}, 'Ready', /Failed/);
+const live={status:'running',trace:{'B:1/C':{kind:'script'}},states:{B:{status:'ready'},'B:1/C':{status:'running',attempts:1}}};
+context.document.timeline={currentTime:2600};
+checkState(live, 'Running', /Ready/);
+assert.match(elements.nodes.innerHTML,/class="cardRacer" aria-hidden="true"[^>]*--phase:-400ms/);
+context.document.timeline.currentTime=3300;
+evaluate('draw()');
+assert.match(elements.nodes.innerHTML,/--phase:-1100ms/);
+for(const hold of [{needsRecovery:true},{needsBaseline:true},{workerWarning:'stale'},{providerHold:'offline'},
+                   {callHold:{}},{recoveryReview:{separateHold:true}},{trace:null},{status:'paused'},{status:'cancelled'}]){
+  context.runFixture={...live,...hold};
+  evaluate('run=runFixture;draw()');
+  assert.doesNotMatch(elements.nodes.innerHTML,/cardRacer/);
+}
 evaluate("snapshot=null; run=null; pending=''; draw();");
 assert.doesNotMatch(elements.nodes.innerHTML, /\b(?:completed|failed)\b|port out armed/i);
 assert.match(text(elements.nodes.innerHTML), /Polish/);
 
-const kinds = ['input','script','check','agent','review','human','cycle','repeat','loop'];
+const kinds = ['input','program','script','check','agent','review','human','cycle','repeat','loop'];
 const drawings = new Set();
 for (const kind of kinds) {
   const n = {...input, kind, label:'A'.repeat(120), config:{prompt:'private content', op:'upper'}};

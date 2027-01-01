@@ -100,6 +100,24 @@ render({events:[{...record,status:'unconfirmed',operation:'PRIVATE'}],partial:tr
 assert.match(host.text(),/Incomplete/);
 assert.match(host.text(),/Outcome unknown/);
 assert.doesNotMatch(host.text(),/PRIVATE/);
+// Exercise every declared workspace name through the UI. No user workspace is opened.
+const operations=JSON.parse(require('node:child_process').execFileSync('/usr/bin/python3',
+  ['-B','-c','import json, activity_meta; print(json.dumps(sorted(activity_meta._OPERATIONS)))'],
+  {cwd:__dirname,encoding:'utf8'}));
+for(const operation of operations){
+  const item={...graph,operation,actor:'mcp',status:'succeeded'};
+  delete item.pin;
+  render({events:[item]});
+  assert.notEqual(host.find('strong').textContent,'Other request',operation);
+  assert.doesNotMatch(host.text(),/PRIVATE/);
+}
+for(const [operation,label] of [['transfer-list','List imports'],['transfer-history','List imported files'],
+    ['transfer-verify','Check imported files'],['unknown','Other request']]){
+  render({events:[{...graph,operation,actor:'mcp',status:'succeeded'}]});
+  assert.equal(host.find('strong').textContent,label);
+  assert.equal(host.find('button','Open graph'),undefined);
+}
+
 const many=Array.from({length:51},(_,i)=>({...record,request_id:i.toString(16).padStart(32,'0')}));
 render({events:many});
 assert.equal(host.all().filter(e=>e.tag==='li').length,50);

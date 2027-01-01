@@ -191,7 +191,7 @@ window.openLegacyImport = function({preview,create}){
           throw Error('Studio could not verify the saved draft.');
         modal('Markdown draft saved',`
           <div class="legacyReview">
-            <p><bdi>${esc(choices.name)}</bdi> is in Graphs → My graphs.</p>
+            <p><bdi>${esc(choices.name)}</bdi> is in Library → Cycles.</p>
             <div class="legacyNotice">No run or schedule started. The original job is unchanged.</div>
             <details><summary>Source and draft fingerprints</summary>
               <p>Original file · <bdi>${esc(filename)}</bdi></p><code>${esc(saved.sourceDigest)}</code>
@@ -205,7 +205,7 @@ window.openLegacyImport = function({preview,create}){
         form.inert=false;
         form.querySelector('.legacyActions').before(issue);
         issue.hidden=false;
-        issue.textContent=error.message+' If the save result is unclear, check My graphs before trying again.';
+        issue.textContent=error.message+' If the save result is unclear, check Library before trying again.';
         issue.focus();
         issue.scrollIntoView({block:'center'});
       }

@@ -1,4 +1,6 @@
-# clauck — Claude Desktop plugin setup
+# Earlier scheduler plugin for Claude Desktop
+
+For Studio, use the [standalone skill](../skills/clauck/SKILL.md) and its [setup guide](../skills/clauck/references/setup.md). This plugin starts scheduler hooks. Install it only for an explicit scheduler request.
 
 **Prerequisite:** install the clauck runtime on your Mac first. The plugin wraps the installed binary; it doesn't ship one.
 

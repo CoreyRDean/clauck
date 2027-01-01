@@ -7,7 +7,7 @@ const document={body:{append(el){controls[el.id]=el;}},getElementById:id=>contro
     buttons:[element(),element(),element()],querySelectorAll(){return this.buttons;},
     contains(el){return this===el||this.buttons.includes(el);},
     remove(){this.isConnected=false;delete controls[this.id];}};}};
-function element(){return {isConnected:true,dataset:{},setAttribute(k,v){this[k]=v;},
+function element(){return {isConnected:true,dataset:{},addEventListener(type,fn){this["on"+type]=fn;},setAttribute(k,v){this[k]=v;},
     focus(){document.activeElement=this;},blur(){},select(){}};}
 for(const id of ['modal','stage','outline','cycleName','error']) controls[id]=element();
 for(const id of ['stage','outline']) controls[id].getBoundingClientRect=()=>({left:12,top:64,right:650,bottom:650});

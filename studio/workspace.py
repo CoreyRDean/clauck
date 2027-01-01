@@ -11,16 +11,18 @@ import edits
 import examples
 import graph
 import legacy_import
+import local_services
 import provider_review
 import publish
 import schedules
+import transfers
 
 SCHEDULES = {'schedule-' + verb: 'schedule' + verb.title() for verb in
              ('list', 'enroll', 'inspect', 'pause', 'resume', 'retire', 'fire', 'tick')}
 DRAFT = {'draft-list': '', 'draft-load': 'pin', 'draft-save': 'pin version graph intent',
          'draft-delete': 'pin version'}
 OPS = (set(SCHEDULES) | set(DRAFT) | catalog.OPS | set(publish.ACTIONS) |
-       {'schedule-preview', 'legacy-preview', 'legacy-create', 'graph-edit', 'graph-list', 'graph-read'})
+       {'transfer-list', 'transfer-history', 'transfer-verify', 'schedule-preview', 'legacy-preview', 'legacy-create', 'graph-edit', 'graph-list', 'graph-read'})
 
 
 def legacy(studio, op, data):
@@ -88,6 +90,9 @@ class Workspace:
                 self.warning = 'Automatic checks stopped. Inspect schedules and runs, then check triggers manually.'
                 break
 
+    def running(self):
+        return bool(self.thread and self.thread.is_alive() and not self.warning and not self.halt.is_set())
+
     def start(self):
         if self.thread is None:
             self.thread = threading.Thread(target=self._check, name='Studio schedules', daemon=True)
@@ -112,6 +117,15 @@ class Workspace:
             return method(**data)
         if op in ('legacy-preview', 'legacy-create'):
             return legacy(studio, op, data)
+        if op == 'transfer-list':
+            graph.shape(data, '', 'Imports')
+            return transfers.batches(studio.home)
+        if op == 'transfer-verify':
+            graph.shape(data, 'batch', 'Check import')
+            return dict(verified=transfers.verify(studio.home, data['batch']))
+        if op == 'transfer-history':
+            graph.shape(data, 'batch key', 'Import history')
+            return transfers.history(studio.home, data['batch'], data['key'])
         if op == 'graph-edit':
             return edits.edit(data)
         if op == 'graph-list':
@@ -144,5 +158,8 @@ class Workspace:
                 self._authorize(grants, enrolling=True)
                 graph.require(data['grants'] == grants, 'Check the current permissions before scheduling.')
             result = self.schedules.request(SCHEDULES[op], data)
-            return dict(result, automatic=bool(self.thread and self.thread.is_alive() and not self.warning),
-                        warning=self.warning)
+            if op == 'schedule-list' and os.path.lexists(studio.home / 'transfers'):
+                result = dict(result, hasImports=True)
+            with local_services.access(studio.home) as state:
+                return dict(result, automatic=self.running() and state['scheduler'],
+                            scheduler=state['scheduler'], warning=self.warning)

@@ -1,4 +1,8 @@
 #inbox{color:#495870;gap:6px}
+#inboxTotals{display:grid;justify-items:start;line-height:1.35;font-size:11px;font-variant-numeric:tabular-nums}
+#inboxTotals:has(#inboxReview[hidden]):has(#inboxFinished[hidden]){display:none}
+#inboxFinished{color:var(--text);font-weight:500}
+#inboxReview{padding-block:2px}
 #inboxCount{border-radius:12px;min-width:21px;padding:2px 6px;font-size:11px;background:#f0f2f6;font-variant-numeric:tabular-nums}
 #inbox.pending{color:#994e03;background:#fff6e7}
 .pending #inboxCount{background:#9d5307;color:white}
@@ -32,6 +36,9 @@ dialog.designer{width:min(1000px,95vw)}
 #confirmation{margin:18px 0}
 #confirmation h3{font-size:17px}
 #reviewDetails pre{max-height:none}
+#reviewQuestion small{display:block;margin-top:12px}
+#reviewQuestion strong{font-size:17px}
+.reviewExcerpt bdi{white-space:pre-wrap;overflow-wrap:anywhere}
 #reviewDetails .reading{max-height:30vh}
 #reviewDetails .mono{font-size:11px}
 .guidance{border-left:3px solid #b394e7;padding:5px 14px;background:#f8f5ff;color:#32284f;border-radius:0 10px 10px 0;margin:12px 0;white-space:pre-wrap}
@@ -98,7 +105,10 @@ dialog.designer{width:min(1000px,95vw)}
   .brand,#title{display:none}
   header{gap:2px;padding-inline:6px}
   header button{padding-inline:5px}
-  #inbox{gap:3px}
+  /* Keep review and completion counts readable without forcing a third toolbar row. */
+  #inbox{flex-direction:column;gap:0;line-height:1.2;padding-block:2px}
+  #inboxTotals{justify-items:center}
+  #inboxReview{padding-block:0}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
@@ -149,6 +159,11 @@ dialog.decisions{scroll-padding-bottom:120px}
 #reviewDetails .question button,.revisionNotice button{color:var(--blue)}
 
 /* Decision inbox */
+.decisions .ticketGroup{margin:14px 0 6px;font-size:14px}
+.decisions #inboxResults{color:var(--blue);text-decoration:underline;text-underline-offset:3px}
+.decisions .ticket+.ticket{margin-top:5px}
+.decisions .ticket{scroll-margin-block:48px}
+
 .decisions .ticket {
   display:grid;
   grid-template-columns:auto minmax(0,1fr) auto;
@@ -206,3 +221,33 @@ dialog.decisions{scroll-padding-bottom:120px}
 .decisionSuggestions pre,.decisionSuggestions code {white-space:pre-wrap;overflow-wrap:anywhere}
 .decisionSuggestions code {user-select:all}
 #queueStatus:not(:empty) {display:block;margin:6px 0;color:var(--warning)}
+
+#inboxQueued{font-size:11px;white-space:nowrap}
+.workQueue{margin:12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+.workQueue p,.workQueue small{font-size:12px;color:var(--muted);display:block;margin:4px 0}
+.workQueue .bad{color:var(--error)}
+.queueItem{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:8px;margin-top:8px;border-top:1px solid var(--line)}
+.queueItem .grow{min-width:min(100%,12rem);overflow-wrap:anywhere}
+#crumbs small{color:var(--text);font-size:12px}
+@media(max-width:920px){#crumbs small,#inboxQueued{display:none}}
+
+.decisions .investigate {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:8px;
+  border-bottom:1px solid var(--line);
+}
+.decisions .investigate .ticket {border:0;min-width:0}
+.decisions .investigate .ticket .grow,.stopReview {overflow-wrap:anywhere}
+.decisions .investigate .danger {font-size:13px;white-space:nowrap}
+.stopReview h3 {margin:4px 0}
+.stopReview code {display:block;margin:4px 0;font-size:12px}
+.stopReview li {margin-block:4px}
+.stopReview textarea {min-height:60px}
+#stopFeedback:not(:empty) {margin-bottom:10px}
+@media(max-width:580px){
+  .decisions .investigate {grid-template-columns:1fr;gap:0}
+  .decisions .investigate .danger {justify-self:end;margin:0 6px 10px}
+}
+.decisions .investigate .ticket > small {align-self:center}

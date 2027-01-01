@@ -5,6 +5,50 @@ Supply a private local runs directory and a thread-safe adapter. The engine impo
 `graph` for validation, canonical digests, effect discovery and deterministic computation.
 It has no default adapter or background service.
 
+## Reviewed steps
+
+- A `program` node waits for the local Studio window. The preview binds the run, node, attempt, input versions, source, configuration and journal sequence. A one-use decision releases only the reviewed attempt. The editor, rehearsal, scheduler, CLI and MCP cannot approve it. An interrupted process can have lasting effects.
+- An Agent with `access` needs a reviewed selection. Studio rechecks the selected files by digest before adding their text to this Agent's request. The source reader advertises only the selected tools and checks the selection at call time. Reconnect the grant after restart. Use the same approved document selection for the run.
+- A conditional repeat reserves the maximum expansion. After the first match the engine skips all further passes and binds the wrapper to that pass's version. If the condition remains unmet, inspection retains the final child output without publishing it from the wrapper.
+
+## Compare the current draft with a separate approval
+
+[Match an approved reference](NODES.md#match-an-approved-reference) binds two direct inputs. The engine checks the approval, the author's output schema and the minimum combined input size before reserving an author attempt. It compares again when the Check receives the actual draft. A successful comparison preserves the draft and both input versions. On inspection, Studio rechecks the saved values before displaying a verified match.
+
+A repair preview can offer one local replacement when the reference determines the exact text. The normal edit path checks the current run and author version before saving. A later comparison and any final decision apply to the new version. A policy change, missing row or incompatible revision requires separate review. No comparison can establish external delivery.
+
+## Halts and review decisions
+
+A `halt` is a terminal step with no output. A reachable nested Halt adds `haltParent` before `inference` in the required grants. A Halt commits `status: "halted"` at the root, including when a child triggers it. Soft prevents new reservations and drains existing ones. Hard requests cooperative cancellation. Inspect `halt.pending` and the event history before treating external effects as settled. A halted run cannot resume.
+
+For a settled denied review, the local window can preview an `exception` and confirm that exact decision through `repair-apply`. The server binds the operator decision to the checkpoint, review, input versions and findings. It retains the source output and failed assessments. It records a `review-exception` event before completing the gate. The decision cannot change the draft, grant access or satisfy a later human approval. It makes no correction calls.
+
+### Local edits and review limits
+
+An operator can submit a full edit or a single `passage` with `field`, `before` and `after`. Use an empty field name for a text result and a top-level key for a text field in an object. The server requires one exact match, including overlapping matches. It checks the run snapshot and producer version, validates the complete successor and invalidates affected results and decisions. No new journal format is required.
+
+`localReview` counts direct reviews of the affected version with satisfied prerequisites. A new finding, a different finding, a repeated finding and a passing result use the check position, previous outcome, feedback and evidence. The comparison does not establish semantic equivalence.
+
+When the allowance is exhausted, `reviewLimit: true` requests an edit and a standard limit hold in one local write. The server checks eligibility again. It neither schedules work nor adds attempts. A separate `extend` action needs the current event and hold token. The allowance applies to the run. Other paths include saving paused and resuming with the ordinary limit controls.
+
+### Compare an unchanged draft with correction history
+
+A local `repair-preview` can offer a `correction` for a failed text Check. The previous revision must have come from the same Check. Its author request must match the journal. A direct reader must have received the current draft alone. All current criteria must have passed. The comparison must consume both the Review and that reader. Only field projections can separate its result from the Check. The affected path must contain no other model steps, external actions or settled work beyond the comparison and its projections.
+
+In `reconcile` mode, `repair-measure` and `repair-apply` require the current snapshot, version and correction ticket. The window accepts no new note, edit or file receipt in this mode. The `reconcile` event binds the affected steps, draft, prior result, journal position, next attempt and a digest of the record. The verifier reconstructs the record and checks the request. Earlier journals need no migration. Use build 36 or later to verify journals with this event.
+
+One comparison request adds `studioCorrection` and a fixed instruction. The record has a 16 KiB limit. The preview measures the assembled request. Only matched excerpts of previous findings can accompany the version links and correction settings. Studio keeps the full note and private approval comments out of the added record. A matching excerpt can contain source text. Working files, web search and MCP are unavailable for this comparison. Existing read access to selected originals can still apply. A retry does not inherit the added record. The original Check and all subsequent approvals still apply.
+
+### Agent tool history
+
+Exact-search attempts record `publicSearchCount` and a checksum bound to `workBinding`. A missing count on older events is unknown. For Agent-chosen searches the start event records the search limit and binds the approved scope. Neither record can restore permissions. Tool records include successful Agent-chosen queries. Agent responses can also quote queries.
+
+An explicit selection can include `runTools` with pinned instructions. This makes the Agent eligible for separate run approval. The file reader still checks the selected original tools. Exclude an Agent from tool dispatch when it has no approved tools of its own. Generated children cannot inherit this choice.
+
+An Agent with a public topic starts with the topic, focus, optional suggestions and a schema with field names hidden. The local `open_task` tool closes search before returning the private assignment in the same turn. The adapter checks the result against both schemas and restores the original names. Strict replay verifies the handoff against the original prompt and schema. When a skill is selected, the adapter prepends a separate text item only after the search window closes. The private assignment receipt covers the original task. The inference receipt binds the full request digest and the selected instruction versions. Replay does not need the local catalog. It cannot prove that a model followed the instructions. Opening the task counts as a tool call. It provides no evidence of reading a file or inspecting a search result.
+
+The window sends the current grant revision with a tool change. The host checks it under the same lock as the journal sequence. A successful save replaces only the window grant. It does not modify the graph or schedule an attempt. The authorization check for each public request still requires an exact approved query.
+
 ## Run a graph
 
 1. Call `rid = engine.create(graph, inputs, grants)`. Supply exactly the root input IDs
@@ -42,17 +86,30 @@ propagate to the caller.
 | `revise` | Supply a waiting human node with a configured target, or a denied review node, and its token. A human revision needs a nonblank note. |
 | `retry` | Supply a failed node. For an uncertain node, also supply its token and a nonblank note acknowledging possible duplicate cost. |
 
-Notes are limited to 4,000 characters. A node has two retries per run. A target
-has two revisions per run, shared across its gates. Invalidation preserves these
-counters. A denied review requires revision. There are no automatic model retries.
-At a limit, cancel the run or inspect the failure before starting a new run.
+Notes are limited to 4,000 characters. A node has two standard retries. The local window can authorize one more at a time. A target
+has two standard revisions per run, shared across its gates. Invalidation preserves these
+counters. There are no automatic model retries. After a denied review the Studio window
+can authorize one additional revision tied to the failed findings, source version and
+current checkpoint. This does not extend the call limit. A manual correction records
+an operator amendment. Both paths invalidate downstream results and require fresh checks
+and approvals. The original versions stay in the event history. A correction to a
+paused run leaves it paused. The window cannot use a correction to replay an uncertain call.
 
 When `call_limit` is set on creation, protocol 4 records the starting limit
-and every extension. Use an integer from 0 to 100,000. Each model start
+and every extension. Enter a whole number from 0 through 9,007,199,254,740,991.
+Above that range the browser can round JSON integers. Studio warns above
+100,000 attempts. A schedule applies the limit to each run separately.
+A higher limit does not grant more provider access or credits. Each model start
 reserves one attempt, even if preflight fails. Recovery never refunds it.
 A held run may have unrelated human decisions waiting. Resolving them can
 invalidate the hold. Refresh before extending. The verifier checks sequential
 attempts for every model step, the aggregate count and single-use tokens.
+
+### Trace approval inside a collection
+
+The local results view derives item evidence when it opens the run. It follows the recorded ports and versions back to the approval. The projection adds no event, permission or approval to the saved run. An unsupported route can leave the item unconfirmed.
+
+A working file observation needs a successful read on the recorded attempt after approval and before the comparison. A Script can instead report a path, byte count and digest. To compare that report, Studio also traces the approved material to the earlier text check. A matching Script report establishes agreement between records. It cannot establish independent execution, current disk contents or delivery.
 
 ## Branches and decisions
 

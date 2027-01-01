@@ -320,8 +320,17 @@ globalThis.ValueEditor = (() => {
         const wrapper = element('label', 've-field ve-' + action);
         identify(control, action, name);
         control.value = value;
-        control[event] = () => act(action, path, control.value, event === 'oninput');
         wrapper.append(element('span', '', name), control);
+        // Textareas expose LF even when the stored field uses CRLF or CR.
+        // Keep the field's convention for every input until the next redraw.
+        const ending = typeof value === 'string' && value.match(/\r\n|[\r\n]/)?.[0];
+        if (ending && value.replace(/\r\n|[\r\n]/g, ending) !== value) {
+          control.readOnly = true;
+          wrapper.append(element('small', '', 'Mixed line endings. Use Edit JSON to change this field.'));
+        } else {
+          control[event] = () => act(action, path, ending
+            ? control.value.replace(/\r\n|[\r\n]/g, ending) : control.value, event === 'oninput');
+        }
         fields.append(wrapper);
       }
 
@@ -584,7 +593,10 @@ globalThis.ValueEditor = (() => {
     }
     // Incomplete guided edits leave the last valid textarea value intact.
     // The host must check problem() before it collects an answer.
-    const api = {sync, destroy, problem:() => issue?.message || ''};
+    // A raw JSON host can validate the exact text independently. Never
+    // suppress a pending guided edit: it has no matching serialized value.
+    const api = {sync, destroy, problem:({validateRaw=false}={}) =>
+      validateRaw && !guided && raw===textarea.value ? '' : issue?.message || ''};
     textarea.addEventListener('input', onInput);
     mounted.set(textarea, api);
     read();

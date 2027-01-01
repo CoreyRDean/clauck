@@ -183,7 +183,7 @@ const Returns = (() => {
       </button></li>`;
     }).join('');
     const limit=related.some(row=>row.target)?
-      '<p>You can request a revision if the agent contributed to this result. Each agent has a limit of 2 revisions per run. Rerunning the agent and dependent steps can use more of your allowance.</p>':'';
+      '<p>You can request a revision if the agent contributed to this result. Each agent has 2 standard revisions per run. At a human decision or after a failed review you can allow one more for the current draft. Revisions and checks count toward the attempt limit and can use more of your allowance.</p>':'';
     return `<hr><section class="revisionPaths">
       <h3 class="caps">${incoming?'Revision requests from':'Revision request to'}</h3>
       <ul>${links}</ul>${limit}

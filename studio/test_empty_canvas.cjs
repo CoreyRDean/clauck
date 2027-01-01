@@ -17,7 +17,7 @@ const summary=control('changes');
 $('thread').querySelector=selector=>selector==='summary'?summary:null;
 function section(){
   function clear(){
-    for(const id of ['firstBrowse','firstPreview','firstExample','firstHeading','firstDescribe','firstInput','firstReview']){
+    for(const id of ['firstBrowse','firstLocal','firstPreview','firstExample','firstHeading','firstDescribe','firstInput','firstReview']){
       if($(id)) $(id).isConnected=false;
       delete controls[id];
     }
@@ -98,13 +98,13 @@ assert.equal($('firstInput'),undefined);
 assert.equal($('firstBrowse'),undefined);
 manual.onclick();
 assert.equal(canvas.guide('run'),true);
-assert.doesNotMatch(content(),/Add a step/);
+assert.doesNotMatch(content(),/Add a Cog/);
 $('firstReview').onclick();
 assert.equal(focus,$('sendStatus'));
 assert.equal($('thread').hidden,false);
 $('send').disabled=false;
 canvas.render();
-assert.match(content(),/Apply revision/);
+assert.match(content(),/Apply to draft/);
 $('firstReview').onclick();
 assert.equal(focus,summary);
 assert.equal(draws,2);
@@ -112,7 +112,7 @@ assert.deepEqual(added,[]);
 env.proposal=null;
 canvas.render();
 assert.equal(canvas.guide('run'),true);
-assert.match(content(),/before you run/);
+assert.match(content(),/Add a Cog before you run/);
 assert.equal(focus,$('firstHeading'));
 $('mode').value='codex';
 $('intent').placeholder='Describe a workflow or change…';
@@ -129,6 +129,22 @@ assert.equal(inputs,1);
 assert.equal($('intent').value,'');
 assert.doesNotMatch(content(),/Trim text/);
 assert.equal($('intent').placeholder,'Describe a workflow or change…');
+const offline=$('firstLocal');
+$('intent').value='Owner text';
+offline.onclick();
+assert.equal($('intent').value,'Owner text');
+assert.equal($('mode').value,'codex');
+$('intent').value='';
+$('mode').onchange=()=>{$('mode').value='codex';};
+offline.onclick();
+assert.equal($('intent').value,'','A declined mode change leaves text empty');
+$('mode').onchange=()=>{canvas.render();$('firstExample').click=()=>$('firstExample').onclick();};
+offline.onclick();
+assert.equal($('mode').value,'local');
+assert.equal($('intent').value,'Trim text, then count characters');
+assert.equal(inputs,2);
+assert.equal(focus,$('intent'));
+$('intent').value='';
 const priorOpens=opened;
 $('firstInput').onclick();
 assert.equal(opened,priorOpens);

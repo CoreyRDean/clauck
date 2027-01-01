@@ -1,0 +1,41 @@
+# Example only. Copy to .github/workflows after reviewing the selected source.
+# Use a trusted branch. This template uses no secrets and publishes nothing.
+name: Check standalone Clauck tools
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  standalone:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - name: Build standalone tools with the standard library
+        run: python -I -S -B tools/package_cli.py dist-headless
+      - name: Exercise the archive, invalid input and human stops
+        run: python -I -S -B -m unittest discover -s tools -p test_package_cli.py
+      - name: Check the exact Cycle result without printing private data
+        shell: python
+        run: |
+          import json, subprocess, sys
+          result = subprocess.run(
+              [sys.executable, '-I', '-S', '-B', 'dist-headless/clauck-run.pyz',
+               'run', '--graph', 'examples/portable/title.json', '--input',
+               'examples/portable/inputs.json', '--stable', '--json'],
+              capture_output=True, timeout=30)
+          if result.returncode:
+              sys.exit('Cycle did not finish. Exit code ' + str(result.returncode))
+          report = json.loads(result.stdout)
+          if (report.get('status') != 'completed' or report.get('callLimit') != 0
+                  or report.get('outputs') != {'card': 'FIELD NOTES · Source length 11'}):
+              sys.exit('Unexpected Cycle result')
+          print('Title workshop passed')

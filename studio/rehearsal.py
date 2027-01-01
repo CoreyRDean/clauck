@@ -3,7 +3,7 @@ from graphlib import TopologicalSorter
 
 import engine
 import graph as spec
-import inspection
+import plan_inspection as inspection
 import intake
 
 
@@ -54,6 +54,7 @@ def request(data):
 
 
 def _dependencies(plan, key):
+    yield from plan.result_starts.get(key, ())
     if key in plan.guard:
         yield plan.guard[key]
     for source, _, _ in plan.edges[key]:
@@ -92,6 +93,21 @@ def _compute(plan, key, node, values, inputs, samples, collections):
         value = samples[key]
     elif kind == 'review':
         return 'blocked', 'Agent review is unavailable in rehearsal.'
+    elif kind == 'dynamic':
+        if node['config']['generator'] == 'checklist':
+            from dynamic_cycle import checklist_size
+            count = checklist_size(node, next(iter(values.values())))
+            decisions = 'one question' if count == 1 else f'{count} questions'
+            return 'blocked', (f'The checklist fits in {count + 3} steps. '
+                               f'Run to approve the plan and answer {decisions}. No decisions were recorded.')
+        return 'blocked', 'Review the generated plan during a Studio run. No plan was generated.'
+    elif kind == 'api':
+        if spec.live_api(node):
+            return 'blocked', 'Live API calls require approval in Studio. No request was sent.'
+        import api_consent
+        value = api_consent.sample(node, values)
+    elif kind == 'program':
+        return 'blocked', 'Scripts need permission in a live Studio run. No code was executed.'
     elif kind == 'human':
         return 'blocked', 'A person must decide during a real run.'
     else:
@@ -104,8 +120,12 @@ def _evaluate(plan, parents, order, inputs, samples):
     states = {}
     collections = intake.collection_inputs(plan)
     remaining = WORK_BYTES
+    stopped = None
     for key in order:
         node = plan.nodes[key]
+        if stopped is not None:
+            states[key] = dict(status='cancelled', simulated=False, cause=stopped)
+            continue
         active = plan.inputs(states, key)
         simulated = any(states[p]['simulated'] for p in parents[key])
         state = states[key] = dict(simulated=simulated)
@@ -115,6 +135,9 @@ def _evaluate(plan, parents, order, inputs, samples):
             source = next(p for p in parents[key] if states[p]['status'] not in engine.DONE)
             state.update(status='blocked', reason='Waiting for ' + plan.nodes[source]['label'] + '.',
                          cause=states[source].get('cause', source))
+        elif node['kind'] == 'halt':
+            stopped = key
+            state.update(status='halted', reason=node['config']['reason'])
         elif remaining <= 0:
             state.update(status='blocked', reason='Use smaller samples or try one step.')
         else:
@@ -132,7 +155,7 @@ def _evaluate(plan, parents, order, inputs, samples):
                     continue
                 # Plan.inputs reads versions. They stay local to this evaluation.
                 state.update(status='completed', version=key, output=value, outputBytes=size,
-                             simulated=simulated or key in samples)
+                             simulated=simulated or key in samples or node['kind'] == 'api')
             except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
                 message = str(exc)[:240] if isinstance(exc, ValueError) else ''
                 state.update(status='failed', reason=message or 'Check this step and its input.')
@@ -149,9 +172,24 @@ def _report(plan, states, target):
         step = dict(id=key, label=node['label'], kind=node['kind'],
                     status=state['status'], simulated=state['simulated'])
         steps.append(step)
+        if key in plan.until and state['status'] in ('completed', 'failed'):
+            active = plan.inputs(states, key)
+            if active:
+                port, = active[0]
+                if port.startswith('pass'):
+                    step['passNumber'] = int(port[4:])
+                    if state['status'] == 'failed':
+                        value = active[0][port]
+                        size = len(spec.encode(value))
+                        if size <= min(remaining, STEP_BYTES):
+                            step['lastResult'] = value
+                            remaining -= size
+                        else:
+                            step['lastResultOmitted'] = True
         if 'output' in state:
             if state['simulated']:
-                step.update(status='simulated', reason='Uses a supplied agent sample.')
+                step.update(status='simulated', reason='Uses the sample API response. No request was sent.'
+                            if node['kind'] == 'api' else 'Uses supplied sample values.')
             size = step['outputBytes'] = state['outputBytes']
             if size <= min(remaining, STEP_BYTES):
                 step['output'] = state['output']
@@ -166,7 +204,9 @@ def _report(plan, states, target):
                 step['reason'] = state['reason']
     simulated = any(s['simulated'] for s in states.values())
     statuses = {s['status'] for s in states.values()}
-    if 'failed' in statuses:
+    if 'halted' in statuses:
+        status = 'halted'
+    elif 'failed' in statuses:
         status = 'failed'
     elif 'blocked' in statuses:
         status = 'blocked'
@@ -174,7 +214,12 @@ def _report(plan, states, target):
         status = 'skipped'
     else:
         status = 'simulated' if simulated else 'completed'
-    return dict(mode='rehearsal', target=target, status=status, simulated=simulated, steps=steps)
+    report = dict(mode='rehearsal', target=target, status=status, simulated=simulated, steps=steps)
+    if status == 'halted':
+        key = next(k for k,s in states.items() if s['status'] == 'halted')
+        config = plan.nodes[key]['config']
+        report['halt'] = dict(node=key, reason=config['reason'], mode=config.get('mode', 'soft'))
+    return report
 
 
 def _prepare(g, target):
@@ -199,17 +244,17 @@ def _prepare(g, target):
             counted = [dict(n, kind='input', config={}) if id(n) in omitted else n for n in g['nodes']]
             spec.validate(dict(g, nodes=counted), step_ranks=ranks)
             return dict(g, nodes=[n for n in g['nodes'] if id(n) not in omitted]), ranks
-    spec.validate(g, step_ranks=ranks)
+    spec.validate(g, step_ranks=ranks, check_fields=target is None)
     return g, ranks
 
 
-def preview(graph, inputs, *, target=None, samples=None):
+def preview(graph, inputs, *, target=None, samples=None, result_check=None):
     """Try all steps or one top-level step and its prerequisites without dispatch."""
     g, ranks = _prepare(graph, target)
-    return _preview(g, inputs, target, samples, ranks)
+    return _preview(g, inputs, target, samples, ranks, result_check=result_check)
 
 
-def _preview(graph, inputs, target, samples, ranks):
+def _preview(graph, inputs, target, samples, ranks, *, result_check=None):
     roots = spec.input_nodes(graph)
     _mapping(inputs, 'inputs')
     spec.require(inputs.keys() <= roots.keys(), 'Check the input names.')
@@ -221,8 +266,31 @@ def _preview(graph, inputs, target, samples, ranks):
         engine.validate_agent(nodes[key], sample)
     plan = engine._Plan(graph)
     parents, order = _order(plan, target)
+    if target is not None:
+        # Collapse repeated instances onto their pinned definitions. Include
+        # enclosing Cycles, which can be bypassed by a named exit.
+        scope = set()
+        for key in parents:
+            path = tuple(part.partition(':')[0] for part in key.split('/'))
+            scope.update(path[:n] for n in range(1, len(path) + 1))
+        spec.validate(graph, check_fields=True, field_scope=scope)
     states = _evaluate(plan, parents, order, inputs, samples)
+    # Check the full value before the display limits omit large outputs.
+    if result_check:
+        key, validate = result_check
+        state = states[key]
+        if state['status'] == 'completed':
+            try:
+                validate(state['output'])
+            except ValueError as error:
+                states[key] = dict(status='failed', simulated=state['simulated'], reason=str(error)[:240])
     report = _report(plan, states, target)
+    if result_check:
+        # A Halt cancels later work but must not hide earlier failures inside pinned children.
+        report['nestedFailures'] = [
+            dict(id=k, label=plan.nodes[k]['label'], kind=plan.nodes[k]['kind'],
+                 status='failed', reason=s['reason'], sources=[edge[0] for edge in plan.edges[k]])
+            for k, s in states.items() if '/' in k and s['status'] == 'failed']
     # Reorder only visible rows, after execution and display budgets are settled.
     report['steps'].sort(key=lambda step: ranks[step['id']])
     return report

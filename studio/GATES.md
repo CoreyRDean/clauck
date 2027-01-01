@@ -16,11 +16,23 @@ Open the bundled **Compare two drafts** example. Choose **Run**. Supply text for
 
 **Artifact approval** takes one input. Read **Approval scope** and inspect **Artifact**. Open **Sources**, **Checks** or **Exact data** for more detail. **Changes** appears when a previous version is available.
 
-Choose **Review approval**, then **Confirm approve** to forward the exact item unchanged. Submitting form answers grants no approval or new permissions.
+Choose **Review approval**, then **Approve artifact** to forward the exact item unchanged. Submitting form answers grants no approval or new permissions.
 
-When available, **Request changes** lets you describe the revision in **Note or revision instructions**. **Send revision** sends the note to the author, retires dependent results and may use additional model turns.
+When available, **Request revision…** lets you enter revision instructions. **Send request** sends the note to the author, retires dependent results and may use additional model turns.
 
-**Reject** followed by **Confirm reject** ends the entire run, including its other pending requests. Completed effects remain in place.
+**Reject run…** followed by **Reject run** ends the entire run, including its other pending requests. Completed effects remain in place.
+
+### Read a document
+
+Choose **Read document** on a long draft, a supported file preview or a verified step output. The reader works offline. Links and HTML stay as text. **Back to decision** returns to the approval controls. Reading a passage makes no decision.
+
+1. Choose **Contents** on a narrow screen. Search for text or an identifier. Press Return to open the first match. Press Escape to close Contents or return to Studio.
+2. Select a requirement. Follow its linked tests. The links come from explicit references in the document. An author’s report does not prove that a test ran. Check **Source inputs** and **Upstream reviews** when available. Choose **Compare passage** to see a cited claim beside its recorded source. Studio only links a citation to a unique record for the current input version.
+3. Choose **Original** for spaces, diagrams and line breaks. The JSON view formats structured values for reading. Use the saved file for exact file bytes.
+4. Choose **Compare** for the first differing line and both passages. The **Changes** filter includes earlier passages with no current match. A missing match can mean removal or a new name. Check **Decision** for the waiting event and input versions. Identical text can occur in different decisions.
+5. Choose **Flag for revision** to add a location to your revision instructions. In Compare, this points to the first differing line when it exists in the current text. If the author will revise a different value, use **Describe revision** and explain the change. Check the target and the instructions before you send them.
+
+Choose **Decide later** to leave the decision pending. **Resume reading** can restore your place in the same Studio window. A new decision starts separately. If the reader cannot open, use **Artifact** and **Exact data**. File previews keep the approval on the whole candidate.
 
 ## Manage the queue and drafts
 

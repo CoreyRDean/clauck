@@ -8,6 +8,24 @@ Build a workflow on your Mac and decide where it should pause for a person. Stud
 
 In **Title workshop**, add a review step and watch the run stop at your decision. This example works offline without an account, a model or a scheduler.
 
+## Ask your agent for Studio help
+
+Start with the [Clauck Studio skill](skills/clauck/SKILL.md). Ask “Set up Clauck Studio for this project” to make it available in that project. The [setup guide](skills/clauck/references/setup.md) explains how to choose the host and scope, check the version and recover an interrupted installation. You can also read the guide without installing it.
+
+After you discuss a process, ask for an editable Cycle. Use `/clauck it` in [Claude Code](https://code.claude.com/docs/en/skills) or `$clauck it` in [Codex](https://developers.openai.com/codex/skills/). Check the returned file and digest in Studio before saving. This step leaves your existing work alone. It grants no permissions and starts no run.
+
+## Run without Studio
+
+Use [the standalone runner or CLI](docs/headless.md) for scripts and CI. From a reviewed checkout, build both with the Python standard library.
+
+```sh
+python3 -I -S -B tools/package_cli.py dist-headless
+python3 -I -S -B dist-headless/clauck-run.pyz run --graph examples/portable/title.json \
+  --input examples/portable/inputs.json --stable --json
+```
+
+Copy just `clauck-run.pyz` for one offline run. It uses the same engine in memory. It cannot call a model or approve a decision. For retained runs or MCP on a POSIX host, extract `clauck-cli.zip`. See the [manual GitHub Actions example](examples/portable/runner-job.yml).
+
 ## Start locally
 
 Use a reviewed checkout or Studio source bundle. You need Apple’s Command Line Tools with `/usr/bin/python3` 3.9 or later. There are no Python or JavaScript packages to install.
@@ -22,7 +40,7 @@ Keep Terminal open while you use Studio in your browser. If the browser does not
 
 ## Make your first Cycle
 
-A new workspace opens **Title workshop**. In an existing workspace, choose the original five-step example in **Graphs**.
+A new workspace opens **Title workshop**. In an existing workspace, choose the original five-step example in **Library**.
 
 1. Select **Local** below the canvas. Enter `Add a human gate` and press Return.
 2. Open **Exact changes** and look for a new human step labeled **Review result**. Choose **Apply revision**, then **Save**.
@@ -32,11 +50,11 @@ A new workspace opens **Title workshop**. In an existing workspace, choose the o
 
 Why nine? The six steps on the canvas include **Clean text**, a Cycle with three steps of its own.
 
-**Keep a record.** Under **Private evidence**, choose **Save verified copy** and confirm. Look for **Private copy · verified**. Studio reopened the ZIP and checked its bytes and manifest. The archive includes inputs, results, notes and earlier revisions. Keep it private. From the editor, use **Graphs → Open evidence ZIP** to [inspect a copy without running the Cycle](studio/GUIDE.md#read-a-completed-run-on-another-mac).
+**Keep a record.** Under **Private evidence**, choose **Save verified copy** and confirm. Look for **Private copy · verified**. Studio reopened the ZIP and checked its bytes and manifest. The archive includes inputs, results, notes and earlier revisions. Keep it private. From the editor, use **Library → Open evidence ZIP** to [inspect a copy without running the Cycle](studio/GUIDE.md#read-a-completed-run-on-another-mac).
 
 ## Ask people for more than approval
 
-If you are viewing a run, choose **Return to editor**. In **Graphs**, select **Compare two drafts**, then **Open graph**. Choose **Run**, enter one paragraph in each field and choose **Start run**. Two requests can wait together. If **Set the format** appears first, use **All pending** to find **Compare drafts**.
+If you are viewing a run, choose **Return to editor**. In **Library**, select **Compare two drafts**, then **Edit Cycle**. Choose **Run**, enter one paragraph in each field and choose **Start run**. Two requests can wait together. If **Set the format** appears first, use **All pending** to find **Compare drafts**.
 
 ![Two openings about a bakery appear side by side. The reviewer can pick a draft and add feedback while the format request waits.](docs/gates.png)
 
@@ -74,11 +92,13 @@ The build creates a universal app for Apple silicon and Intel and a ZIP. It uses
 
 Both launchers use `~/Library/Application Support/Clauck Studio/` by default. Studio saves plaintext there. Stop Studio before backing up the entire folder, including lock files. Use `./Clauck.command --home /path/to/private-folder` for a separate owner-only workspace.
 
-Reopen saved Cycles in **Graphs** and inspect past work in **Runs**. Startup never resumes a run automatically.
+Reopen saved Cycles in **Library** and inspect past work in **Runs**. Startup never resumes a run automatically.
 
 ## Earlier scheduler
 
 Studio leaves existing jobs in place. Neither Studio launcher installs a scheduler. The [earlier scheduler guide](https://github.com/CoreyRDean/clauck/blob/ca97faed9dabc5f59b18ff95de7ed6ffc4599779/README.md) covers the separate Claude Code runtime. Its LaunchAgent runs with your full user permissions. Studio can [inspect selected Markdown jobs offline](studio/GUIDE.md#inspect-older-jobs).
+
+The scheduler can keep a job catalog next to a personal Claude skill. Use project scope for the Studio guide when the scheduler already occupies that directory. This checkout preserves existing skills and catalogs without a matching ownership receipt. If a catalog needs attention, check it before installing jobs.
 
 The repository proposes a Studio amendment in `INTENT.md`. The existing scheduler contract remains in force.
 

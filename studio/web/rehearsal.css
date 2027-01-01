@@ -56,8 +56,11 @@ body > header > #trySafely:enabled:hover {
   overflow:hidden;overscroll-behavior:contain
 }
 #modal:has(#trySheet) #content, #trySheet {display:flex;flex-direction:column;min-height:0}
-#tryBody {min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:6px;margin-inline:-5px;padding:5px}
+#tryBody {min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:6px;padding:5px}
 #trySheet {overflow-wrap:anywhere}
+#tryResults:has(#fieldIssuePanel){border-radius:10px;outline-offset:1px}
+#tryResults #fieldIssuePanel{padding:14px;background:var(--wash);border-radius:10px;gap:10px}
+#tryResults #fieldIssuePanel :is(p,h3){margin:0}
 #trySheet h3 {font-size:15px;letter-spacing:-.2px;margin:16px 0 4px}
 #trySheet p {margin:4px 0 0;color:var(--muted);line-height:1.5}
 #trySheet .tryIntro {margin-top:7px;background:var(--wash);padding:14px 16px;border-radius:12px;border-inline-start:4px solid var(--blue)}

@@ -26,6 +26,27 @@ function setup() {
   return {graph, connect, rewire:ctx.rewire};
 }
 
+test('coverage chooses roles by source and always returns only to the draft producer',()=>{
+  for(const reverse of [true,false]){
+    const {graph,connect}=setup();
+    graph.nodes.push({id:'gate',kind:'human',config:{},out:'object'},
+      {id:'compare',kind:'check',config:{op:'coverage_v1',arg:''},out:'text'},
+      {id:'answers',kind:'human',config:{form:{}},out:'object'});
+    connect('gate','writer');
+    for(const id of (reverse?['gate','writer']:['writer','gate']))connect(id,'compare');
+    const inputs=graph.edges.filter(e=>e.to==='compare');
+    assert.equal(inputs.find(e=>e.from==='gate').port,'approved');
+    assert.equal(inputs.find(e=>e.from==='writer').port,'draft');
+    const check=graph.nodes.find(n=>n.id==='compare');
+    assert.equal(check.out,'object');
+    assert.equal(check.config.target,'writer');
+    assert.throws(()=>connect('memo','compare'),/connected/);
+    assert.throws(()=>connect('answers','compare'),/Person approval/);
+    assert.throws(()=>connect('source','compare'),/Person approval/);
+    assert.equal(graph.edges.filter(e=>e.to==='compare').length,2);
+  }
+});
+
 function checkReview(graph) {
   const links = graph.edges.filter(e => e.to === 'judge');
   assert.equal(links.length, 2);

@@ -35,3 +35,8 @@
 }
 #builderDock button {white-space:normal;text-align:start;padding:4px 7px;font-size:12px}
 #builderDock #builderHold {color:var(--warning);background:var(--warning-bg)}
+
+#privateCopies { margin: 12px 0 18px; border-top: 1px solid var(--edge); padding-top: 12px }
+#privateCopies summary { color: var(--blue); cursor: pointer; font-weight: 600 }
+#conversationMessage:not(:empty) { color: var(--text); margin: 8px 0 }
+#conversationRows .draftEntry strong { overflow-wrap: anywhere }

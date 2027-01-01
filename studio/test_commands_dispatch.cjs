@@ -6,7 +6,7 @@ const {join}=require('node:path');
 const vm=require('node:vm');
 const source=readFileSync(join(__dirname,'web/commands.js'),'utf8');
 function element(){
-  return {value:'',children:[],isConnected:true,focus(){},scrollIntoView(){},
+  return {value:'',children:[],isConnected:true,focus(){},select(){this.selected=true;},scrollIntoView(){},
     append(child){this.children.push(child);},replaceChildren(){this.children=[];},
     setAttribute(key,value){this[key]=value;},removeAttribute(key){delete this[key];}};
 }
@@ -33,6 +33,11 @@ function palette(entries){
   return {key,context,errors,input,list,controls,reopen:()=>commands.open(entries)};
 }
 const calls=[];
+for(const phrase of ['loop','repeat cycle','repeat a cycle','add a loop']){
+  const p=palette({actions:[{label:'Add Loop',run:()=>calls.push('loop')}]});
+  p.input.value=phrase;p.input.oninput();p.key();
+  assert.deepEqual(calls.splice(0),['loop']);
+}
 const action={label:'Save',run:()=>calls.push('save')};
 {
   const p=palette({actions:[action]});
@@ -120,5 +125,23 @@ for(const key of ['revision','epoch']){
   p.context[key]++;p.key();
   assert.deepEqual(calls,[]);
   assert.equal(p.errors.length,1);
+}
+// A committed node jump can resume its search only in the same graph and revision.
+for(const change of ['epoch','revision','selection']){
+  const nodes=['a','b'].map(id=>({id,label:'Trial '+id,kind:'input'}));
+  const p=palette({nodes,selectNode:id=>{p.context.selection=id;}});
+  p.input.value='Trial';p.input.oninput();p.key({key:'ArrowDown'});
+  p.list.scrollTop=315;
+  const active=p.input['aria-activedescendant'];
+  p.key();
+  assert.equal(p.context.selection,'b');p.reopen();
+  assert.equal(p.controls.commandQuery.value,'Trial');
+  assert.equal(p.controls.commandQuery.selected,true);
+  assert.equal(p.controls.commandQuery['aria-activedescendant'],active);
+  assert.equal(p.controls.commandResults.scrollTop,315);
+  p.controls.modal.open=false;
+  p.context[change]=change==='selection'?'a':1;p.reopen();
+  assert.equal(p.controls.commandQuery.value,'');
+  assert.deepEqual(p.errors,[]);
 }
 console.log('Command dispatch checks passed.');

@@ -1,0 +1,13 @@
+#nodeDrawer [data-insert=halt] { --node-accent:var(--error) }
+.halt { --ink:var(--error); --bg:var(--error-bg) }
+#nodes > .node.halt { --card-ink:var(--error) }
+#nodes .cardStatus[data-tone=halted], .badge.halted { background:var(--warning-bg); color:var(--warning) }
+.haltNotice {
+  padding:10px 12px; margin:10px 0; border:1px solid var(--warning);
+  border-radius:10px; color:var(--text); background:var(--warning-bg); overflow-wrap:anywhere;
+}
+.haltNotice p { margin:6px 0 }
+.haltNotice .haltReason { white-space:pre-wrap; font-weight:600 }
+.haltNotice summary { cursor:pointer; font-size:12px }
+.haltNotice button { margin-top:6px }
+.haltNotice .bad { background:var(--error-bg); color:var(--error); padding:8px; border-radius:6px }

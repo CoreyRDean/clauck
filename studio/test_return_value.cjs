@@ -80,7 +80,7 @@ for(const state of [null,{status:'completed'}]){
   assert.doesNotMatch(html,/Approve it|<Review>/);
 }
 fixture.n.config.op='trim';
-assert.equal(Steps.label(fixture.n),'script');
+assert.equal(Steps.label(fixture.n),'Transform');
 assert.equal(Steps.action(fixture.n),'Trim whitespace');
 console.log('Editor label, inspector and card checks passed');
 

@@ -174,6 +174,18 @@ and wrong types. Boolean values never satisfy integer fields. Treat all
 returned values as untrusted data. Validate workflow semantics and obtain
 approval separately before applying a builder proposal or executing work.
 
+### Builder scope
+
+The Builder can target the root or one nested Cycle per request. A nested request includes the instance path and the selected definition with its direct package summaries. The host keeps enclosing graphs and child bodies local. A saved Cycle selected for reuse contributes its name, version, digest, port types and required permissions. The host reads the complete snapshot by digest when it restores the pin.
+
+Workflow requests exclude existing prompts, rules and forms by default. Sharing settings covers up to 1,024 bytes per step. Sharing larger settings requires a separate choice. The default preview limit is 64 KiB. The window can request a full preview up to the adapter limit of 2,000,000 bytes. Studio displays the size before sending a long prompt. It never clips settings to fit.
+
+For [one Agent](GUIDE.md#edit-one-agent), `taskOnly` names an Agent ID in the supplied graph. This option uses Codex mode. Studio sends the request, selected label and full instructions, input port names, types and conditions, output field names, access mode, built-in tools and resource counts. It excludes the graph body, input values, other tasks, skill IDs and connected tool names. A user can still include sensitive data in the request or the selected fields. Inspect the exact preview. The model can replace the instructions or ask a question. Each send covers one turn. Path edits, reuse, shared settings and automatic repairs are separate operations.
+
+The CLI can use `taskOnly` in `build-check`, `build-preview` and `build` under the existing confirmation rules. MCP can preview and compare. A preview does not permit MCP to send a Codex turn.
+
+The preview binds the source, scope, exact prompt, schema and sharing choices. Studio verifies the returned graph and rebuilds the selected path locally. A fork or reuse must preserve existing approval and review steps and their connections. A private receipt includes the selected snapshot for offline verification. A proposal grants no run permissions and creates no library update.
+
 ## Isolation and limits
 
 A private temporary home contains separate work and CLI directories.
@@ -184,18 +196,38 @@ The CLI controls credential handling, including any refresh behavior.
 The adapter drops inherited environment variables, discards stderr and
 removes the temporary tree on normal cleanup. A host crash can leave files.
 
-The thread requests read-only operation with no approvals, no search,
-an empty isolated tool set and explicit instructions. CLI options disable
+The thread requests read-only operation with built-in search and approvals off.
+Studio registers an isolated set of tools. A manual run can include a private
+working folder, approved read-only originals and public search through Exa.
+The window binds access to the run and graph. Each attempt records its tool
+budget. Working file and web events record operation names, results, byte
+counts and digests. The local history includes successful Agent-chosen queries. It omits
+rejected terms, file contents and digests.
+Studio sends Exa only the requested search terms and protocol metadata.
+The search uses a separate HTTPS connection to mcp.exa.ai with no login.
+Returned text is untrusted. No search result counts as a source read. CLI options disable
 hooks, shell execution, apps and other tools. The adapter checks the
 reported sandbox and isolation before sending input. Unexpected requests,
 tool events and reroutes abort the call. These checks depend on a trusted
 CLI and host policy. They provide no OS firewall around the CLI itself.
 
+A manual Agent can use a separate Studio connection to a server registered in Codex. Studio checks the account and managed policy before launch. A nonempty or unreadable managed policy stops the connection. The model sees only the selected tool schemas under names bound to the Agent. Each call needs a separate decision in the window. The server has no authority to add more tools. The operator must also release the result before the model can see it. Tool and result receipts record digests. The model can include released data in its output. Keep private evidence local.
+
+The local process uses the operator's normal file and network permissions. A temporary working directory and small environment do not isolate it from other files. A public connection uses one TLS connection to the reviewed host. It does not send account credentials, follow redirects or retry a lost reply. Both transports check the tool inventory again before dispatch. A reservation without a verified report means the outcome is unknown. Check the service before repeating any action.
+
 - One call at a time per adapter source file. Concurrent callers receive
   `busy`. Other installations and unrelated CLI clients have separate locks.
 - Prompt and encoded schema each have a 64 KiB limit. Schema depth is at
   most 16 below the root. Stdout is limited to 1 MiB per line and 8 MiB total.
-- Preflight has 20 seconds. Invocation has 120 seconds including preflight.
+- Startup has 20 seconds. A complete turn sent from the window for a
+  Builder proposal or repair, or a monitored manual workflow step, can
+  wait for a reply without an elapsed-time cutoff. After two minutes
+  Studio offers wait, abort and retry. Stopping suppresses further fixes.
+  A new submission requires review. The final account check has its own
+  20 seconds and must still satisfy the original reset margin. Pipe writes
+  and tool transport retain their deadlines. On monitored calls the time
+  spent waiting for a person to review a tool or its result does not use
+  the transport budget. Unmonitored calls retain a 120-second deadline.
   Pipe waits poll at 50 ms intervals. Cleanup kills the local process group
   and allows two seconds to reap the child. Process startup, filesystem calls
   and a blocking callback can delay cancellation. Local termination cannot
@@ -209,3 +241,11 @@ From the repository root run
 The suite replaces the CLI with a Python subprocess and disables the login
 link. It exercises the wire protocol, denial paths, strict decoding, blocked
 I/O, cancellation and cleanup. Offline tests cannot establish live authentication, tool isolation, billing or remote cancellation.
+
+## A fresh start after an unknown result
+
+An operator can authorize a **separate** decision for an eligible unknown result with a later local refusal. The decision preserves the original run, its head and the separate pending receipt. It cannot identify which run created an unbound receipt or establish a historical cost. The existing verified-result acknowledgment is unavailable after this decision.
+
+The approved test is one new, fixed Three herbs graph with one attempt, no tools and no application retry. Studio checks both Codex account views before dispatch and checks again after the reply. The operator must confirm the personal account and keep auto-reload off, with no credit or account changes. The app server provides no atomic per-request spending lock. These observations are not a billing statement.
+
+Only a complete, verified test can enable new work under the reviewed scope. The installed Mac window can send a new Builder request or create a new run with explicit permissions. The occurrence grant binds the run, request and decision. The check repeats on every turn. Reopening an earlier run, a CLI request, a scheduled occurrence or an automatic trigger cannot use that approval. The test and evidence records must remain intact. An unfinished reservation blocks another attempt.

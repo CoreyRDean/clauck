@@ -25,7 +25,7 @@ def _stamp(info):
     return (info.st_dev, info.st_ino, info.st_size, info.st_mode, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def _open(stack, runtime, run_id):
+def _open(stack, runtime, run_id, granted):
     path = runtime._path(run_id)
     lock, head = path.with_suffix('.lock'), path.with_suffix('.head')
     directory = os.open(path.parent, _READ | os.O_DIRECTORY)
@@ -54,12 +54,15 @@ def _open(stack, runtime, run_id):
     journal = pin(path)
     receipt = pin(head)
     unchanged()
-    run, checksum = runtime._checked(path, limit=_LIMIT)
+    # Historical QA review stays bounded. A granted manual journal can grow
+    # as new work completes. Pin its current size before reading either copy.
+    limit = os.fstat(journal).st_size if granted else _LIMIT
+    run, checksum = runtime._checked(path, limit=limit)
     binding = engine._binding(run)
     latest, pending = retention._head(lock, binding)
     _require(not pending and latest.hex() == checksum)
     # The shared validators reopen paths. Bind their results to the held files.
-    raw = graph.loads(os.read(journal, _LIMIT + 1))
+    raw = graph.loads(os.read(journal, limit + 1))
     _require(raw.pop('checksum') == checksum == graph.digest(raw))
     raw_head = os.read(receipt, 129)
     _require(os.read(guard, 33) == bytes.fromhex(binding) and len(raw_head) == 96
@@ -70,11 +73,11 @@ def _open(stack, runtime, run_id):
 
 
 @contextmanager
-def checked(runtime, run_id):
+def checked(runtime, run_id, *, granted=False):
     """Yield the raw run and its head's file digest under a nonblocking shared lock."""
     with ExitStack() as stack:
         try:
-            snapshot, unchanged = _open(stack, runtime, run_id)
+            snapshot, unchanged = _open(stack, runtime, run_id, granted)
         except (AttributeError, IndexError, KeyError, OSError, OverflowError, RecursionError, TypeError):
             raise ValueError('Cannot read a private, committed run checkpoint.') from None
         yield snapshot

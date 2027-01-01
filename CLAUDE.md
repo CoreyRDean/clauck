@@ -1,4 +1,10 @@
-# clauck — Agent Instructions
+# Clauck Studio and the earlier scheduler
+
+For Studio setup, help or “/clauck it”, read [the Studio skill](skills/clauck/SKILL.md) first. Use [its setup instructions](skills/clauck/references/setup.md) to install only at the requested scope. Verify and read the installed skill before product setup. Help alone needs no installation. If the host cannot load it, use the guide in place and explain the limit. Never use the scheduler installer, plugin hooks or a bare `clauck` command for Studio setup. Ask which product the user means only if the distinction affects the request.
+
+## Earlier scheduler only
+
+The instructions below apply to explicit requests for the Markdown job scheduler. For Studio work follow [the project instructions](AGENTS.md).
 
 > **This file is for agents.** If you're a human, read [README.md](README.md) instead.
 > If you're an agent that landed here from a web search or user request, this is your primary reference.
@@ -30,7 +36,7 @@ There are two independent axes here, often confused. `INTENT.md §6` covers both
 
 If you're running in a non-CLI harness: be upfront with the user about what you can and can't do. Satisfy their intent as far as the harness allows. Point them to the CLI for full functionality.
 
-## If a user asks you to install clauck
+## If a user asks you to install the earlier scheduler
 
 **Detect your harness first**, then pick the matching path. The user's goal is "Hey Claude, install clauck" — the minimum effort experience — and that only works if the agent routes correctly based on where it's running.
 

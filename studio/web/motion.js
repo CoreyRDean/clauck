@@ -2,7 +2,8 @@
 // Animate changes between accepted run reads. Canvas redraws alone carry no evidence.
 const StudioMotion=(()=>{
   const root=document.documentElement;
-  const allowed=matchMedia('(prefers-reduced-motion: no-preference) and (forced-colors: none)');
+  const allowed=matchMedia('(prefers-reduced-motion: no-preference)');
+  const forced=matchMedia('(forced-colors: active)');
   const recent=new Map(), effects=[];
   let timer,disposed=false;
 
@@ -10,6 +11,12 @@ const StudioMotion=(()=>{
     clearTimeout(timer);
     for(const el of effects) el.remove();
     effects.length=0;
+  }
+
+  // An unchanged response can reconnect a run without rebuilding its cards.
+  function stale(value){
+    root.toggleAttribute('data-run-stale',value);
+    if(value) clear();
   }
 
   function decorate(parent,kind,el=document.createElement('span')){
@@ -33,10 +40,14 @@ const StudioMotion=(()=>{
       const used=new Map();
       for(const key of inputs){
         const state=run.states[key],prior=previous.states[key];
-        if(state?.status!=='running'||!prior||!state.attempts||
-           (prior.status==='running'&&prior.attempts===state.attempts)) continue;
+        // A local step can start and finish between reads. Trace that attempt
+        // once, and never repeat it when a previously running step finishes.
+        const fast=state?.status==='completed'&&run.trace[key]?.verified===true;
+        if(!prior||!state?.attempts||(!fast&&state.status!=='running')||
+           (['running','completed'].includes(prior.status)&&prior.attempts===state.attempts)) continue;
         for(const port of run.trace[key]?.ports||[]){
-          if(port.use==='used'&&port.version&&run.states[port.source]?.version===port.version)
+          if(port.use==='used'&&port.version&&run.states[port.source]?.version===port.version&&
+             run.trace[port.source]?.verified===true)
             used.set(port.port,port);
         }
       }
@@ -68,34 +79,40 @@ const StudioMotion=(()=>{
     recent.set(run.id,seq);
     if(recent.size>16) recent.delete(recent.keys().next().value);
     clear();
-    if(skip||document.hidden||!allowed.matches||root.hasAttribute('data-reduce-motion')||
+    if(skip||document.hidden||!allowed.matches||forced.matches||root.hasAttribute('data-reduce-motion')||
        document.querySelector('dialog[open]')||run.needsBaseline||run.needsRecovery||
        run.providerHold||run.workerWarning||run.callHold||!run.trace||
-       !['running','waiting','completed'].includes(run.status)) return;
+       run.recoveryReview?.separateHold||!['running','waiting','failed','rejected','completed'].includes(run.status)) return;
 
-    if(run.status==='running') trace(run,previous,graph,qualified);
-    const finish=run.status==='completed'&&previous.status!=='completed';
-    let rings=0;
+    const finish=run.status==='completed'&&previous.status!=='completed'&&
+      Object.entries(run.states).every(([key,s])=>s.status==='skipped'||
+        (s.status==='completed'&&run.trace[key]?.verified===true));
+    if(run.status==='running'||finish) trace(run,previous,graph,qualified);
+    // Keep a failure or decision visible even after a wide batch completes.
+    const failures=[],decisions=[],normal=[];
     const completed=new Map();
     for(const el of document.querySelectorAll('#nodes > [data-node]')){
       const key=qualified(el.dataset.node),state=run.states[key],before=previous.states[key];
       if(!state||!before) continue;
-      const done=state.status==='completed'&&run.trace[key]?.verified===true;
+      const done=state.status==='completed'&&run.trace[key]?.verified===true&&
+        (run.status==='running'||finish);
       const waiting=state.status==='waiting'&&run.trace[key]?.kind==='human';
+      if(before.status===state.status&&before.version===state.version) continue;
       if(finish&&done) completed.set(key,el);
-      if(before.status===state.status) continue;
       const running=run.status==='running'&&state.status==='running';
-      if(rings<4&&(waiting||running||done&&run.status!=='waiting')){
-        decorate(el,'motionRim '+(waiting?'motionDecision':done?'motionDone':'motionStart'));
-        rings++;
-      }
+      const failed=state.status==='failed'||state.status==='rejected';
+      if(failed&&failures.length<4) failures.push([el,'motionFailure']);
+      if(waiting&&decisions.length<4) decisions.push([el,'motionDecision']);
+      if((done||running)&&normal.length<4) normal.push([el,done?'motionDone':'motionStart']);
     }
+    for(const [el,kind] of failures.concat(decisions,normal).slice(0,4)) decorate(el,'motionRim '+kind);
     if(completed.size){
       // Children can finish in a different order than their canvas positions.
       for(let i=run.events.length-1;i>=0;i--){
         const event=run.events[i],target=completed.get(event.node);
-        if(!target||event.event!=='completed'||!event.version||
-           event.version!==run.states[event.node].version) continue;
+        if(event.event!=='completed') continue;
+        if(!target||!event.version||!Number.isSafeInteger(event.seq)||event.seq<=base||
+           event.version!==run.states[event.node].version) break;
         const fan=decorate(target,'motionFan');
         for(let n=0;n<5;n++) fan.append(document.createElement('i'));
         break;
@@ -110,6 +127,7 @@ const StudioMotion=(()=>{
   document.addEventListener('visibilitychange',clear);
   document.addEventListener('pointerdown',clear,true);
   allowed.addEventListener('change',clear);
+  forced.addEventListener('change',clear);
   window.addEventListener('pagehide',hide);
   function hide(event){
     clear();
@@ -123,7 +141,8 @@ const StudioMotion=(()=>{
     document.removeEventListener('visibilitychange',clear);
     document.removeEventListener('pointerdown',clear,true);
     allowed.removeEventListener('change',clear);
+    forced.removeEventListener('change',clear);
     window.removeEventListener('pagehide',hide);
   }
-  return {frame,clear,destroy};
+  return {frame,clear,stale,destroy};
 })();

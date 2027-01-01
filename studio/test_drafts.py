@@ -95,7 +95,7 @@ class DraftTests(unittest.TestCase):
 
     def test_invalid_or_failed_writes_leave_previous_draft_intact(self):
         saved = self.store.save('', '', self.base, self.intent)
-        for pin, value, intent in [('../cycles', self.base, 'x'), ('', self.base, 'a'*6001),
+        for pin, value, intent in [('../cycles', self.base, 'x'), ('', self.base, 'a'*graph.LIMIT),
                                    ('', dict(self.base, grant=True), ''), ('', self.base, None),
                                    ('', dict(self.base, name='x'*graph.LIMIT), '')]:
             with self.assertRaises(ValueError):

@@ -56,7 +56,16 @@ const blocked=async(action='')=>assert.doesNotMatch(await check(action),/^(ready
   state.locked=true;await blocked();state.locked=false;
   state.parents=[parent];assert.match(await check(),/child graph/);state.parents=[];
   state.proposal={};await blocked();state.proposal=null;
-  graph.name='Changed';await blocked();graph.name='Sample';
+  graph.name='Changed';
+  assert.equal(await check(),'resolve-graph');
+  busy=true;await blocked('discard');busy=false;
+  assert.equal(await check(),'resolve-graph');
+  state.edition={};await blocked('discard');state.edition=null;
+  assert.equal(await check(),'resolve-graph');
+  state.repair={};await blocked('discard');state.repair=null;
+  assert.equal(await check(),'resolve-graph');
+  state.builderEpoch++;await blocked('discard');
+  graph.name='Sample';
   assert.equal(await check(),'resolve-draft');
   duringRead=()=>update.cancel();await blocked('keep');duringRead=null;
   assert.equal(writes,0);

@@ -58,7 +58,7 @@ class BriefProtocol(unittest.TestCase):
         args = request(explicit)
         with patch.object(adapter, "_probe", probe), \
                 patch.object(adapter, "_process", lambda: nullcontext((next(processes), "/fixture"))), \
-                patch.object(adapter, "_admit", lambda trial: nullcontext(journal)), \
+                patch.object(adapter, "_admit", lambda trial, prompt, schema, reader: nullcontext(journal)), \
                 patch.object(adapter, "__file__", __file__), \
                 patch.object(adapter.select, "select", lambda r, w, e, timeout: (r, w, e)):
             try:

@@ -1,0 +1,95 @@
+/* A quiet reading surface. All document text stays selectable. */
+.drOpen{color:var(--blue);font-weight:650;border-color:var(--edge)}
+.drMeta{display:block;color:var(--muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.drMeta:empty{display:none}
+dialog.docReader[open]{animation:none}
+dialog.docReader{margin:auto;padding:0;width:min(1250px,96vw);height:min(930px,94vh);max-height:96vh;max-width:98vw;overflow:hidden;background:var(--surface);color:var(--text);border:1px solid var(--line);text-align:left}
+.docReader::backdrop{background:rgb(15 13 10/.56)}
+.docReader *{min-width:0;box-sizing:border-box}
+.docReader :is(h2,h3,h4,p,dt,dd){margin:0;overflow-wrap:anywhere;color:inherit;letter-spacing:normal;text-transform:none;white-space:pre-wrap}
+.docReader :is(button,select,input){font-size:14px;min-height:36px;height:auto;line-height:1.3}
+.docReader button{white-space:normal;overflow-wrap:anywhere}
+.docReader :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.docReader [tabindex="-1"]:focus{outline:none}
+.drFrame{height:100%;display:grid;grid-template-columns:clamp(222px,23%,292px) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+.docReader .drTop{position:static;grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;height:auto;gap:16px;padding:16px 21px;border-bottom:1px solid var(--line);background:var(--surface)}
+.docReader .drCaption h2{font-weight:700;letter-spacing:-.022em;font-size:19px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drCaption .drMeta{font-family:ui-monospace,monospace;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drBack{flex:none}
+.drOutline{position:static;display:flex;align-items:stretch;justify-content:start;height:auto;flex-direction:column;gap:10px;min-height:0;padding:18px 12px 0;background:var(--canvas);border-right:1px solid var(--line)}
+.drOutline :is(select,input){width:100%;padding:8px 10px}
+.drOutline .drMeta{padding:0 6px}
+.drItems{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;gap:3px;scroll-padding:6px;padding:4px 4px 16px}
+.docReader :is(.drItem,.drLink){display:block;height:auto;flex:none;width:100%;text-align:left;line-height:1.4;padding:9px 11px;background:none;border:1px solid transparent;border-radius:5px;font-weight:560;color:var(--text)}
+.docReader .drItem .drMeta,.docReader .drLink .drMeta{padding:0;margin-top:2px;font-weight:450}
+.docReader :is(.drItem,.drLink):hover{background:var(--subtle)}
+.docReader .drItem[aria-current]{background:var(--wash);box-shadow:inset 3px 0 var(--blue);color:var(--blue)}
+.docReader .drLink{padding:9px 3px;color:var(--blue);border-radius:0;border-bottom:1px solid var(--line)}
+.drBody{min-height:0;display:flex;flex-direction:column}
+.drTools,.drNav,.drModes{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.drTools,.drNav{flex:none;justify-content:space-between;padding:11px 22px}
+.drTools{border-bottom:1px solid var(--line)}
+.drNav{border-top:1px solid var(--line)}
+.drModes{gap:2px}
+.drModes button{border-color:transparent;font-weight:550}
+.drModes button[aria-pressed=true]{color:var(--blue);background:var(--wash);box-shadow:inset 0 -2px var(--blue);border-radius:4px}
+.drPage{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,27%);align-content:start;gap:clamp(20px,3vw,38px);overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain;line-height:1.6;min-height:0;padding:clamp(18px,2.4vw,36px)}
+.docReader .drPage:focus-visible{outline-offset:-3px}
+.drArticle,.drMargin{font-size:16px;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere;unicode-bidi:isolate}
+.docReader .drHint,.docReader .drMargin{color:var(--muted);font-size:13px}
+.drArticle>.drHint{font-weight:600;color:var(--blue)}
+.docReader .drTitle{font-size:clamp(22px,2vw,32px);line-height:1.18;letter-spacing:-.028em;margin:10px 0 22px}
+.drMargin{padding:4px 0 0 18px;border-left:1px solid var(--line)}
+.docReader h4{font-size:14px;font-weight:670;line-height:1.45;color:var(--text);margin:20px 0 7px}
+.docReader h4:first-child{margin-top:0}
+.drMargin p{margin:8px 0}
+.docReader .drCite{padding:7px 0;line-height:1.5;color:var(--blue);text-align:left;background:none;font-size:13px}
+.drMargin .drGap{color:var(--warning)}
+.docReader .drCaution{color:var(--warning);background:var(--warning-bg);font-size:13px;padding:9px 20px}
+.docReader details{margin-top:18px;overflow-wrap:anywhere}
+.docReader summary{font-size:14px;line-height:1.5;font-weight:630;text-transform:none;letter-spacing:0;color:var(--text);cursor:pointer}
+.drProse{font-size:16px;line-height:1.67}
+.drProse :is(p,ol,ul,blockquote){margin:0 0 1em;white-space:pre-wrap}
+.docReader .drHeading{font-size:20px;font-weight:650;line-height:1.3;margin:0 0 .7em}
+.drProse :is(ol,ul){padding-left:26px}
+.drProse li+li{margin-top:6px}
+.drProse blockquote{margin-inline:0;border-inline-start:3px solid var(--edge);padding:0 0 0 14px}
+.drProse code{font: .91em/1.5 ui-monospace,monospace;border-radius:4px;padding:1px 3px;background:var(--subtle)}
+.drTable{overflow:auto;margin-bottom:20px}
+.drTable table{width:100%;border-collapse:collapse;font-size:14px;line-height:1.5}
+.drTable :is(th,td){min-width:7em;vertical-align:top;text-align:left;padding:8px 11px;border:1px solid var(--line);white-space:pre-wrap}
+.drTable th{background:var(--canvas)}
+.docReader .drOriginal{font:13px/1.52 ui-monospace,monospace;color:var(--text);background:var(--canvas);border:1px solid var(--line);padding:13px;max-width:100%;max-height:none;tab-size:4;white-space:pre;overflow:auto;overflow-wrap:normal;user-select:text;-webkit-user-select:text}
+.drDelta{margin-bottom:26px;border-left:3px solid var(--blue);padding-left:15px}
+.drDelta .drOriginal{font-size:14px;padding:8px 10px;min-height:32px;margin:4px 0 12px}
+.drDelta .drMeta{font-size:13px}
+.drMargin .drOriginal{font-size:12px}
+.drFields{margin:0}
+.docReader .drFields dt{font-size:13px;font-weight:600;color:var(--muted);margin-top:14px}
+.drFields dt::first-letter{text-transform:uppercase}
+.drFields dd{margin:4px 0 16px}
+@media(max-width:1010px){
+  .drPage{display:block}
+  .drMargin{margin-top:24px;padding:15px 0;border-top:1px solid var(--line);border-left:0}
+}
+@media(max-width:760px){
+  dialog.docReader{width:100vw;max-width:100vw;height:100dvh;max-height:100vh;border-radius:0}
+  .drFrame{grid-template-columns:minmax(0,1fr)}
+  .docReader .drTop{padding:10px 14px;gap:10px}
+  .docReader .drCaption h2{font-size:16px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+  .drFrame .drOutline{grid-area:2 / 1 / 3 / -1;padding-top:66px;z-index:1;background:var(--surface)}
+  .drBody{grid-area:2 / 1 / 3 / -1}
+  .drTools,.drNav{padding:8px 12px;gap:5px}
+  .drFind{position:relative;z-index:2}
+  .drOutline:not([hidden])~.drBody :is(.drModes,.drFlag,.drPage,.drNav,.drCaution){visibility:hidden}
+  .drPage{padding:16px;scrollbar-gutter:auto}
+  .docReader .drTools button{padding:7px 9px;font-size:13px}
+  .docReader .drCaution{padding:6px 12px}
+}
+@media(max-height:480px){
+  .docReader .drTop,.drTools,.drNav{padding-block:4px}
+  .drFrame .drOutline{padding-top:52px}
+}
+@media(forced-colors:active){
+  .drModes button[aria-pressed=true],.drItem[aria-current]{outline:2px solid Highlight;outline-offset:-3px}
+}

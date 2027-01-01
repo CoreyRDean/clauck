@@ -5,7 +5,7 @@ const Contracts = (() => {
   let description;
   function runtime(){
     return description?`<p class="runtime"><strong>${esc(description.adapter)} · ${esc(description.model)}</strong><br>
-      ${esc(description.effort)} effort · ${esc(description.speed)} speed · CLI ${esc(description.version)} · ${description.tools?'tools enabled':'no tools'}</p>`:'';
+      ${esc(description.effort)} effort · ${esc(description.speed)} speed · CLI ${esc(description.version)} · ${description.tools?'tools enabled':'no tools by default'}</p>`:'';
   }
   function summary(n){
     const c=n.config;
@@ -19,6 +19,22 @@ const Contracts = (() => {
   const object = (names,properties) => ({version:1,schema:{type:'object',required:names,properties,additionalProperties:false}});
   const fieldTypes=['string','boolean','integer','number','object','array','null'];
   const first = type => type==='array'?{type,items:{type:'string'}}:type==='object'?object(['value'],{value:{type:'string'}}).schema:{type};
+  function referenceFormat(document,policy,evidence){
+    const text=()=>first('string');
+    const record=fields=>object(Object.keys(fields),fields).schema;
+    const list=items=>({type:'array',items});
+    const fields={revision:text()};
+    if(document)fields.document=text();
+    else{
+      fields.requirements=list(record({id:text(),text:text()}));
+      fields.tests=list(record({id:text(),requirements:list(text()),expected:text(),
+        method:{type:'string',enum:['manual','automated']}}));
+      if(evidence)fields.evidence=list(record({id:text(),test:text(),revision:text(),observation:text()}));
+    }
+    if(policy)fields.policy=text();
+    fields.conflicts=list(text());
+    return object(Object.keys(fields),fields);
+  }
   function mount(n){
     if(!locked) click('setContract',()=>open(n));
   }
@@ -34,6 +50,7 @@ const Contracts = (() => {
     let extras={...attach};
     let raw=!isAgent&&!!c.arg, pending=false;
     let text=raw?c.arg:'';
+    let policy=false,evidence=false;
     const title=isAgent?'Define agent output':'Check incoming data';
     function collect(){
       const keys=rows.map(row=>row.key);
@@ -49,6 +66,12 @@ const Contracts = (() => {
         <div class="row wrap">${button('editRows','Fields',raw?'raised':'active')}
         ${button('advancedSchema','Nested fields and JSON',raw?'active':'raised')}<span class="grow"></span><span class="caps">Version 1</span>
         ${!isAgent&&suggested?button('useUpstream','Copy upstream contract','raised'):''}</div>
+        ${isAgent?`<details class="proofFields"><summary>Start from a reference format</summary>
+          <p>Use with Match an approved reference. Preview a format here before applying it to the Agent.</p>
+          <label class="check"><input id="refPolicy" type="checkbox" ${policy?'checked':''}>Include the approved policy</label>
+          <label class="check"><input id="refEvidence" type="checkbox" ${evidence?'checked':''}>Include evidence records in the test plan</label>
+          <div class="row wrap">${button('refPlan','Test plan','raised')}${button('refDocument','Marked document','raised')}</div>
+          </details>`:''}
         ${raw?field('schemaJSON','Contract JSON',text,16):`<div id="schemaRows">${rows.map(({key,spec},i)=>
         `<div class="schemaRow">
         ${field('key'+i,'Field '+(i+1),key)}${field('type'+i,'Type',spec.type,fieldTypes)}
@@ -92,6 +115,16 @@ const Contracts = (() => {
         }catch(error){
           if(active()) throw error;
         }finally{pending=false;enabled.forEach(el=>el.disabled=false);}
+      }
+      if(isAgent){
+        $('refPolicy').onchange=e=>policy=e.target.checked;
+        $('refEvidence').onchange=e=>evidence=e.target.checked;
+        for(const id of ['refPlan','refDocument'])click(id,()=>{
+          if(!active()||pending||!confirm('Replace the fields in this preview? Only Apply contract changes the Agent.'))return;
+          const format=referenceFormat(id==='refDocument',policy,evidence);
+          rows=format.schema.required.map(key=>({key,spec:format.schema.properties[key]}));
+          extras={};raw=false;paint('key0');
+        });
       }
       click('applyContract',()=>verify(true));
       click('advancedSchema',()=>{if(!raw){text=json(collect());raw=true;paint('schemaJSON');}});

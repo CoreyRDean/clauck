@@ -13,7 +13,7 @@ let busy=false, saves=0;
 const editor={
   document:{body:{dataset:{savedDigest:pin}}},window:{},$:()=>field,
   graph,saved:JSON.stringify(graph),snapshot:null,parents:[],locked:false,
-  proposal:null,edition:null,repair:null,epoch:1,revision:1,builderEpoch:1,textRevision:1,
+  proposal:null,edition:null,repair:null,messages:[],epoch:1,revision:1,builderEpoch:1,textRevision:1,
   Recovery:{keep:async()=>{saves++;return true;}}
 };
 const draft=vm.runInNewContext(
@@ -44,7 +44,36 @@ const blocked=async action=>assert.doesNotMatch(await check(action),/^ready:/);
   busy=false;
   await offer();
   graph.name='edited';
-  assert.match(await check('keep'),/Save Graph/);
+  assert.match(await check('keep'),/editor changed/);
+  const review=await draft.resolve('','c');
+  assert.equal(review.reason,'resolve-graph');
+  assert.match(review.details,/edited/);
+  assert.match(review.details,/Unsaved changes to name/);
+  assert.match(review.details,/Unsent Smith request/);
+  assert.ok(!review.details.includes(text));
+  assert.equal(review.recovery,undefined);
+  draft.cancel();
+  await blocked('discard');
+  assert.equal((await draft.resolve('','c')).reason,'resolve-graph');
+  const allow=await draft.resolve('discard','c');
+  assert.equal(allow.reason,'ready:'+pin);
+  assert.equal(allow.recovery.graph,JSON.stringify(graph));
+  assert.equal(allow.recovery.request,text);
+  assert.equal(graph.name,'edited');
+  assert.equal(field.value,text);
+  await blocked('discard');
+  assert.equal(await check(),'resolve-graph');
+  editor.saved='';
+  await blocked('discard');
+  editor.saved=JSON.stringify({name:'Sample'});
+  assert.equal(await check(),'resolve-graph');
+  editor.revision++;
+  await blocked('discard');
+  assert.equal(await check(),'resolve-graph');
+  editor.proposal={name:'Earlier'};
+  assert.match(await check('discard'),/pending proposal/);
+  editor.proposal=null;
+  assert.equal(saves,0);
   graph.name='Sample';
   editor.proposal={name:'proposal'};
   assert.match(await check(),/pending proposal/);

@@ -6,6 +6,7 @@
 #modal:has(#commandSearch) #content{display:flex;flex-direction:column;min-height:0;margin-top:8px}
 #commandSearch{display:flex;flex:none;align-items:center;position:relative}
 #commandSearch svg{position:absolute;left:11px;color:var(--muted);pointer-events:none}
+#panel #backToMatches{margin:0 0 10px;padding:4px 0;font-size:13px}
 #commandQuery{min-width:0;margin:0;padding:11px 10px 11px 39px;font-size:16px}
 #commandQuery:focus{outline:2px solid var(--blue);outline-offset:0}
 #commandResults{

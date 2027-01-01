@@ -127,6 +127,63 @@ const context=vm.createContext({
     assert.match(notices[0],fails?/Could not save/:/completed/);
     prior.isConnected=true;
   }
+  // Load the shared numeric helpers and review a synthetic schedule without saving it.
+  vm.runInContext(source.slice(source.indexOf('function attemptCount('),source.indexOf('function commands(')),context);
+  context.providerChoice={credits:false};
+  context.api=async op=>{
+    if(op==='schedule-list') return {schedules:[]};
+    if(op==='validate') return {effects:['inference'],digest:'sample',plan:{expanded:2,gates:[],turns:2}};
+    throw Error('Unexpected operation '+op);
+  };
+  await vm.runInContext('showSchedules()',context);
+  await $('sc-new').onclick();
+  $('sc-id').value='large';
+  $('sc-in0').value='1';
+  $('sc-limit').value='9007199254740992';
+  await $('sc-review').onclick();
+  assert.equal(focused,'sc-limit');
+  assert.match($('error').textContent,/9007199254740991/);
+  $('sc-limit').value='9007199254740991';
+  await $('sc-review').onclick();
+  assert.match($('sc-reviewView').innerHTML,/Each scheduled run.*downstream.*every trigger.*credits.*largest safe integer/);
+  await $('sc-back').onclick();
+  // Declaring no tools is still an explicit Agent access policy.
+  vm.runInContext(fs.readFileSync(__dirname+'/web/agent-resources.js','utf8'),context);
+  const author={id:'seed',kind:'agent',label:'Draft',config:{
+    prompt:'Write a title',startOnRun:true,access:{tools:[],instructions:[]}}};
+  const sample={id:'example',kind:'api',label:'Example',config:{mock:true,startOnRun:true}};
+  const ops=[];
+  context.providerChoice.credits=true;
+  context.api=async op=>{
+    ops.push(op);
+    if(op==='schedule-list') return {schedules:[row]};
+    if(op==='validate') return {effects:graph.nodes.includes(author)?['inference']:[],
+      digest:'sample',plan:{expanded:1,gates:[],turns:1}};
+    throw Error('Unexpected operation '+op);
+  };
+  graph.nodes=[sample,author];
+  await vm.runInContext('showSchedules()',context);
+  await $('sc-new').onclick();
+  assert.match($('error').textContent,/Draft.*manual run.*Run/);
+  assert.equal(focused,'error');
+  assert.doesNotMatch(markup,/id="sc-(?:editor|limit|review|grant0|confirm)"/);
+  await $('sc-row0').onclick();
+  await $('sc-amend').onclick();
+  assert.match($('error').textContent,/Draft.*manual run/);
+  assert.doesNotMatch(markup,/id="sc-(?:editor|limit|review|grant0|confirm)"/);
+  await $('sc-back').onclick();
+  graph.packages={inner:{nodes:[{kind:'agent',config:{access:{tools:[],instructions:[]}}}]}};
+  graph.nodes=[{kind:'cycle',config:{pin:'inner'}}];
+  await $('sc-new').onclick();
+  assert.match($('error').textContent,/Agent access.*manual run/);
+  assert.doesNotMatch(markup,/id="sc-editor"/);
+  graph.nodes=[sample];
+  await $('sc-new').onclick();
+  $('sc-id').value='local';
+  await $('sc-review').onclick();
+  assert.match($('sc-reviewView').innerHTML,/No inputs required.*Local steps only.*Enable schedule/s);
+  assert.doesNotMatch($('sc-reviewView').innerHTML,/sc-grant/);
+  assert.deepEqual(ops,['schedule-list','validate','validate','validate','validate']);
   // Review and Cancel never dispatch. Only eligible schedules inform the warning.
   const tickCalls=[];
   const paid=['inference','usageCredits'];

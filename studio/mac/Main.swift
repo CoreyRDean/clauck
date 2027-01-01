@@ -65,6 +65,39 @@ struct SourcePicker {
         """
 }
 
+// Keep the exact reviewed edits in memory only while the old session stops.
+// The updater runs with the session lock released. At that point the editor
+// is gone, so an unconfirmed update must still offer a way to keep the work.
+struct UpdateRecovery {
+    let graph: String
+    let request: String
+
+    init?(_ payload: Any?) {
+        guard let data = payload as? [String: String], data.count == 2,
+              let graph = data["graph"], let request = data["request"],
+              !graph.isEmpty || !request.isEmpty else { return nil }
+        self.graph = graph
+        self.request = request
+    }
+
+    var files: [(String, String)] {
+        return [("Graph.json", graph), ("Builder request.txt", request)].filter { !$0.1.isEmpty }
+    }
+
+    func save(in parent: URL) throws -> URL {
+        let folder = parent.appendingPathComponent("Clauck recovery " + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        for (name, text) in files {
+            let file = folder.appendingPathComponent(name)
+            let data = Data(text.utf8)
+            try data.write(to: file, options: .withoutOverwriting)
+            guard try Data(contentsOf: file) == data else { throw CocoaError(.fileWriteUnknown) }
+        }
+        return folder
+    }
+}
+
 // The native window owns only the loopback session it starts.
 final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
                     WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate, WKScriptMessageHandler {
@@ -176,6 +209,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var updateCheckRunning = false
     private var applyingBuild = false
     private var readinessAttempt: UUID?
+    private var updateRecovery: UpdateRecovery?
     private var otherSession: Bool {
         NSWorkspace.shared.runningApplications.contains {
             $0.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
@@ -299,24 +333,33 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
             self.cancelUpdate("Could not verify editor readiness. Check your graph and drafts before trying again.")
         }
         DispatchQueue.main.asyncAfter(deadline: .now()+10, execute: timeout)
-        let script = "document.activeElement?.blur(); document.body.inert=true; return await UpdateDraft.check(action,attempt)"
+        let script = "document.activeElement?.blur(); document.body.inert=true; return await UpdateDraft.resolve(action,attempt)"
         view.callAsyncJavaScript(script, arguments: ["action":action, "attempt":attempt.uuidString],
                                  in: nil, in: .page) { [weak self] result in
             guard let self = self, self.readinessAttempt == attempt else { return }
             timeout.cancel()
-            guard case .success(let response) = result, let reason = response as? String,
+            guard case .success(let response) = result, let reply = response as? [String: Any],
+                  let reason = reply["reason"] as? String,
                   self.updateEditorReady(view, document: document) else {
                 self.cancelUpdate("Could not verify editor readiness. Try again after saving.")
                 return
             }
-            if reason == "resolve-draft" && action.isEmpty {
+            if (reason == "resolve-draft" || reason == "resolve-graph") && action.isEmpty {
+                guard let details = reply["details"] as? String, !details.isEmpty else {
+                    self.cancelUpdate("Could not identify the changes. Check the editor and try again.")
+                    return
+                }
+                let graphChanged = reason == "resolve-graph"
                 let alert = NSAlert()
-                alert.messageText = "Keep your unsent builder request?"
-                alert.informativeText = "Your graph is saved. Save Draft keeps the graph and request on this Mac. Open Drafts after restart to recover them. Chat history will close. Discard leaves previously saved drafts in place."
+                alert.messageText = graphChanged ? "Keep your graph changes?" : "Keep your unsent request to Smith?"
+                alert.informativeText = details + "\n\nSave Draft keeps the graph and unsent text in Drafts on this Mac. " +
+                    "Discard drops the changes shown above. Saved graphs and other drafts stay in place. " +
+                    "Restart closes this chat. Cancel to review the work first."
                 alert.addButton(withTitle: "Cancel")
-                alert.addButton(withTitle: "Go to Draft")
-                alert.addButton(withTitle: "Save Draft and Restart")
-                alert.addButton(withTitle: "Discard Request and Restart").hasDestructiveAction = true
+                alert.addButton(withTitle: rollback ? "Save Draft and Restore" : "Save Draft and Update")
+                let discard = graphChanged ? "Discard changes" : "Discard request"
+                alert.addButton(withTitle: discard + (rollback ? " and restore" : " and update")).hasDestructiveAction = true
+                if !graphChanged { alert.addButton(withTitle: "Go to Draft") }
                 let choice = alert.runModal()
                 guard self.readinessAttempt == attempt else { return }
                 guard self.updateEditorReady(view, document: document) else {
@@ -325,11 +368,11 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 }
                 switch choice {
                 case .alertSecondButtonReturn:
-                    self.cancelUpdate(nil, focusDraft: true)
-                case .alertThirdButtonReturn:
                     self.prepareBuild(view, attempt, target, current, rollback, action: "keep")
-                case NSApplication.ModalResponse(rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3):
+                case .alertThirdButtonReturn:
                     self.prepareBuild(view, attempt, target, current, rollback, action: "discard")
+                case NSApplication.ModalResponse(rawValue: NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + 3) where !graphChanged:
+                    self.cancelUpdate(nil, focusDraft: true)
                 default:
                     self.cancelUpdate(nil)
                 }
@@ -340,6 +383,13 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 self.cancelUpdate("Another view or save appeared. Check the graph before updating.")
                 return
             }
+            if action == "discard" {
+                guard let copy = UpdateRecovery(reply["recovery"]) else {
+                    self.cancelUpdate("Could not protect your changes during restart. Review your draft and try again.")
+                    return
+                }
+                self.updateRecovery = copy
+            }
             self.readinessAttempt = nil
             self.savedDigest = self.confirmedSnapshot
             self.nextSession = { [weak self] in
@@ -349,8 +399,39 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
     }
 
+    private func offerUpdateRecovery() {
+        guard let copy = updateRecovery else { return }
+        defer { updateRecovery = nil }
+        var detail = "Studio stopped before the update and restart could be confirmed."
+        while true {
+            let alert = NSAlert()
+            alert.messageText = "Keep the changes from this window?"
+            alert.informativeText = detail + "\n\nChoose a folder to save " +
+                copy.files.map { $0.0 }.joined(separator: " and ") +
+                " in a new private subfolder. You can paste the graph into JSON and the request into Smith. Nothing will run."
+            alert.addButton(withTitle: "Save Recovery Copy…")
+            alert.addButton(withTitle: "Discard Anyway").hasDestructiveAction = true
+            if alert.runModal() == .alertSecondButtonReturn { return }
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.canCreateDirectories = true
+            panel.prompt = "Save Copy"
+            guard panel.runModal() == .OK, let folder = panel.url else { continue }
+            do {
+                let result = try copy.save(in: folder)
+                _ = ask("Recovery copy saved", result.path)
+                return
+            } catch {
+                detail = "Studio could not verify the copy. Your changes are still here. Choose another folder."
+            }
+        }
+    }
+
     private func cancelUpdate(_ reason: String?, focusDraft: Bool = false) {
         readinessAttempt = nil
+        offerUpdateRecovery()
         web?.evaluateJavaScript("document.body.inert=false;" + (focusDraft ? "UpdateDraft.focus()" : "UpdateDraft.cancel()"))
         updateButton.isEnabled = true
         applyingBuild = false
@@ -385,8 +466,10 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
             NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { app, error in
                 DispatchQueue.main.async {
                     if app == nil || error != nil {
+                        self.offerUpdateRecovery()
                         _ = self.ask("Update installed", "Open Clauck Studio from Applications to continue.")
                     }
+                    self.updateRecovery = nil
                     self.applyingBuild = false
                     NSApp.terminate(nil)
                 }
@@ -422,9 +505,9 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         add(app,"Hide Clauck Studio","h",#selector(NSApplication.hide(_:)))
         add(app,"Quit Clauck Studio","q",#selector(NSApplication.terminate(_:)))
         let file = group("File")
-        add(file,"Open Graph…","o",#selector(openGraph), to: self)
+        add(file,"Open Cycle…","o",#selector(openGraph), to: self)
         add(file,"Open Evidence ZIP…","",#selector(openEvidence), to: self)
-        add(file,"Save Graph","s",#selector(saveGraph), to: self)
+        add(file,"Save Cycle","s",#selector(saveGraph), to: self)
         add(file,"Save As…","s",#selector(saveAs), to: self)
         file.items.last?.keyEquivalentModifierMask = [.command, .shift]
         file.addItem(.separator())
@@ -441,7 +524,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
         let view = group("View")
         add(view,"Decision Inbox","i",#selector(inbox), to: self)
-        add(view,"Fit Graph","0",#selector(fitGraph), to: self)
+        add(view,"Fit Cycle","0",#selector(fitGraph), to: self)
         add(view,"Enter Full Screen","",#selector(NSWindow.toggleFullScreen(_:)))
         NSApp.mainMenu = main
     }
@@ -471,7 +554,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         DispatchQueue.main.asyncAfter(deadline: .now()+5) { [weak self] in
             guard let self = self, self.dispatchTicket == ticket else { return }
             self.dispatchTicket = nil
-            _ = self.ask("Save could not be confirmed", "The editor did not respond. If you close it, check the local graphs before resuming.")
+            _ = self.ask("Save could not be confirmed", "The editor did not respond. If you close it, check Library before resuming.")
         }
         view.evaluateJavaScript("document.activeElement?.blur();if(!document.querySelector('dialog[open]'))document.getElementById('save').click()") { [weak self] _, error in
             guard let self = self, self.web === view, self.dispatchTicket == ticket else { return }
@@ -523,7 +606,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
         let unconfirmed: (String) -> Void = { [weak self, weak view] message in
             guard let self = self, let view = view, self.web === view else { return }
-            if self.ask("Save is unconfirmed", message + " You may lose unsaved edits. Check Graphs before resuming.", "Continue Without Saving"),
+            if self.ask("Save is unconfirmed", message + " You may lose unsaved edits. Check Library before resuming.", "Continue Without Saving"),
                self.web === view, !self.closing {
                 proceed(self.confirmedSnapshot)
             }
@@ -606,6 +689,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private func stop() {
         origin = nil
         web?.stopLoading()
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioCount")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSnapshot")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSources")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioAccent")
@@ -648,6 +732,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let answer = alert.runModal()
         guard child === process, control == nil, process.isRunning else { return }
         if answer == .alertSecondButtonReturn {
+            offerUpdateRecovery()
             applyingBuild = false
             nextSession = nil
             detached = true
@@ -783,6 +868,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         finishSmoke(false)
         #else
         origin = nil
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioCount")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSnapshot")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSources")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioAccent")
@@ -801,6 +887,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let c = WKWebViewConfiguration()
         c.websiteDataStore = .nonPersistent()
         confirmedSnapshot = savedDigest
+        c.userContentController.add(self, name: "studioCount")
         c.userContentController.add(self, name: "studioSnapshot")
         c.userContentController.add(self, name: "studioSources")
         c.userContentController.add(self, name: "studioAccent")
@@ -880,6 +967,11 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
               message.frameInfo.securityOrigin.protocol == base.scheme,
               message.frameInfo.securityOrigin.host == base.host,
               message.frameInfo.securityOrigin.port == base.port else { return }
+        if message.name == "studioCount" {
+            guard !closing, let count = message.body as? Int, count >= 0 else { return }
+            NSApp.dockTile.badgeLabel = count == 0 ? nil : String(count)
+            return
+        }
         if message.name == "studioAccent" {
             guard !closing, let mark = StudioMark(message.body), mark != dockMark,
                   let image = mark.image() else { return }
@@ -908,6 +1000,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         #if SMOKE
         finishSmoke(false)
         #else
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioCount")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSnapshot")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioSources")
         web?.configuration.userContentController.removeScriptMessageHandler(forName: "studioAccent")
@@ -921,7 +1014,7 @@ final class Window: NSObject, NSApplicationDelegate, NSWindowDelegate,
         let source = confirmedSnapshot.map { "the last confirmed snapshot " + String($0.prefix(12)) } ?? "the starter graph"
         savedDigest = confirmedSnapshot
         if savedDigest == nil { graphURL = nil }
-        if ask("Editor unavailable", detail + " Reopen " + source + " after active work settles? Check Graphs for any later save.", "Reopen") {
+        if ask("Editor unavailable", detail + " Reopen " + source + " after active work settles? Check Library for any later save.", "Reopen") {
             replaceSession()
         }
         #endif

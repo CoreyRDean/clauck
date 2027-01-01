@@ -43,6 +43,21 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual([], list(self.studio.runs.iterdir()))
         self.assertEqual({'inbox': {'a': 1}}, inspection.parse_inputs(self.g, {'inbox': '{"a":1}'}))
 
+    def test_positional_feedback_only_for_the_reviewed_value(self):
+        n = examples.node
+        g = examples.cycle('Same candidate', [
+            n('brief', 'Brief', 'input', 0),
+            n('title', 'Title', 'agent', 1, out='object', prompt='Title', fields=['title']),
+            n('gate', 'Consider', 'human', 2, out='object', prompt='Review', target='title')
+        ], [('brief','title'), ('title','gate')])
+        e = self.studio.engine
+        rid = e.create(g, {'brief': 'Example'}, ['inference'])
+        gate = e.advance(rid)['states']['gate']
+        view = self.studio.request('decision', dict(id=rid, node='gate', token=gate['token']))
+        self.assertTrue(view['targetIsCandidate'])
+        self.assertEqual(view['targetLabel'], 'Title')
+        self.assertEqual(view['target'], 'title')
+
     def test_read_exact_candidate(self):
         e = self.studio.engine
         rid = e.create(self.g, {'inbox': {}}, ['inference'])
@@ -56,6 +71,8 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(result['originals'][0]['digest'],graph.digest({}))
         self.assertEqual(result['digest'], graph.digest(target['candidate']))
         self.assertEqual(result['bundles'][0]['sha256'], target['candidate']['sha256'])
+        self.assertEqual(result['target'], 'title')
+        self.assertFalse(result['targetIsCandidate'])
         for op in ('bundle','evidence'):
             with self.assertRaises(ValueError):
                 self.studio.request(op, dict(args, bundle='zip'))
@@ -69,6 +86,9 @@ class InspectionTests(unittest.TestCase):
         updated=inspection.decision(new,'gate',new['states']['gate']['token'])
         self.assertEqual(updated['previous']['value'],result['candidate'])
         self.assertEqual(updated['previous']['digest'],result['digest'])
+        self.assertEqual(updated['previous']['versions'], result['versions'])
+        self.assertEqual(updated['previous']['occurrence'], result['occurrence'])
+        self.assertGreater(updated['occurrence'], result['occurrence'])
         self.assertEqual(updated['previous']['note'],'Check again')
         self.assertEqual(updated['originals'],result['originals'])
         new['inputs']['inbox']={'other': True}
@@ -93,7 +113,7 @@ class InspectionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'stale assessment'):
                 inspection.decision(waiting,'gate',token,download)
 
-    def test_final_revision_offers_no_further_revision(self):
+    def test_standard_revision_limit_requires_explicit_consent(self):
         import engine
         e = self.studio.engine
         rid = e.create(self.g, {'inbox':{}}, ['inference'])
@@ -104,6 +124,59 @@ class InspectionTests(unittest.TestCase):
             self.assertEqual(can_revise,i<engine.MAX_REVISIONS)
             if can_revise:
                 e.action(rid,'revise','gate',token,'Check again')
+
+    def test_extra_revision_is_one_decision_only_and_preserves_attempts(self):
+        import copy
+        from unittest.mock import patch
+        e = self.studio.engine
+        rid = e.create(self.g, {'inbox': {}}, ['inference'], call_limit=8)
+        previous = '0' * 64
+        for count in range(4):
+            run = e.advance(rid)
+            token = run['states']['gate']['token']
+            data = dict(id=rid, command='revise', node='gate', token=token, note='Try again')
+            view = inspection.decision(run, 'gate', token)
+            if count < 2:
+                self.assertNotIn('extraRevision', view)
+                e.action(rid, 'revise', 'gate', token, data['note'])
+                continue
+            self.assertEqual(view['revisionCount'], count)
+            self.assertNotEqual(previous, view['extraRevision'])
+            for invalid in (data, dict(data, extraRevision=previous), dict(data, extraRevision=True)):
+                with self.assertRaises(ValueError):
+                    self.studio.request('action', invalid, local_log=True)
+            previous = view['extraRevision']
+            data.update(extraRevision=previous)
+            with self.assertRaises(ValueError):
+                self.studio.request('action', data)
+            with patch.object(self.studio, 'schedule') as schedule:
+                self.studio.request('action', data, local_log=True)
+                with self.assertRaises(ValueError):
+                    self.studio.request('action', data, local_log=True)
+                schedule.assert_called_once()
+            fresh = e.peek(rid)
+            self.assertEqual(fresh['callBudget'], run['callBudget'])
+            self.assertEqual(fresh['grants'], run['grants'])
+            self.assertEqual(fresh['events'][-1]['extraRevision'], previous)
+        limited = e.advance(rid)
+        self.assertEqual(limited['status'], 'limited')
+        self.assertEqual(len(self.calls), 8)
+        self.assertEqual(limited['callBudget'], dict(initial=8, maximum=8, used=8))
+
+        e.action(rid, 'extend', token=limited['callHold']['token'], add=2)
+        waiting = e.advance(rid)
+        e.action(rid, 'approve', 'gate', waiting['states']['gate']['token'])
+        done = e.advance(rid)
+        packet.evidence(done)
+        for altered in (None, 'f' * 64):
+            changed = copy.deepcopy(done)
+            event = next(ev for ev in changed['events'] if 'extraRevision' in ev)
+            if altered is None:
+                del event['extraRevision']
+            else:
+                event['extraRevision'] = altered
+            with self.assertRaisesRegex(ValueError, 'Revision budget|Extra revision'):
+                packet.evidence(changed)
 
     def test_recheck_source_bytes_against_independent_pin(self):
         import copy

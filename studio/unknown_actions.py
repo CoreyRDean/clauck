@@ -147,7 +147,7 @@ def _progress(marker):
     return 'completed'
 
 
-def _exclusive(path, value):
+def _exclusive(path, value, *, read=retention._read):
     raw = graph.encode(value)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'wb') as stream:
@@ -159,7 +159,7 @@ def _exclusive(path, value):
         os.fsync(fd)
     finally:
         os.close(fd)
-    _require(retention._read(path) == raw)
+    _require(read(path) == raw)
 
 
 def _offline(marker):

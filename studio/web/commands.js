@@ -2,22 +2,39 @@
 const StudioCommands=(()=>{
   const fold=value=>String(value).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
 
+  // Keep a location in this graph only. A previous command is never a default action.
+  let place;
+  function current(id){
+    if(place&&(place.scope!==epoch||place.rev!==revision||id!==place.id)) place=null;
+    return !!place;
+  }
+  function backLink(panel,id){
+    if(!current(id)) return;
+    const back=document.createElement('button');
+    back.type='button';back.id='backToMatches';back.className='link';
+    back.textContent='‹ Back to matches';
+    back.title='Back to search results (⌘ K)';
+    back.onclick=guard(openCommands);
+    panel.prepend(back);
+  }
+
   // Match complete phrases only. Never infer an action from a node label.
   const aliases = [
-    [['new graph'], ['blank','blank graph','blank cycle','start from scratch','new workflow']],
-    [['add node'], ['add step','add a step','new step','insert step']],
+    [['new cycle'], ['new graph','blank','blank graph','blank cycle','start from scratch','new workflow']],
+    [['add cog'], ['add node','add step','add a step','new step','insert step']],
+    [['add loop'], ['repeat cycle','repeat a cycle','loop a cycle','add a loop']],
     [['validate','validate graph'], ['check','check graph','check for errors','find errors']],
-    [['fit graph'], ['fit to screen','zoom to fit','show whole graph']],
+    [['fit cycle'], ['fit graph','fit to screen','zoom to fit','show whole graph']],
     [['open inbox','decision inbox','inbox'], ['pending decisions','approvals','waiting for me','decision inbox']],
     [['runs','show runs'], ['run history','previous runs','past runs']],
     [['make a copy'], ['save as','duplicate graph','copy graph']],
     [['keyboard shortcuts'], ['hotkeys','key bindings']],
-    [['open graphs'], ['my graphs','saved graphs','open graph','open a graph','find a graph']],
+    [['open graphs','open library'], ['graphs','my cycles','saved cycles','saved cogs','my graphs','saved graphs','open graph','open a graph','find a graph']],
     [['get started'], ['help','tutorial','first steps','how to start']],
-    [['arrange graph'], ['tidy up','organize nodes','auto layout','line up steps']],
-    [['go to workflow builder'], ['describe a workflow','build with words','write a prompt']],
+    [['arrange cycle'], ['arrange graph','tidy up','organize nodes','auto layout','line up steps']],
+    [['go to smith'], ['builder','workflow builder','go to workflow builder','describe a cycle','describe a workflow','build with words','write a prompt']],
     [['schedules'], ['recurring runs','repeat schedule','scheduled runs','timers']],
-    [['cycle library'], ['reusable steps','browse cycles','saved cycles']],
+    [['cycle library','package sources'], ['cycle library','reusable steps','browse cycles','saved cycles']],
     [['import markdown'], ['import md','import a markdown file']],
     [['settings'], ['preferences','provider settings']]
   ];
@@ -47,7 +64,7 @@ const StudioCommands=(()=>{
     const targets=aliases.find(([,phrases])=>phrases.includes(phrase))?.[0];
     const groups=new Map();
     for(const entry of entries){
-      const node=entry.group==='Go to node';
+      const node=entry.group==='Go to Cog';
       let score=0;
       if(phrase&&entry.name===phrase) score=-2;
       else if(!node&&targets){
@@ -74,8 +91,8 @@ const StudioCommands=(()=>{
       <div id="commandSearch">
         ${icon('search',19)}
         <input id="commandQuery" autofocus role="combobox" autocomplete="off" spellcheck="false"
-          aria-label="Find a command or node" aria-autocomplete="list" aria-expanded="true"
-          aria-controls="commandResults" aria-describedby="commandHelp" placeholder="Find a command or node">
+          aria-label="Find a command or Cog" aria-autocomplete="list" aria-expanded="true"
+          aria-controls="commandResults" aria-describedby="commandHelp" placeholder="Find a command or Cog">
       </div>
       <div id="commandResults" role="listbox" aria-label="Matches"></div>
       <div id="commandFoot">
@@ -88,9 +105,11 @@ const StudioCommands=(()=>{
       const {actions=[],nodes=[],selectNode}=typeof source==='function'?source():source;
       const options=actions.filter(a=>!a.disabled&&typeof a.run==='function')
         .map(a=>({group:'Commands',...a,actionId:a.id}));
-      if(typeof selectNode==='function') for(const {id,label,kind} of nodes){
-        options.push({group:'Go to node',nodeId:id,label,kind,detail:kind+' · '+id,
-          keywords:[id,kind],run:()=>selectNode(id)});
+      if(typeof selectNode==='function') for(const {id,label,kind,config} of nodes){
+        const type=kind==='program'?'Script · '+(config?.language==='python'?'Python':'Bash'):
+          kind==='api'?'API call · '+config.method:kind==='script'?'Transform':kind;
+        options.push({group:'Go to Cog',nodeId:id,label,kind,detail:type+' · '+id,
+          keywords:[id,kind,type],run:()=>selectNode(id)});
       }
       return options;
     }
@@ -113,7 +132,7 @@ const StudioCommands=(()=>{
       input.setAttribute('aria-activedescendant',row.id);
       row.scrollIntoView({block:'nearest'});
     }
-    function render(){
+    function render(resume=false){
       items=[];
       active=-1;
       input.removeAttribute('aria-activedescendant');
@@ -140,7 +159,11 @@ const StudioCommands=(()=>{
       }
       list.scrollTop=0;
       count.textContent=items.length===1?'1 match':items.length+' matches';
-      if(items.length) highlight(0);
+      if(items.length){
+        const prior=resume===true&&place?items.findIndex(({entry})=>entry.nodeId===place.id):-1;
+        if(prior>=0) list.scrollTop=place.top;
+        highlight(prior>=0?prior:0);
+      }
       else list.innerHTML='<div class="commandEmpty" role="presentation">No matches. Try a shorter name or a node ID.</div>';
     }
     let dispatched=false;
@@ -148,8 +171,9 @@ const StudioCommands=(()=>{
       if(dispatched||!item||!items.includes(item)||!input.isConnected||!$('modal').open||
           $('commandQuery')!==input||$('commandResults')!==list||document.body.inert||drag) return;
       dispatched=true;
+      const query=input.value,top=list.scrollTop;
       closeModal();
-      if(scope!==epoch||rev!==revision) throw Error('The graph changed. Open Commands again.');
+      if(scope!==epoch||rev!==revision) throw Error('The Cycle changed. Open Commands again.');
       // Closing can restore focus and change the available actions. Use the fresh callback.
       if($('modal').open||document.body.inert||drag) return;
       const chosen=item.entry;
@@ -160,6 +184,7 @@ const StudioCommands=(()=>{
       if(scope!==epoch||rev!==revision||entries.filter(sameTarget).length!==1||
           matches.length!==1||matches[0].detail!==chosen.detail)
         throw Error('This command changed. Open Commands again.');
+      place=chosen.nodeId?{id:chosen.nodeId,scope,rev,query,top}:null;
       return matches[0].run();
     });
     input.oninput=render;
@@ -178,8 +203,11 @@ const StudioCommands=(()=>{
       const option=e.target.closest('[role=option]');
       if(option&&!e.defaultPrevented) choose(items.find(item=>item.row===option));
     };
-    render();
+    const resume=current(typeof selection==='string'?selection:null)&&entries.some(entry=>entry.nodeId===place.id);
+    if(resume) input.value=place.query;
+    render(resume);
     input.focus();
+    if(resume) input.select();
   }
-  return {open};
+  return {open,current,backLink};
 })();

@@ -9,7 +9,7 @@
   background: var(--surface);
   box-shadow: 0 2px 4px rgb(0 0 0 / 10%), 0 5px 14px rgb(0 0 0 / 6%);
 }
-#nodes > .node:is(.input, .cycle, .repeat) { --card-ink: var(--ok) }
+#nodes > .node:is(.input, .cycle, .repeat, .dynamic) { --card-ink: var(--ok) }
 #nodes > .node:is(.human, .review, .check) { --card-ink: var(--warning) }
 #nodes > .node:is(.script, .loop) { --card-ink: var(--muted) }
 .cardBody {
@@ -66,7 +66,7 @@
 }
 #nodes > .node.member::after { background: var(--ok); color: var(--ok-bg) }
 @media (hover: hover) {
-  #nodes > .node:hover:not(.selected, .member, :has(.port:hover)) { background: var(--wash) }
+  #nodes > .node:hover:not(.selected, .member, .failed, .rejected, .waiting, :has(.port:hover)) { background: var(--wash) }
 }
 #nodes > .node.selected {
   border-color: var(--blue);
@@ -80,4 +80,51 @@
 @media (forced-colors: active) {
   #nodes > .node.selected { border-color: Highlight; outline: 2px solid Highlight; outline-offset: 1px }
   #nodes > .node:focus-visible { outline: 3px dashed CanvasText; outline-offset: 5px }
+}
+
+/* Status stays on the card. The outer selection ring has a canvas gap so
+   even the orange and rose accents cannot replace or blend into a failure. */
+.cardStatus:is([data-tone=completed], [data-tone=skipped], [data-tone=uncertain], [data-tone=unverified],
+    [data-tone=running], [data-tone=waiting], [data-tone=failed], [data-tone=rejected]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  font-weight: 700;
+}
+.cardStatus:is([data-tone=failed], [data-tone=rejected]) {
+  background: var(--error);
+  color: var(--error-bg);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+#nodes > .node:is(.failed, .rejected) {
+  --signal: var(--error);
+  --signal-bg: var(--error-bg);
+}
+#nodes > .node.waiting {
+  --signal: var(--warning);
+  --signal-bg: var(--warning-bg);
+}
+#nodes > .node.running {
+  --signal: var(--blue);
+  --signal-bg: var(--surface);
+}
+#nodes > .node:is(.failed, .rejected, .waiting, .running) {
+  border-color: var(--signal);
+  box-shadow: inset 0 0 0 1px var(--signal), 0 0 0 4px var(--signal-bg), var(--shadow);
+}
+#nodes > .node:is(.failed, .rejected, .waiting) .cardNote {
+  border-top-color: var(--signal);
+}
+#nodes > .node:is(.failed, .rejected, .waiting):not(.member) {
+  background: var(--signal-bg);
+}
+#nodes > .node:is(.failed, .rejected, .waiting, .running).selected {
+  box-shadow: inset 0 0 0 1px var(--signal), 0 0 0 2px var(--canvas),
+              0 0 0 4px var(--blue), 0 0 0 8px var(--halo), var(--shadow);
+}
+@media (forced-colors: active) {
+  #nodes > .node:is(.failed, .rejected, .waiting, .running) { border-color: CanvasText }
+  .cardStatus:is([data-tone=failed], [data-tone=rejected]) { outline: 1px solid CanvasText }
 }

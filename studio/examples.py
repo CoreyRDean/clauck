@@ -23,6 +23,7 @@ def library():
 def entries():
     """Keep sample values outside the portable graph and its content pin."""
     import gallery
+    import showcase
 
     clean = cycle('Clean text', [
         node('source', 'Raw text', 'input', 0),
@@ -72,15 +73,82 @@ def entries():
     mixed['version'] = '1.1.0'
     return [
         (card, dict(summary='Turn a title into a headline. Count Unicode code points after trimming. One emoji can contain several.',
-                    inputs={'title': '  Evening walk  '})),
+                    inputs={'title': '  Evening walk  '}, result='card',
+                    expected='EVENING WALK · Source length 12',
+                    emptyHint='A blank title stops at Require a title. Enter a title with more than spaces.',
+                    help='Clean text removes spaces at both ends. Enter a title with at least one visible character.')),
         (route, None), (mixed, None),
         (clean, dict(summary='Remove spaces at both ends of a line. A blank line stops the run.',
-                     inputs={'source': '  A new beginning  '})),
+                     inputs={'source': '  A new beginning  '}, result='valid',
+                     expected='A new beginning',
+                     emptyHint='An empty line stops at Require a title. Enter text with more than spaces.')),
         (compare(), None), (reading(), None), (exhibit(), None),
         *gallery.cards(),
         (library_welcome(), dict(summary='Enter a name containing “Library”. Review the greeting before adding a check mark.',
                                  inputs={'name': 'River Library'})),
+        showcase.example(), showcase.example(editorial=True),
+        (folder_planner(), dict(summary='Turn headings into a folder list. Review the plan, then the result. '
+                                       'No model calls. No folders are created.',
+                                inputs={'brief': '# Mint\n## Welcome\n## Invitations'})),
+        (checklist_planner(), dict(summary='Enter a draft and one question per line. Review the plan, then each '
+                                          'question. Get the exact approved text. Nothing is sent.',
+                                   inputs=dict(draft='Seed swap this Friday in Room 7.',
+                                               questions='Is Room 7 reserved?\nIs Friday the correct day?'))),
+        (weekly_notice(), dict(summary='Check two room entries, then compare the notice with the original booking. '
+                                      'Look up the booking ID in Runs after a decision. Nothing is sent.',
+                               inputs={'booking': 'FRI-204', 'original': '7', 'draft': '7'})),
     ]
+
+
+def weekly_notice():
+    """Check entered values, then bind the booking and notice to one local decision."""
+    review = cycle('Approve a notice', [
+        node('details', 'Booking and notice', 'input', 0, out='object'),
+        node('approve', 'Check against the original', 'human', 1, out='object',
+             prompt='Check the booking ID, room and time against the original. '
+                    'Matching entries alone cannot verify them. Approve this exact copy for local use?'),
+        node('copy', 'Keep the approved text', 'script', 2, op='field', arg='notice'),
+    ], [('details', 'approve'), ('approve', 'copy')])
+    return cycle('Weekly notice with booking ID', [
+        node('booking', 'Booking ID', 'input', 0, 0, required=True),
+        node('original', 'Room on the booking', 'input', 0, 185, required=True),
+        node('draft', 'Proposed room', 'input', 0, 370, required=True),
+        node('room', 'Trim booked room', 'script', 1, 185, op='trim', arg=''),
+        node('claim', 'Trim proposed room', 'script', 1, 370, op='trim', arg=''),
+        node('match', 'Compare the two rooms', 'check', 2, 300, op='equals_input', arg=''),
+        node('notice', 'Write the notice', 'script', 3, 300, op='template',
+             arg='Seed swap has moved to Room {match}. Starts at 10 am.'),
+        node('details', 'Show booking and copy', 'script', 4, 152, 'object', op='collect', arg=''),
+        node('review', 'Approve this notice', 'cycle', 5, 152, pin=digest(review)),
+    ], [('original', 'room'), ('draft', 'claim'),
+        ('claim', 'match'), ('room', 'match'), ('match', 'notice'),
+        ('booking', 'details'), ('notice', 'details'), ('details', 'review')], [review])
+
+
+def checklist_planner(max_steps=18):
+    """Only the budget is configurable. Run data stays outside the recipe."""
+    return cycle('Review a draft', [
+        node('draft', 'Draft to review', 'input', 0, 60, required=True),
+        node('questions', 'Questions · one per line', 'input', 0, 270, required=True),
+        node('brief', 'Collect draft and questions', 'script', 1, out='object', op='collect', arg=''),
+        node('build', 'Review each question', 'dynamic', 2, generator='checklist',
+             goal='Return the exact draft after a separate approval for each question.',
+             guidance='', maxSteps=max_steps, maxIterations=0,
+             allowInference=False, allowScripts=False, allowHalt=False),
+    ], [('draft', 'brief'), ('questions', 'brief'), ('brief', 'build')])
+
+
+def folder_planner(max_steps=18):
+    """A fresh method. The sole reusable source setting is its reviewed step budget."""
+    return cycle('Folder planner', [
+        node('brief', 'Project brief', 'input', 0, required=True),
+        node('build', 'Propose folders', 'dynamic', 1, out='array', generator='folders',
+             goal='Propose folder names and descriptions for this project. Return data only.',
+             guidance='', maxSteps=max_steps, maxIterations=0,
+             allowInference=False, allowScripts=False, allowHalt=False),
+        node('accept', 'Accept these names', 'human', 2, out='array',
+             prompt='Do these names and descriptions fit the new brief?'),
+    ], [('brief', 'build'), ('build', 'accept')])
 
 
 def compare():

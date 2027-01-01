@@ -35,7 +35,7 @@ def _compound(run, marker):
             or any(type(e['time']) not in (int, float) or e['time'] < 0 for e in run['events'])):
         return False
     engine._binding(run)
-    plan = engine._Plan(run['graph'])
+    plan = engine._Plan.for_run(run)
     states = run['states']
     if states.keys() != plan.nodes.keys() or engine._status(run) != 'failed':
         return False

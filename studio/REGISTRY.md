@@ -25,7 +25,7 @@ Use a directory that you own, with mode 0700 and trusted parent directories.
 
 ## Find and install a Cycle
 
-In **Local graphs**, choose **Cycle Library…**. Public starters come with
+In **Library**, choose **Package sources…**. Public starters come with
 Studio. To connect a private repository, choose **Connect private source…**.
 Check the account and repository IDs before you confirm. To browse a
 connected source, select it and choose **Read from GitHub**. Filtering the loaded list stays on this Mac. Private suggestions
@@ -33,13 +33,13 @@ read the index again. The MCP catalog tools can search, suggest and inspect
 public starters only.
 
 Select a version. Inspect its steps, embedded Cycles, source and license.
-Accept the license only if you agree. Installing saves a copy in **Local graphs**. It does not start a run or change steps in an existing graph.
+Accept the license only if you agree. Installing saves a copy in **Library**. It does not start a run or change steps in an existing graph.
 An inserted step uses the exact installed content pin. Two versions with
 the same name can have different pins.
 
 ## Propose a Cycle in Studio
 
-In **Cycle Library**, select a private source. A proposal includes the
+In **Package sources**, select a private source. A proposal includes the
 current graph, its embedded Cycles and unsaved edits.
 
 1. Choose **Publish…**. Enter the package name and license notice.

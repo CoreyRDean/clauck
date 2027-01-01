@@ -18,9 +18,11 @@ class Element{
 }
 let muted=false,observer,timer,groups,nodes;
 const window=new Target(),document=new Target(),media=new Target();
-const allowedQuery='(prefers-reduced-motion: no-preference) and (forced-colors: none)';
+const allowedQuery='(prefers-reduced-motion: no-preference)',forced=new Target();
 media.matches=true;
-document.documentElement={hasAttribute(k){assert.equal(k,'data-reduce-motion');return muted;}};
+document.documentElement={
+  toggleAttribute(k,value){assert.equal(k,'data-run-stale');this.stale=value;},
+  hasAttribute(k){assert.equal(k,'data-reduce-motion');return muted;}};
 document.querySelector=q=>{assert.equal(q,'dialog[open]');return document.modal;};
 document.querySelectorAll=q=>{
   if(q==='#nodes > [data-node]') return nodes;
@@ -29,7 +31,7 @@ document.querySelectorAll=q=>{
 };
 document.createElement=()=>new Element();
 const motion=vm.runInNewContext(read('js')+'\nStudioMotion',{
-  document,window,matchMedia:q=>{assert.equal(q,allowedQuery);return media;},
+  document,window,matchMedia:q=>{if(q==='(forced-colors: active)') return forced;assert.equal(q,allowedQuery);return media;},
   MutationObserver:class{
     constructor(fn){observer=fn;}
     observe(el,options){assert.equal(el,document.documentElement);assert.equal(options.attributeFilter[0],'data-reduce-motion');}
@@ -43,7 +45,7 @@ function sample(size=1){
   motion.clear();
   nodes=[];groups=[];
   const graph={nodes:[],edges:[]},before={id:String(++counter),status:'ready',states:{},events:[{seq:1}]};
-  const run={id:before.id,status:'running',states:{src:{version:'pin',status:'completed'}},trace:{},events:[{seq:2}]};
+  const run={id:before.id,status:'running',states:{src:{version:'pin',status:'completed'}},trace:{src:{verified:true}},events:[{seq:2}]};
   for(let i=0;i<size;i++){
     const key='target'+i;
     nodes.push(new Element({node:key}));
@@ -82,6 +84,13 @@ for(const hold of ['paused','waiting','limited','uncertain','cancelled','failed'
 for(const key of ['callHold','providerHold','workerWarning','needsRecovery','needsBaseline']){
   const {run,frame}=sample();run[key]=true;frame();quiet();
 }
+{
+  const {frame,run}=sample();
+  run.trace.src.verified=false;
+  frame();assert.equal(cues('motionTrace').length,0);
+  motion.stale(true);quiet();assert(document.documentElement.stale);
+  motion.stale(false);assert(!document.documentElement.stale);
+}
 for(const mismatch of [{source:'other'},{condition:'only-yes'},{version:'old'},{port:'out'},
                        {use:'next'},{use:'prior'},{use:'inactive'},{use:'unavailable'}]){
   const {run,frame}=sample();
@@ -98,6 +107,7 @@ for(const kind of ['cycle','repeat']){
   run.states['src/exit']=run.states.src;
   run.states[child]=run.states.target0;
   run.states.target0={status:'ready'};
+  run.trace['src/exit']=run.trace.src;
   run.trace[child]=run.trace.target0;
   run.trace[child].ports[0].source='src/exit';
   frame();assert.equal(cues('motionTrace').length,1);
@@ -132,12 +142,46 @@ for(const kind of ['cycle','repeat']){
   before.status='completed';before.states=run.states;
   run.events.push({seq:5});frame();quiet();
 }
-for(const block of ['system','setting','hidden','modal','skip']){
+for(const prior of ['ready','running']){
+  const {before,run,frame}=sample();
+  before.states.target0={status:prior,attempts:prior==='ready'?0:1};
+  run.status='completed';
+  run.states.target0={status:'completed',attempts:1,version:'v1'};
+  run.trace.target0.verified=true;
+  run.events.push({seq:3,event:'completed',node:'target0',version:'v1'});
+  frame();
+  assert.equal(cues('motionTrace').length,prior==='ready'?1:0);
+}
+for(const status of ['failed','rejected']){
+  const {run,frame}=sample(120);
+  run.states.target118.status='waiting';
+  run.trace.target118.kind='human';
+  run.states.target119.status=status;
+  frame();
+  assert.equal(cues('motionRim').length,4);
+  assert.equal(cues('motionFailure')[0].parent,nodes[119]);
+  assert.equal(cues('motionDecision')[0].parent,nodes[118]);
+  assert.equal(cues('motionFan').length,0);
+}
+for(const problem of ['unverified','stale event','hidden child','pending','wrong version']){
+  const {run,frame}=sample();
+  run.status='completed';
+  run.states.target0={status:'completed',version:'v1'};
+  run.trace.target0.verified=true;
+  run.events.push({seq:3,event:'completed',node:'target0',version:'v1'});
+  if(problem==='unverified') run.trace.src.verified=false;
+  if(problem==='stale event') run.events.at(-1).seq=1;
+  if(problem==='hidden child') run.events.push({seq:4,event:'completed',node:'target0/child',version:'v2'});
+  if(problem==='pending') run.states.src.status='waiting';
+  if(problem==='wrong version') run.events.at(-1).version='v2';
+  frame();assert.equal(cues('motionFan').length,0);
+}
+for(const block of ['system','forced','setting','hidden','modal','skip']){
   const {frame}=sample();
-  media.matches=block!=='system';muted=block==='setting';
+  media.matches=block!=='system';forced.matches=block==='forced';muted=block==='setting';
   document.hidden=block==='hidden';document.modal=block==='modal';
   frame(block==='skip');quiet();
-  media.matches=true;muted=document.hidden=document.modal=false;
+  media.matches=true;forced.matches=muted=document.hidden=document.modal=false;
   frame();quiet();
 }
 for(const stop of [()=>observer(),()=>media.emit('change'),()=>document.emit('visibilitychange'),
@@ -145,11 +189,15 @@ for(const stop of [()=>observer(),()=>media.emit('change'),()=>document.emit('vi
   sample().frame();assert(timer);stop();quiet();
 }
 sample().frame();window.emit('pagehide',{persisted:false});quiet();
-assert(!observer&&!window.events.size&&!document.events.size&&!media.events.size);
+assert(!observer&&!window.events.size&&!document.events.size&&!media.events.size&&!forced.events.size);
 sample().frame();quiet();
 const css=read('css');
 assert(css.includes('@media '+allowedQuery));
 assert.match(css,/:root\[data-reduce-motion\] \.studioCue\s*\{\s*display: none/);
 assert.match(css,/pointer-events: none/);
-assert.doesNotMatch(css,/infinite/);
+// Persistent motion is reserved for the state-bound racing border.
+assert.equal(css.match(/infinite/g)?.length,1);
+assert.match(css,/\.cardRacer\s*\{[^}]*studioLap[^}]*infinite/);
+assert.match(css,/:root\[data-pulse-active\]:not\(\[data-reduce-motion\], \[data-run-stale\]\) \.node\.running > \.cardRacer/);
+assert.match(css,/\.cardRacer \{ display: none; pointer-events: none/);
 console.log('Motion checks passed.');

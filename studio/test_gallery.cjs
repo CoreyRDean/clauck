@@ -1,7 +1,7 @@
 'use strict';
 // Exercise the real dialog and library lookup without starting a browser.
 const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
-const calls=[], buttons={}, controls={begin:{},step:{},modal:{open:false},runStatus:{dataset:{}},runSheet:{addEventListener(){}},runFix:{}};
+const calls=[], buttons={}, controls={begin:{},step:{},modal:{open:false},runStatus:{dataset:{}},runSheet:{addEventListener(){}},runBody:{addEventListener(){}},runFix:{}};
 const context=vm.createContext({
   window:{addEventListener(){}}, location:{}, sessionStorage:{getItem(){}},
   document:{body:{dataset:{}},getElementById:id=>controls[id]},

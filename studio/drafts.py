@@ -18,7 +18,9 @@ import privacy
 import retention
 
 
-_RECORD_LIMIT = spec.LIMIT + 40_000  # Up to six JSON bytes per request character.
+# The window accepts a 4.1 MB request. Reserve room for a full graph, an
+# independently editable request and the versioned local envelope.
+_RECORD_LIMIT = 2 * spec.LIMIT + 1024
 _PIN = re.compile('[0-9a-f]{64}')
 
 
@@ -44,7 +46,8 @@ def _read(path, limit):
 
 
 def _check(source, intent):
-    spec.require(type(intent) is str and len(intent) <= 6000, 'Use up to 6,000 request characters.')
+    spec.require(type(intent) is str and len(spec.encode(intent)) <= spec.LIMIT,
+                 'The draft request exceeds 2 MB as JSON. Keep a copy and save a smaller section.')
     spec.shape(source, 'format name version nodes edges packages', 'Builder graph')
     spec.require(len(spec.encode(source)) <= spec.LIMIT, 'The graph exceeds 2 MB.')
     privacy.screen([source, intent])
@@ -157,3 +160,88 @@ class Drafts:
             spec.require(len(raw) <= _RECORD_LIMIT, 'The builder draft is too large.')
             retention.atomic(self._path(pin), raw)
             return dict(slot, version=record['version'], graph=source, intent=intent)
+
+
+# Explicit, immutable window copies. Keep the existing draft slots, CLI
+# responses and proposal receipts independent of this opt-in history.
+def _check_copy(value):
+    spec.shape(value, 'graph intent lines compare selected range', 'Builder conversation')
+    source, intent = value['graph'], value['intent']
+    _check(source, intent)
+    privacy.screen(value)
+    rows = value['lines']
+    spec.require(type(rows) is list and all(
+        type(row) is list and len(row) == 2 and all(type(field) is str for field in row)
+        for row in rows), 'Check the visible conversation.')
+    # No callback data, questions to append, run tickets, grants or accounts.
+    pair = value['compare']
+    if pair is not None:
+        spec.shape(pair, 'base reply request', 'Earlier changes')
+        base = source if pair['base'] is None else pair['base']
+        _check(base, pair['request'])
+        _check(pair['reply'], '')
+        spec.validate(pair['reply'], proposal=True, api_base=base)
+    selected = value['selected']
+    spec.require(selected is None or
+                 type(selected) is int and 0 <= selected < len(source['edges']) or
+                 type(selected) is str and any(n['id'] == selected for n in source['nodes']),
+                 'Select a current step or connection.')
+    span = value['range']
+    spec.require(type(span) is list and len(span) == 3 and
+                 type(span[0]) is int and type(span[1]) is int and
+                 0 <= span[0] <= span[1] <= len(intent.encode('utf-16-le')) // 2 and
+                 span[2] in ('forward', 'backward', 'none'), 'Check the cursor position.')
+
+
+def conversation(home, op, data):
+    """Save or inspect only a local conversation. Loading has no run effects."""
+    fields = {'conversation-list': '', 'conversation-keep': 'copy',
+              'conversation-open': 'key', 'conversation-delete': 'key'}
+    spec.shape(data, fields[op], 'Private Builder copy')
+    store = Drafts(home)
+    # Same incoming HTTP limit, plus the local version and nonce on disk.
+    limit = 4_100_000 + 1024
+
+    def path(key):
+        spec.require(type(key) is str and _PIN.fullmatch(key), 'Choose a saved conversation.')
+        return store.folder / (key + '.conversation')
+
+    def read(key):
+        try:
+            record, modified = _read(path(key), limit)
+        except FileNotFoundError:
+            raise Conflict('This copy is gone. Refresh the list.') from None
+        spec.shape(record, 'format nonce copy', 'Conversation record')
+        spec.require(type(record['format']) is int and record['format'] == 1 and
+                     spec.digest(record) == key, 'The saved conversation changed on disk.')
+        _check_copy(record['copy'])
+        return record['copy'], modified
+
+    with store._lock(op in ('conversation-keep', 'conversation-delete')):
+        if op == 'conversation-list':
+            items, warnings = [], []
+            for file in store.folder.glob('*.conversation'):
+                try:
+                    item, modified = read(file.stem)
+                    items.append(dict(key=file.stem, name=item['graph']['name'], modified=modified,
+                                      changes=item['compare'] is not None, lines=len(item['lines'])))
+                except (OSError, ValueError, TypeError, KeyError, IndexError, RecursionError):
+                    warnings.append('Cannot read one Builder conversation.')
+            items.sort(key=lambda item: (-item['modified'], item['key']))
+            return dict(items=items, warnings=warnings)
+        if op == 'conversation-keep':
+            _check_copy(data['copy'])
+            record = dict(format=1, nonce=secrets.token_hex(16), copy=data['copy'])
+            raw = spec.encode(record)
+            spec.require(len(raw) <= limit, 'This conversation exceeds the local request size.')
+            key = spec.digest(record)
+            target = path(key)
+            spec.require(not os.path.lexists(target), 'Choose a new copy.')
+            retention.atomic(target, raw)
+            item, _ = read(key)
+            return dict(key=key, copy=item)
+        item, _ = read(data['key'])
+        if op == 'conversation-delete':
+            path(data['key']).unlink()
+            return dict(deleted=data['key'])
+        return dict(key=data['key'], copy=item)

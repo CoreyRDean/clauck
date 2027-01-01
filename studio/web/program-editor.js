@@ -265,7 +265,8 @@ const ProgramEditor=(()=>{
         check(shape(s, 'let op args type'), at + 'use exactly let, op, args and type.');
         check(slug(s.let) && !env.has(s.let), at + 'choose a unique, valid step name.');
         check(ops.includes(s.op) && types.includes(s.type) && output(s.op, s.type) === s.type, at + 'check operation and output type.');
-        check(Array.isArray(s.args) && s.args.length >= 1 && s.args.length <= 32, at + 'use 1 to 32 arguments.');
+        const limit = s.op === 'array' ? 256 : 32;
+        check(Array.isArray(s.args) && s.args.length >= 1 && s.args.length <= limit, at + 'use 1 to '+limit+' arguments.');
         if (s.op === 'literal') {
           check(s.args.length === 1 && kind(s.args[0]) === s.type, at + 'match the literal to its type.');
         } else {
@@ -436,7 +437,7 @@ const ProgramEditor=(()=>{
             button(box, 'Add operand', () => {
               s.args.push(candidates(earlier(),s,s.args.length)[0][0]);
               refresh('arg' + i + '-' + (s.args.length - 1));
-            }, s.args.length >= 32 || !choices.length);
+            }, s.args.length >= (s.op === 'array' ? 256 : 32) || !choices.length);
           }
         }
         const used = program.result === s.let || program.steps.slice(i + 1).some(other => other.op !== 'literal' && other.args.includes(s.let));

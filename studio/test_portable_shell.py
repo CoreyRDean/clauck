@@ -5,6 +5,8 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import threading
+from unittest.mock import patch
 import tempfile
 import time
 import unittest
@@ -112,6 +114,127 @@ class Shell(unittest.TestCase):
             _, err = proc.communicate(b'{"title":"test"}', timeout=15)
             self.assertEqual(proc.returncode, 1)
             self.assertFalse(err)
+
+    def test_stop_waits_for_worker_registration_and_keeps_checkpoint(self):
+        import cli
+
+        # A signal before submit returns must not strand an unregistered writer.
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(sig=sig), tempfile.TemporaryDirectory(dir=self.root) as tmp:
+                path = Path(tmp)
+                inputs = path / 'input.json'
+                inputs.write_text('{"start":"test"}')
+                self.cycle.write_bytes(graph.encode(nested(self.title, 3)))
+                argv = ['run', '--graph', str(self.cycle), '--input', str(inputs), '--home', tmp, '--json']
+                seen = []
+                start = threading.Thread.start
+                original = {n: signal.getsignal(n) for n in (signal.SIGTERM, signal.SIGINT)}
+
+                def during_start(worker):
+                    if not seen and threading.current_thread() is threading.main_thread():
+                        seen.append('interrupt')
+                        signal.getsignal(sig)(sig, None)
+                        start(worker)
+                        seen.append(worker)
+                    else:
+                        start(worker)
+
+                # Emulate Python's normal foreground SIGINT policy in test hosts
+                # that inherited SIG_IGN when launched in the background.
+                previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+                try:
+                    with patch.object(threading.Thread, 'start', during_start):
+                        try:
+                            code = cli.main(argv)
+                        except SystemExit as stop:
+                            code = stop.code
+                    self.assertEqual(signal.getsignal(signal.SIGINT), signal.default_int_handler)
+                finally:
+                    signal.signal(signal.SIGINT, previous)
+                self.assertEqual(code, 128+sig)
+                self.assertEqual(len(seen), 2)
+                self.assertFalse(seen[1].is_alive())
+                self.assertEqual({n: signal.getsignal(n) for n in original}, original)
+                key = next((path/'runs').glob('*.json')).stem
+                service = engine.Engine(path/'runs', None)
+                saved = service.peek(key, activity=True)
+                self.assertIn('needsRecovery', saved)
+                service.recover(key, saved['needsRecovery'])
+                after = service.peek(key)
+                self.assertEqual(after['status'], 'ready')
+                self.assertEqual(after['callBudget']['used'], 0)
+
+    def test_cleanup_failure_preserves_signal_code_and_reports_file_error(self):
+        import cli
+        import io
+
+        for sig in (None, signal.SIGTERM, signal.SIGINT):
+            def interrupted(*args, **kw):
+                try:
+                    if sig:
+                        signal.getsignal(sig)(sig, None)
+                finally:
+                    raise OSError('private path')
+
+            stream = io.StringIO()
+            previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+            try:
+                with patch.object(cli, 'offline', interrupted), patch.object(sys, 'stderr', stream):
+                    result = cli.main(['run', '--graph', 'fixture.json', '--input', '-', '--json-errors'])
+            finally:
+                signal.signal(signal.SIGINT, previous)
+            self.assertEqual(result, 128+sig if sig else 1)
+            record = json.loads(stream.getvalue())
+            self.assertEqual(record['exitCode'], result)
+            self.assertEqual(record['code'], 'file_access')
+            self.assertNotIn('private path', stream.getvalue())
+
+    def test_shell_preserves_ignored_interrupt_and_resets_handoff(self):
+        import cli
+        original = signal.signal(signal.SIGINT, signal.SIG_IGN)
+        handoff = engine.worker_handoff.get()
+        try:
+            with cli._ShellStop().installed():
+                self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
+                self.assertIsNot(engine.worker_handoff.get(), handoff)
+            self.assertIs(engine.worker_handoff.get(), handoff)
+            self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
+        finally:
+            signal.signal(signal.SIGINT, original)
+
+    def test_stop_leaves_the_future_condition_before_unwinding(self):
+        from concurrent.futures import Future
+        import cli
+        result = Future.result
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(sig=sig), tempfile.TemporaryDirectory(dir=self.root) as tmp:
+                inputs = Path(tmp) / 'input.json'
+                inputs.write_text('{"start":"test"}')
+                self.cycle.write_bytes(graph.encode(nested(self.title, 3)))
+                argv = ['run', '--graph', str(self.cycle), '--input', str(inputs), '--home', tmp, '--json']
+                left = []
+
+                def waiting(future, *args, **kwargs):
+                    if threading.current_thread() is not threading.main_thread() or left:
+                        return result(future, *args, **kwargs)
+                    # Inject at the acquisition boundary of Future.result. Raising
+                    # here on macOS can skip the condition's lock restoration.
+                    signal.getsignal(sig)(sig, None)
+                    answer = result(future, *args, **kwargs)
+                    left.append(future.done())
+                    return answer
+
+                previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+                try:
+                    with patch.object(Future, 'result', waiting), self.assertRaises(SystemExit) as outcome:
+                        cli.main(argv)
+                    self.assertEqual(outcome.exception.code, 128 + sig)
+                    self.assertEqual(left, [True])
+                finally:
+                    signal.signal(signal.SIGINT, previous)
+                key = next((Path(tmp) / 'runs').glob('*.json')).stem
+                service = engine.Engine(Path(tmp) / 'runs', None)
+                self.assertEqual(service.peek(key)['callBudget']['used'], 0)
 
     def test_interrupt_after_checkpoint(self):
         self.cycle.write_bytes(graph.encode(nested(self.title, 20)))

@@ -72,7 +72,7 @@ class BuilderTitles(unittest.TestCase):
     def test_title_does_not_permit_an_unbounded_loop(self):
         loop = node('repeat', 'Repeat', 'loop', 1, op='trim', arg='', limit=25, until='')
         self.draft = cycle(self.title, self.source['nodes'] + [loop], [('A-7_x', 'repeat')])
-        for limit in (26, None):
+        for limit in (257, None):
             loop['config']['limit'] = limit
             with self.assertRaisesRegex(builder.InvalidProposal, 'repeat:'):
                 self.send(self.title)

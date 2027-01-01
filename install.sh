@@ -207,7 +207,6 @@ make_dirs() {
         "$HOME/.clauck"
         "$HOME/.clauck/.state"
         "$HOME/.claude"
-        "$HOME/.claude/skills/clauck"
         "$HOME/.claude/hooks"
         "$HOME/Library/LaunchAgents"
     )
@@ -435,31 +434,13 @@ CFGEOF
         ok "wrote config: $cfg_dst (auto_update.enabled=$auto_enabled, channel=$effective_channel, repo=$repo_short)"
     fi
 
-    section "Installing skill"
-    # Clean up old skill dir name if upgrading from pre-v1.2
-    [ -d "$HOME/.claude/skills/scheduled-jobs" ] && rm -rf "$HOME/.claude/skills/scheduled-jobs" && ok "migrated old skill dir"
-    # SKILL.md used to live at ~/.claude/skills/clauck/SKILL.md (populated by
-    # this installer). It now ships inside the plugin and is installed via
-    # `claude plugin install clauck@clauck`. We still own ~/.claude/skills/clauck/
-    # for the job-marketplace cache below (the clauck CLI and the skill text
-    # reference that path), so we keep the directory but no longer write
-    # SKILL.md into it directly.
-    run mkdir -p "$HOME/.claude/skills/clauck"
-    # If a previous clauck version put SKILL.md here, remove it so it doesn't
-    # shadow the plugin's version after upgrade.
-    if [ -f "$HOME/.claude/skills/clauck/SKILL.md" ]; then
-        rm -f "$HOME/.claude/skills/clauck/SKILL.md"
-        ok "migrated SKILL.md ownership to plugin (removed legacy copy)"
-    fi
-
-    # Ship the job marketplace (pre-made job catalog) so the clauck CLI and
-    # the plugin's skill text can read it offline. This is separate from the
-    # Claude plugin marketplace — this is the clauck-native job catalog.
+    section "Installing job marketplace"
+    # The plugin supplies /clauck:clauck. A standalone skill or an earlier
+    # scheduled-jobs directory can contain user work. Never migrate by name.
     if [ -d "$repo/marketplace" ]; then
-        local mkt_dst="$HOME/.claude/skills/clauck/marketplace"
-        rm -rf "$mkt_dst"
-        cp -R "$repo/marketplace" "$mkt_dst"
-        ok "installed marketplace → $mkt_dst ($(ls "$mkt_dst/"*.md 2>/dev/null | wc -l | tr -d ' ') job(s))"
+        if ! run /usr/bin/python3 -ISB "$repo/lib/marketplace_cache.py" "$repo/marketplace"; then
+            warn "Marketplace unavailable or unchanged. Check the catalog before using it."
+        fi
     fi
 
     section "Installing default jobs"

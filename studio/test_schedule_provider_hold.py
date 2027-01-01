@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import codex_adapter
+from examples import cycle, node
 import provider
 import schedules
 import trial_state
@@ -13,9 +14,12 @@ import workspace
 
 
 def row(key, grants):
-    config = dict(id=key, revision=1, grants=grants, step=False, inputs={}, graph=dict(name=key, version=1),
-                  pin='pin', request='request', callLimit=1 if grants else None, automatic=True,
-                  rule=dict(type='cron', cron='* * * * *'))
+    task = (node('task','Draft','agent',1,out='object',prompt='Draft',fields=['text']) if grants
+            else node('task','Clean','script',1,op='trim',arg=''))
+    g = cycle(key,[node('brief','Input','input',0),task],[('brief','task')])
+    config = schedules._configuration(dict(id=key, revision=1, grants=grants, step=False,
+        inputs={'brief':'Sample'}, graph=g, callLimit=1 if grants else None, automatic=True,
+        confirmed=True, rule=dict(type='cron', cron='* * * * *')), 60)
     return dict(config=config, cursor=60, events=[], running=False, paused=False, retired=False,
                 status='idle', occurrence=None, sourceAvailable=None)
 

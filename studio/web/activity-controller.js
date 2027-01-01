@@ -14,7 +14,7 @@ const ActivityController=(()=>{
       notify('Retry the failed save before opening activity.');
       return false;
     }
-    if(dirty()||inspectorDraft||proposal||$('intent').value.trim()||edition||repair||builderUpdate){
+    if(dirty()||inspectorDraft||proposal||globalThis.BuilderSteering?.has(messages)||$('intent').value.trim()||edition||repair||builderUpdate){
       notify('Save your graph and finish any draft before opening activity.');
       return false;
     }

@@ -39,7 +39,7 @@ class Repetition(unittest.TestCase):
         self.e = engine.Engine(Path(self.tmp.name), None)
 
     def test_zero_and_max(self):
-        for count in [0,1,25]:
+        for count in [0,1,25,26]:
             g = repeat(body(),count)
             rid = self.e.create(g, {'initial':'x'}, [])
             run = self.e.advance(rid)
@@ -47,11 +47,31 @@ class Repetition(unittest.TestCase):
             self.assertEqual(len(run['states']),3+count*2)
             raw = packet.evidence(run)
             self.assertTrue(packet.verify(raw,packet.sha(raw)))
-        for invalid in (-1,26,True,1.0):
+        for invalid in (-1,257,True,1.0):
             with self.assertRaises(ValueError):
                 repeat(body(),invalid)
         with self.assertRaises(ValueError):
             repeat(repeat(body(),25),25,'Outer')
+
+    def test_both_shared_limits_at_once(self):
+        child = body()
+        pin = graph.digest(child)
+        nodes = [node('start','Input','input',0),
+                 node('batch','Batch','repeat',1,pin=pin,limit=126),
+                 node('tail','Tail','loop',2,op='trim',arg='',limit=4,until=''),
+                 node('out','Result','script',3,op='identity',arg='')]
+        g = cycle('Full', nodes, [('start','batch'),('batch','tail'),('tail','out')], [child])
+        self.assertEqual(inspection.summary(g)['expanded'], 256)
+        for index, value, reason in [(1,127,'expanded nodes'), (2,5,'iterations')]:
+            changed = copy.deepcopy(g)
+            changed['nodes'][index]['config']['limit'] = value
+            with self.assertRaisesRegex(ValueError, reason):
+                graph.validate(changed)
+        # Zero passes do not exempt the immutable definition from validation.
+        g['nodes'][1]['config']['limit'] = 0
+        g['packages'][pin]['nodes'][1]['config']['limit'] = 2
+        with self.assertRaisesRegex(ValueError, 'changed package'):
+            graph.validate(g)
 
     def test_zero_body_at_expansion_boundary(self):
         child = body()
@@ -135,5 +155,16 @@ class Repetition(unittest.TestCase):
             graph['nodes'][1]['config']={'prompt':'replaced','fields':['season']}
             reply['graph']=json.dumps(graph)
             return reply,meta
+        # A guessed prompt is discarded locally and the exact private settings
+        # return with the proposed rename. The change must be visible for review.
+        fixed=builder.propose(g,'Rename this graph',mutate)
+        self.assertEqual(fixed['graph'],dict(before,name='New name'))
+        self.assertIn('Kept the private settings', fixed['summary'])
+        self.assertNotIn(secret, fixed['summary'])
+        def alter_schema(prompt,schema):
+            reply,meta=mutate(prompt,schema)
+            changed=json.loads(reply['graph'])
+            changed['nodes'][1]['config']['fields']=['new_field']
+            return dict(reply,graph=json.dumps(changed)),meta
         with self.assertRaisesRegex(ValueError,'retained'):
-            builder.propose(g,'Rename this graph',mutate)
+            builder.propose(g,'Rename this graph',alter_schema)

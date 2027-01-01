@@ -45,3 +45,34 @@
   #modal:has(#runSheet) #content{margin-top:4px}
   #runSheet .runFooter{margin-top:4px;padding-top:6px}
 }
+
+#runGuidance:not([hidden]){
+  display:grid;gap:9px;
+  border-left:3px solid var(--warning);padding-left:12px;
+  min-width:0;overflow-wrap:anywhere
+}
+#runGuidance h3,#runGuidance p,#runGuidance ul{margin:0}
+#runGuidance ul{padding-left:20px;margin-block:6px}
+#runGuidance button{justify-self:start;height:auto;white-space:normal}
+#runGuidance .guidanceRow, #runGuidance .guideSources{min-width:0}
+#runGuidance summary{cursor:pointer;font-weight:600;text-transform:none;letter-spacing:normal}
+#runGuidance blockquote{margin:8px 0;padding-inline-start:10px;border-inline-start:2px solid var(--line)}
+#runGuidance .guideSources{display:grid;gap:8px}
+#runGuidance pre{max-height:18vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#runGuidance textarea{resize:vertical;margin-top:6px}
+#runGuidance .guideNotice,#runAdviceJump{color:var(--warning)}
+#runGuidance .guideOk{color:var(--success,var(--text))}
+#runGuidance :is(#guideNotice,#initialEvidence,#promptCorrection,.row):empty{display:none}
+
+#runSheet [hidden].runFooter,#runSheet #runBody[hidden] { display:none }
+#runInputPreview { display:flex; flex-direction:column; min-height:0 }
+#runInputPreview > div { min-height:0; overflow:auto; padding:4px }
+#runInputPreview .runFooter { justify-content:flex-end }
+#runSetup .setupCompact button { margin-top:8px }
+#runStarts { overflow-wrap:anywhere }
+#runStarts ul { padding-inline-start:1.25rem; margin-block:6px; line-height:1.5 }
+#runScope { flex:1 0 100%; min-width:0; max-height:20vh; overflow:auto; overflow-wrap:anywhere }
+#runScope summary { cursor:pointer; text-transform:none; letter-spacing:normal; color:var(--muted); font-size:12px; line-height:1.5; white-space:normal }
+#runScope > div { font-size:13px; margin-top:4px; line-height:1.5 }
+#newFileInput { margin-top:12px }
+#newFileInput .inputReceipt { font-size:13px; margin-block:8px }

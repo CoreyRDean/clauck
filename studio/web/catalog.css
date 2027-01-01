@@ -50,3 +50,16 @@ dialog:has(#cycleCatalog){width:min(820px,95vw)}
 #cycleCatalog .catGuide{margin-block:6px 12px;font-size:13px}
 #cycleCatalog .catGuide p{margin:6px 0;line-height:1.5}
 #cycleCatalog .catFrom{color:var(--muted);overflow-wrap:anywhere}
+#catPrivateFile{max-width:100%;min-width:0}
+#catFileReview h2{margin:6px 0 12px}
+#catFileReview code{overflow-wrap:anywhere;font-size:12px}
+#catFileReview details{margin-top:8px}
+#catFileReview details section{border-inline-start:2px solid var(--line);padding-inline-start:12px}
+#catFileReview dd dl{margin:2px 0 0}
+#catFileReview .catPrivateAccept{display:flex;align-items:flex-start;gap:10px;line-height:1.5}
+#catFileReview .catPrivateAccept input{margin:3px 0 0;flex:none}
+#catFileReview .bad{color:var(--error)}
+@media(max-width:600px){
+  #catFileReview dl{grid-template-columns:minmax(0,1fr)}
+  #catFileReview dt+dd{margin-block-end:5px}
+}

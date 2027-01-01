@@ -127,6 +127,30 @@ class StudioCLI(unittest.TestCase):
         request = dict(self.request, share=False, keep=False, mode='codex')
         self.assertEqual(self.calls, [('build-check', request), ('build-preview', request)])
 
+    def test_agent_selection_is_an_explicit_ask_option(self):
+        flags = ('ask', '--task-only', 'scout')
+        request = dict(self.request, taskOnly='scout', share=False, keep=False, mode='codex')
+        view = dict(self.answers['build-preview'], taskOnly='scout')
+        with patch.dict(self.answers, {'build-preview':view}):
+            out, _ = self.invoke(*flags, raw=self.request)
+            self.assertEqual(json.loads(out), dict(prompt='request', material='binding', taskOnly='scout'))
+            self.assertEqual(self.calls, [('build-check',request), ('build-preview',request)])
+            self.calls.clear()
+            self.invoke(*flags, '--send-codex', raw=self.request)
+            self.assertEqual([name for name, _ in self.calls],
+                             ['build-check','provider','status','build-preview','build'])
+            self.assertEqual(self.calls[-1], ('build', dict(request, confirmed=True,
+                                                            material='binding', ticket='single-use')))
+        self.calls.clear()
+        self.invoke(*flags, '--send-codex', raw=self.request, code=1)
+        self.assertEqual(self.calls[-1], ('build-preview', request))
+        self.calls.clear()
+        for cmd in [('ask','--task-only',''), ('validate','--task-only','agent'),
+                    (*flags,'--task-only','second'), ('ask','--task-only','../private')]:
+            self.invoke(*cmd, raw=self.request, code=1)
+        self.invoke('ask', '--send-codex', raw=dict(self.request, taskOnly='scout'), code=1)
+        self.assertFalse(self.calls)
+
     def test_ask_confirms_exact_preview_once(self):
         out, _ = self.invoke('ask', '--send-codex', raw=self.request)
         self.assertEqual(json.loads(out), self.answers['build'])

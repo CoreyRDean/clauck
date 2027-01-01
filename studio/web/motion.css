@@ -1,8 +1,9 @@
 /* Preserve card bounds, wire hit areas and keyboard focus throughout. */
 .studioCue, .studioCue * { pointer-events: none; user-select: none }
 .studioCue { opacity: 0 }
+.cardRacer { display: none; pointer-events: none; user-select: none }
 :root[data-reduce-motion] .studioCue { display: none }
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+@media (prefers-reduced-motion: no-preference) {
   :root:not([data-reduce-motion]) button:is(.primary, #save, #inbox, #saveAs):enabled {
     transition: background-color 130ms ease, color 130ms ease, scale 155ms cubic-bezier(.2,.8,.3,1);
   }
@@ -14,10 +15,27 @@
     transition: background-color 140ms ease, border-color 130ms ease;
   }
 
+  /* One lap is the 204 × 114 outline with four 11px corners. Animate the
+     inherited offset once for the three layers of the moving highlight. */
+  :root[data-pulse-active]:not([data-reduce-motion], [data-run-stale]) .node.running > .cardRacer {
+    display: block;
+    position: absolute;
+    inset: -1px;
+    fill: none;
+    stroke: var(--blue);
+    stroke-width: 4;
+    stroke-linecap: round;
+    animation: studioLap var(--lap) linear var(--phase) infinite;
+  }
+  .cardRacer rect:first-child { stroke-dasharray: 142 475.115; opacity: .42 }
+  .cardRacer rect:nth-child(2) { stroke-dasharray: 78 539.115 }
+  .cardRacer rect:last-child { stroke-dasharray: 24 593.115; stroke: var(--text) }
+  @keyframes studioLap { to { stroke-dashoffset: 617.115 } }
+
   /* pathLength normalizes each routed shaft. A short bright stroke travels once. */
   #wires .motionTrace {
     fill: none;
-    stroke: var(--orange, #aa480f);
+    stroke: var(--blue);
     stroke-width: 3.8;
     stroke-linecap: round;
     stroke-dasharray: 10 110;
@@ -33,15 +51,16 @@
     position: absolute;
     inset: 1px;
     border-radius: inherit;
-    border: 2px solid var(--orange, #aa480f);
+    border: 3px solid var(--blue);
     animation: studioSettle 390ms cubic-bezier(.18,.72,.22,1) both;
   }
-  .motionRim.motionStart { animation-delay: 255ms }
+  .motionRim.motionStart { animation-delay: 130ms }
+  .motionRim.motionFailure { border-color: var(--error); animation-duration: 520ms }
   .motionRim.motionDone { border-color: var(--ok) }
   .motionRim.motionDecision { border-color: var(--warning); animation-duration: 520ms }
   @keyframes studioSettle {
-    0% { opacity: 0; transform: scale(1.045) }
-    28% { opacity: .88 }
+    0% { opacity: 0; transform: scale(1.09) }
+    24% { opacity: 1 }
     100% { opacity: 0; transform: scale(1) }
   }
 
@@ -72,4 +91,8 @@
     49% { transform: translate(calc(var(--dx) * .68), var(--dy)) scale(1); opacity: .94; animation-timing-function: ease-in }
     100% { transform: translate(var(--dx), calc(var(--dy) + 10px)) scale(.45); opacity: 0 }
   }
+}
+
+@media (forced-colors: active) {
+  .studioCue, .node.running > .cardRacer { display: none !important }
 }

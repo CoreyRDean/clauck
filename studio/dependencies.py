@@ -4,6 +4,50 @@ import re
 from graph import digest, require, slug, string
 
 
+REFERENCE = r'[A-Za-z][A-Za-z0-9_.+-]{0,63}'
+
+
+def repair(value, field):
+    """Preview a lossless format correction. No journal access or generated evidence."""
+    from copy import deepcopy
+    if (type(value) is not dict or type(value.get(field)) is not list
+            or type(value.get('roadmap')) is not str or field == 'roadmap'):
+        return
+    result = deepcopy(value)
+    changes = []
+    for task in result[field]:
+        if type(task) is not dict or not slug(task.get('id')):
+            return
+        key = task['id']
+        for name in ('requirements', 'tests'):
+            refs = task.get(name)
+            if type(refs) is not list or not all(string(v) for v in refs) or len(set(refs)) != len(refs):
+                return
+            for i, raw in enumerate(refs):
+                if re.fullmatch(REFERENCE, raw):
+                    continue
+                pair = re.fullmatch('('+REFERENCE+r')\s+(?:—|–|-)\s+(.+)', raw, re.DOTALL)
+                if pair and pair[2].strip():
+                    ref = pair[1]
+                elif name == 'tests' and len(raw.strip().split()) >= 2:
+                    # A description with no explicit ID receives a clearly identified
+                    # local label. No claim of execution or external ID is implied.
+                    ref = 'Test.' + key + '.' + str(i+1)
+                else:
+                    return
+                refs[i] = ref
+                changes.append(dict(task=key, field=name, ref=ref, original=raw, local=not pair))
+    if not changes:
+        return
+    text = ['## Task reference descriptions']
+    if any(row['local'] for row in changes):
+        text.append('Test.* labels identify proposed tests in this plan only. They do not show that a test ran.')
+    text.extend('- {task} · {field} · {ref} — {original}'.format(**row) for row in changes)
+    result['roadmap'] += '\n\n' + '\n'.join(text)
+    analyze(result, field)
+    return result, changes
+
+
 def validate(tasks):
     require(type(tasks) is list and 1 <= len(tasks) <= 128, 'Supply 1 to 128 tasks')
     by_id = {}
@@ -24,9 +68,11 @@ def validate(tasks):
             minimum = 0 if name=='needs' else 1
             require(type(values) is list and minimum<=len(values)<=128
                     and all(slug(v) if name=='needs' else type(v) is str and
-                            re.fullmatch(r'[A-Za-z][A-Za-z0-9_.+-]{0,63}',v) for v in values)
+                            re.fullmatch(REFERENCE,v) for v in values)
                     and len(values)==len(set(values)),
-                    key + ' needs distinct ' + name + ' references')
+                    key + ' needs distinct ' + name + ' references. ' +
+                    ('Use prerequisite task IDs.' if name == 'needs' else
+                     'Enter each ID once. Keep descriptions in the roadmap.'))
         by_id[key] = task
     for key, t in by_id.items():
         require(all(dep in by_id for dep in t['needs']), key + ' refers to an unknown prerequisite')

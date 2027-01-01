@@ -1,6 +1,6 @@
 'use strict';
 // A dialog owns its requests. Late replies must never reopen or replace another dialog.
-function showSchedules(){
+function showSchedules(imported=null){
   const localZone=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
   const days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const triggers={daily:'Daily',weekly:'Weekly',cron:'Advanced cron',manual:'Manual only',
@@ -42,7 +42,7 @@ function showSchedules(){
     idle:'No run yet',reserved:'Reserved',admitted:'Admitted',duplicate:'Duplicate request',
     dispatched:'Dispatched',running:'Running',ready:'Ready',paused:'Run paused',waiting:'Waiting for a decision',
     failed:'Run failed',uncertain:'Outcome unknown',limited:'Attempt limit reached',
-    completed:'Completed',cancelled:'Stopped',rejected:'Rejected'
+    completed:'Completed',halted:'Halted',cancelled:'Stopped',rejected:'Rejected'
   }));
   const outcome=s=>outcomes.get(s.status)||'Status unknown';
   function recovery(s){
@@ -65,6 +65,7 @@ function showSchedules(){
       ${s.occurrence?control('current','Open current run'):''}</div>`;
   }
   function upcoming(s){
+    if(off) return 'Scheduler off';
     if(s.paused||s.retired) return 'No new runs';
     if(s.running) return 'New runs blocked until this run ends'+
       (s.next!=null?' · Next trigger time '+when(s.next,s.rule.timezone??'UTC'):'');
@@ -109,22 +110,25 @@ function showSchedules(){
       finally{el.disabled=false;}
     };
   }
-  const automaticHelp='While Studio is open, the timer checks enabled schedules every 15 seconds and starts due runs. When you reopen Studio, one missed occurrence may run.';
+  const automaticHelp='With Studio open and the scheduler on, the timer checks enabled schedules every 15 seconds and starts due runs. When you reopen Studio, one missed occurrence may run.';
   function mode(s){
     if(s.rule.type==='manual') return 'Run now only';
     return s.automatic===true?'Automatic checks allowed':'Manual checks only';
   }
   function grant(s){
+    if(off) return '<p>'+mode(s)+' · Turn on the scheduler in Services to start scheduled runs.</p>';
     if(s.retired||s.paused||s.running) return '<p>'+mode(s)+' · Run now unavailable.</p>';
     if(s.rule.type==='manual') return '<p>Use Run now to start this schedule.</p>';
     return '<p><strong>'+mode(s)+'</strong> · '+(s.automatic===true?automaticHelp:
       'Check schedules manually or choose Run now.')+'</p>';
   }
-  let rows=[],timerStatus='';
+  let rows=[],timerStatus='',hasImports=false,off=false;
   function readStatus(result){
     rows=result.schedules;
+    if(result.hasImports!==undefined) hasImports=result.hasImports===true;
     const active=result.automatic===true;
-    const status=active?'Studio timer running · Checks schedules with automatic runs enabled every 15 seconds.':
+    off=result.scheduler===false;
+    const status=off?'Scheduler off · Open Services to allow scheduled runs.':active?'Studio timer running · Checks schedules with automatic runs enabled every 15 seconds.':
       'Studio timer stopped · Automatic checks are off.';
     timerStatus='<p class="sc-timer" role="status">'+status+'</p>'+
       (result.warning?'<p class="bad" role="alert">'+esc(result.warning)+'</p>':'');
@@ -140,7 +144,7 @@ function showSchedules(){
       readStatus(result);
       const row=rows.find(s=>s.id===id);
       if(row) detail(row);
-      else list();
+      else await list();
     }catch(error){
       if(!view.isConnected) return;
       view.querySelector('p').textContent='Could not read schedules.';
@@ -154,18 +158,25 @@ function showSchedules(){
     page('Schedules',`<div class="row wrap"><strong class="grow">${esc(graph.name)} · v${esc(graph.version)}</strong>
       ${control('refresh','Refresh','quiet')}${control('new','New schedule','primary')}</div>
       <p>Each schedule uses a fixed copy of the Cycle and its inputs. Editing or importing a Cycle leaves schedules unchanged.</p>
+      ${hasImports&&!snapshot&&!parents.length&&!locked?'<div class="row wrap"><span class="grow">Imported times are archived separately.</span>'+control('imports','View imports','quiet')+'</div>':''}
       ${timerStatus}<div role="status">${esc(message)}</div>
       ${ordered.length?ordered.map((s,i)=>`<button class="sc-entry" id="sc-row${i}">
         <span><strong>${esc(s.id)}</strong><small>${esc(s.name)} · v${esc(s.version)}</small></span>
         <span>${esc(describe(s.rule))}<small>${mode(s)}</small><small>${esc(upcoming(s))}</small></span>
         <span>${state(s)}<small>${outcome(s)}</small></span></button>`).join(''):
         '<div class="sc-empty"><h3>No schedules yet</h3><p>Choose New schedule to set a time or event for the open Cycle. Review it before enabling it.</p></div>'}`);
-    if(rows.some(canCheck)){
+    if(!off&&rows.some(canCheck)){
       $('scheduleWorkspace').insertAdjacentHTML('beforeend','<hr><div class="row wrap"><p class="grow">Check for due runs after reviewing permissions.</p>'+control('tick','Review schedules')+'</div>');
       action('tick',()=>confirmAction('tick'));
     }
     action('refresh',()=>refresh());
+    action('imports',()=>ImportedCycles.show());
     action('new',el=>editSchedule(el));
+    if(imported?.cron){
+      const draft=imported;
+      imported=null;
+      return editSchedule($('sc-new'),null,draft);
+    }
     ordered.forEach((s,i)=>action('row'+i,()=>detail(s)));
   }
   const meta=s=>`<h3>${esc(s.name)} · v${esc(s.version)}</h3>
@@ -182,7 +193,7 @@ function showSchedules(){
     tick:['Check and start due runs','Studio will check every schedule listed below and may start due runs']
   };
   function detail(s,message=''){
-    const actions=s.retired?[]:s.paused?['resume']:s.running?['pause']:['fire','pause'];
+    const actions=s.retired?[]:s.paused?['resume']:s.running||off?['pause']:['fire','pause'];
     if(s.running) actions.push('inspect');
     if(!s.retired) actions.push('retire');
     const events=s.events.slice().reverse();
@@ -329,21 +340,30 @@ function showSchedules(){
     root.oninput=update;
     update();
   }
-  async function editSchedule(el,s){
+  async function editSchedule(el,s,draft){
     const snapshot=copy(graph);
     const {effects,digest,plan}=await api('validate',{graph:snapshot});
     if(!el.isConnected) return;
+    if(draft&&draft.pin!==digest) throw Error('Open the exact imported Cycle to review its time.');
+    // Even an empty Agent access policy requires an interactive Studio run.
+    const start=snapshot.nodes.find(n=>n.kind==='agent'&&n.config?.startOnRun===true);
+    if(start||globalThis.AgentResources?.has(snapshot)){
+      const reason=start?'“'+start.label+'” starts independently and requires a manual run.':
+        'This Cycle has Agent access settings that require a manual run.';
+      throw Error(reason+' Close Schedules and choose Run in Studio to review permissions. No schedule changed.');
+    }
     const grants=[...effects];
     if(grants.includes('inference')&&providerChoice.credits) grants.push('usageCredits');
     const inputs=snapshot.nodes.filter(n=>n.kind==='input');
-    const r=s?.rule||{type:'cron',cron:'0 9 * * *',timezone:localZone};
+    const r=s?.rule||{type:'cron',cron:draft?.cron||'0 9 * * *',timezone:draft?.timezone||localZone};
     const {kind,clock,day}=cadence(r);
     const available=rows.filter(row=>row.id!==s?.id&&!row.retired);
     const ids=Object.fromEntries([['','Choose a schedule'],...available.map(row=>[row.id,row.id+' · r'+row.revision])]);
     const stem=snapshot.name.replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,48)||'schedule';
-    const title=s?'Amend '+s.id:'New schedule';
+    const title=s?'Amend '+s.id:draft?'Review imported time':'New schedule';
     const view=page(title,`<div id="sc-editor">
       <h3>${esc(snapshot.name)} · v${esc(snapshot.version)}</h3>
+      ${draft?'<p>Off · Check the time zone and inputs. No past runs will start. Only a new schedule can use this time.</p>':''}
       <p>Open Cycle · <code>${esc(digest.slice(0,12))}</code> · ${esc(plan.expanded)} steps · ${esc(plan.gates.length)} human gates</p>
       ${s?'<p class="bad">This replaces revision '+esc(s.revision)+' of '+esc(s.name)+' with the open Cycle. Enter all inputs again. Enabling the new revision starts future triggers.</p>':
         field('sc-id','Schedule ID',unique(stem,rows.map(row=>row.id)),undefined,true)+
@@ -403,9 +423,14 @@ function showSchedules(){
         }
         return [n.id,raw];
       }));
+      let callLimit=null;
+      if(grants.includes('inference')){
+        try{callLimit=attemptCount('sc-limit',0);}
+        catch(error){invalid('limit',error.message);}
+      }
       return {id,revision:s?s.revision+1:1,...(s?{expected:s.checkpoint}:{}),graph:snapshot,rawInputs,
         automatic:value('kind')!=='manual'&&$('sc-automatic').checked,
-        grants,step:$('sc-step').checked,callLimit:grants.includes('inference')?attemptCount('sc-limit',0,100000):null,rule:readRule()};
+        grants,step:$('sc-step').checked,callLimit,rule:readRule()};
     }
     action('review',async()=>{
       const payload=collect(),rule=payload.rule;
@@ -413,9 +438,11 @@ function showSchedules(){
       if(!view.isConnected) return;
       if(!same(payload,collect())) throw Error('Settings changed. Review the new values.');
       const labels={
+        haltParent:'Allow nested Halts to stop the entire parent run on every occurrence of this revision.',
         inference:'Allow every run to send inputs, prompts and upstream results to Codex. Attempts count against your allowance.',
         usageCredits:'Allow Codex credit use for every run after included usage.'
       };
+      const notice=payload.callLimit===null?'':attemptNotice(payload.callLimit,true);
       const panel=$('sc-reviewView');
       $('sc-editor').hidden=true;
       panel.hidden=false;
@@ -436,7 +463,9 @@ function showSchedules(){
         ${inputs.length?'<details><summary>Exact input text</summary>'+showData(payload.rawInputs)+'</details>':''}
         <details><summary>Exact trigger and graph</summary>${showData({rule,automatic:payload.automatic,digest,graph:snapshot})}</details>
         <p>${payload.step?'Pause after the first step.':'Run until a gate or completion.'}
-          ${grants.length?'Model attempts per run · '+payload.callLimit+'.':'Local steps only.'}</p>
+          ${grants.includes('inference')?'Model attempts per run · '+payload.callLimit+'.':'Local steps only.'}</p>
+        ${notice?'<p class="bad">'+esc(notice)+'</p>':''}
+        ${plan.halts?.length?HaltUI.plan(plan.halts):''}
         ${grants.map((g,i)=>`<label><input type="checkbox" id="sc-grant${i}">${esc(labels[g]||g)}</label>`).join('')}
         <p>Human decisions still require review.</p>
         <div class="row wrap sc-decision">${control('back','Edit settings')}${control('confirm',s?'Replace and enable':'Enable schedule','primary')}</div>`;

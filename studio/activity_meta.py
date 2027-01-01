@@ -16,12 +16,13 @@ _OUTPUT_PIN = frozenset(('extract-preview', 'extract-save', 'catalog-review'))
 _GRAPH = frozenset('start save validate pin version-save schedule-enroll'.split())
 _PIN = _INPUT_PIN | _OUTPUT_DIGEST | _OUTPUT_PIN | _GRAPH | {'run-roadmap'}
 _OPERATIONS = _RUN_TARGETS | _SCHEDULE | _PIN | frozenset(
+    'transfer-list transfer-history transfer-verify '
     'handoff-list graph-list parse script-config form contract capture updates update-readiness legacy-preview '
     'provider status select-provider build-check build-preview build proposals proposal draft-list '
     'inbox inspect-evidence schedule-list schedule-preview schedule-tick catalog-sources catalog-search '
     'catalog-suggest catalog-install catalog-connect catalog-disconnect publish-preview '
     'publish-status publish-submit'.split())
-_COMMANDS = frozenset('approve respond reject revise refresh extend resume step continue pause cancel retry'.split())
+_COMMANDS = frozenset('approve respond reject revise refresh extend resume step continue pause cancel retry retry-once'.split())
 _REQUIRED = {'actor', 'operation', 'status', 'session_id', 'request_id', 'timestamp'}
 _ALLOWED = _REQUIRED | {'pin', 'run_id', 'schedule_id', 'command'}
 

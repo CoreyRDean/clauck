@@ -1,0 +1,83 @@
+{
+  "format": 1,
+  "version": "1.0.0",
+  "name": "Review a draft",
+  "nodes": [
+    {
+      "id": "draft",
+      "label": "Draft to review",
+      "kind": "input",
+      "x": 60,
+      "y": 60,
+      "out": "text",
+      "config": {
+        "required": true
+      }
+    },
+    {
+      "id": "questions",
+      "label": "Questions · one per line",
+      "kind": "input",
+      "x": 60,
+      "y": 270,
+      "out": "text",
+      "config": {
+        "required": true
+      }
+    },
+    {
+      "id": "brief",
+      "label": "Collect draft and questions",
+      "kind": "script",
+      "x": 330,
+      "y": 160,
+      "out": "object",
+      "config": {
+        "op": "collect",
+        "arg": ""
+      }
+    },
+    {
+      "id": "build",
+      "label": "Review each question",
+      "kind": "dynamic",
+      "x": 600,
+      "y": 160,
+      "out": "text",
+      "config": {
+        "generator": "checklist",
+        "goal": "Return the exact draft after a separate approval for each question.",
+        "guidance": "",
+        "maxSteps": 18,
+        "maxIterations": 0,
+        "allowInference": false,
+        "allowScripts": false,
+        "allowHalt": false
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "draft",
+      "to": "brief",
+      "port": "draft",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "questions",
+      "to": "brief",
+      "port": "questions",
+      "type": "text",
+      "when": "always"
+    },
+    {
+      "from": "brief",
+      "to": "build",
+      "port": "brief",
+      "type": "object",
+      "when": "always"
+    }
+  ],
+  "packages": {}
+}

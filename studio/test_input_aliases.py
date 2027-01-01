@@ -47,7 +47,7 @@ class InputAliases(unittest.TestCase):
         with patch('sys.stdin', io.BytesIO(graph.encode(data))), redirect_stdout(output):
             self.assertEqual(0, cli.dispatch(session, args))
         self.assertEqual(result, graph.loads(output.getvalue()))
-        tools = mcp.StudioTools()
+        tools = mcp.StudioTools(self.studio.home)
         tools.session = bridge.Session(actor='mcp')
         tools.session.studio = self.studio
         self.assertEqual(result, tools.call_tool('studio_validate', data)['structuredContent'])

@@ -53,7 +53,7 @@ try{
         'Technical details should start closed');
   check(!info.querySelector('details,input,button'),'Nested controls inside Run details');
   info.querySelector('summary').click();
-  check(info.open && /Current graph · [0-9a-f]{12}/.test(info.innerText) &&
+  check(info.open && /Current Cycle · [0-9a-f]{12}/.test(info.innerText) &&
         info.innerText.includes('Studio does not retry'),'Missing graph or retry information');
   info.querySelector('summary').click();
   for(const id of ['callLimit','grant0','grantCredits','preflight','runStatus','runFix']){

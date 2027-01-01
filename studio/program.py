@@ -15,7 +15,9 @@ def validate_program(raw, inputs, out):
         key, op, args, kind = (step[k] for k in ('let', 'op', 'args', 'type'))
         require(slug(key) and key not in types and kind in TYPES and type(op) is str,
                 'Invalid binding')
-        require(type(args) is list and 1 <= len(args) <= 32, 'Invalid argument list')
+        # Each input on a wide fan-in can contribute one item to the result.
+        limit = 256 if op == 'array' else 32
+        require(type(args) is list and 1 <= len(args) <= limit, 'Invalid argument list')
         if op == 'literal':
             require(len(args) == 1 and matches(args[0], kind), 'Invalid literal')
         else:

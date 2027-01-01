@@ -42,12 +42,21 @@ class ThemeContrast(unittest.TestCase):
         with self.assertRaises(ValueError):
             luminance('#0000')
 
+    def test_route_choices_follow_the_window_theme(self):
+        css = (WEB / 'route-preview.css').read_text(encoding='utf-8')
+        # These panels combine inherited labels with locally styled outcomes.
+        self.assertNotRegex(css, r'(?:color|background)\s*:\s*#[0-9a-fA-F]')
+        for token in ('canvas', 'ok', 'warning', 'warning-bg', 'error'):
+            self.assertIn('var(--' + token + ')', css)
+        self.assertRegex(css, r'\.rpWarning\s*,[^{}]*\{\s*color:var\(--warning\)')
+
     def test_default_palettes(self):
         css = (WEB / 'themes.css').read_text(encoding='utf-8')
         light = tokens(css, ':root')
         dark = {**light, **tokens(css, ':root[data-theme=dark]')}
         pairs = [(fg, bg) for fg in ('text', 'muted') for bg in ('surface', 'canvas', 'subtle')]
         pairs.extend((state, state + '-bg') for state in ('ok', 'warning', 'error'))
+        pairs.extend((state, 'surface') for state in ('ok', 'warning', 'error'))
         accents = ('orange', 'cobalt', 'lagoon', 'iris', 'rose')
         for accent in accents:
             pairs.extend([(accent, 'surface'), ('on-accent', accent)])

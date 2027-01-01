@@ -47,7 +47,7 @@ def _read(raw):
     files = packet.verify(raw, packet.sha(raw))
     journal = inspection.safe_numbers(graph.loads(files['journal.json']))
     graph.require(packet.evidence(journal) == raw, 'Mismatched journal')
-    plan = engine._Plan(journal['graph'])
+    plan = engine._Plan.for_run(journal)
     nodes = [dict(key=key, kind=node['kind'], label=node['label']) for key, node in plan.nodes.items()]
     return dict(nodes=nodes, bundles=_approved(journal, plan),
                 roadmaps=inspection.roadmaps(journal, plan),

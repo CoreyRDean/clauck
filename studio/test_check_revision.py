@@ -1,8 +1,10 @@
 """A failed local Check can return a draft to its author twice."""
+from copy import deepcopy
 import json
 import tempfile
 import unittest
 
+import run_repair
 from engine import Engine
 from examples import cycle, node
 
@@ -90,3 +92,100 @@ class CheckRevision(unittest.TestCase):
         self.assertEqual(final['status'], 'completed')
         self.assertEqual(final['callBudget'], dict(initial=1, maximum=2, used=2))
         self.assertEqual(len(self.requests), 2)
+
+
+class TextDifference(unittest.TestCase):
+    def failure(self, expected='Mint', actual='mint', *, pair=True, reverse=False, unrelated=False):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.engine = Engine(temp.name, lambda prompt, schema, cancel: ({'title': actual}, {'synthetic': True}))
+        nodes = [node('source', 'Plant', 'input', 0),
+                 node('draft', 'Writer', 'agent', 2, out='object', fields=['title'], prompt='Name it.'),
+                 node('title', 'Read title', 'script', 3, op='field', arg='title'),
+                 node('verify', 'Match plant', 'check', 4, op='equals_input' if pair else 'equals',
+                      arg='' if pair else expected, target='draft')]
+        wires = [('draft', 'title'), ('title', 'verify', 'left')]
+        if pair:
+            nodes.append(node('owner', 'Confirm title', 'human', 1, prompt='Use this title?'))
+            wires.extend([('source', 'owner'), ('owner', 'verify', 'right')])
+        wires.append(('owner' if pair and not unrelated else 'source', 'draft'))
+        definition = cycle('Compare', nodes, wires[::-1] if reverse else wires)
+        self.key = self.engine.create(definition, {'source': expected}, ['inference'], call_limit=1)
+        run = self.engine.advance(self.key)
+        if pair:
+            self.engine.action(self.key, 'approve', 'owner', run['states']['owner']['token'])
+            run = self.engine.advance(self.key)
+        self.assertTrue(run['states']['verify']['denied'])
+        return run
+
+    def preview(self, run):
+        scope = run_repair._scope(run, 'verify', run['events'][-1]['seq'])
+        return run_repair._view(run, 'verify', *scope)
+
+    def test_literal_exact_code_points_and_bounded_excerpts(self):
+        prefix = '🌱' * 550
+        for expected, actual in [('é', 'e\u0301'), ('\n', ' '), ('', 'X'), ('Y', '')]:
+            run = self.failure(prefix + expected, prefix + actual, pair=False)
+            view = self.preview(run)
+            self.assertEqual(view['checkDetail']['expected'], view['checkDetail']['actual'])
+            diff = view['textDifference']
+            self.assertEqual((diff['op'], diff['field'], diff['offset'], diff['approval']),
+                             ('equals', 'title', len(prefix), None))
+            for key, tail in [('expected', expected), ('actual', actual)]:
+                self.assertEqual(diff[key], dict(start=518, length=550 + len(tail), text=prefix[-32:] + tail))
+
+    def test_approval_order_and_current_edit(self):
+        for reverse in (True, False):
+            run = self.failure(reverse=reverse)
+            view = self.preview(run)
+            self.assertIsNone(view['checkDetail'])
+            diff = view['textDifference']
+            seq = next(e['seq'] for e in run['events'] if e['event'] == 'approve')
+            self.assertEqual(diff['approval'], dict(node='owner', label='Confirm title', seq=seq,
+                                                    version=run['states']['owner']['version']))
+            self.assertEqual((diff['op'], diff['expected']['text'], diff['actual']['text'], diff['offset']),
+                             ('equals_input', 'Mint', 'mint', 0))
+            data = dict(node='verify', mode='edit', raw='{"title":"Mine"}', expected=view['expected'],
+                        version=view['version'], extra=False, confirmed=True, note='')
+            with self.engine._edit(self.engine._path(self.key)) as stored:
+                run_repair._change(stored, data, '')
+            edited = self.preview(self.engine.advance(self.key))
+            self.assertNotEqual(edited['version'], view['version'])
+            self.assertEqual(edited['textDifference']['approval'], diff['approval'])
+            self.assertEqual(edited['textDifference']['offset'], 3)
+            self.assertEqual(edited['textDifference']['actual']['text'], 'Mine')
+
+    def test_no_unbound_or_unrelated_approval(self):
+        self.assertIsNone(self.preview(self.failure(unrelated=True))['textDifference'])
+        run = self.failure()
+        plan = run_repair.engine._Plan.for_run(run)
+        for change in (dict(event='respond'), dict(version='stale'), dict(graph='other'), dict(node='draft'),
+                       dict(seq=9999), dict(actor='elsewhere')):
+            altered = deepcopy(run)
+            next(e for e in altered['events'] if e['event'] == 'approve').update(change)
+            self.assertIsNone(run_repair._text_difference(altered, plan, 'verify', 'draft'))
+        for key in ('title', 'owner', 'draft', 'verify'):
+            altered = deepcopy(run)
+            altered['states'][key]['versions'] = {}
+            self.assertIsNone(run_repair._text_difference(altered, plan, 'verify', 'draft'))
+        self.assertIsNone(run_repair._text_difference(run, plan, 'verify', 'title'))
+
+        for event, field in [('waiting', 'candidate'), ('started', 'versions'), ('completed', 'version')]:
+            altered = deepcopy(run)
+            who = 'draft' if event == 'started' else 'owner'
+            next(e for e in altered['events'] if e['event'] == event and e['node'] == who)[field] = 'wrong'
+            self.assertIsNone(run_repair._text_difference(altered, plan, 'verify', 'draft'))
+        altered = deepcopy(run)
+        altered['events'].append(next(e for e in altered['events'] if e['event'] == 'approve'))
+        self.assertIsNone(run_repair._text_difference(altered, plan, 'verify', 'draft'))
+
+    def test_require_reproducible_failure_and_match_full_text(self):
+        run = self.failure('a' * 100, 'A' + 'a' * 99, pair=False)
+        before = deepcopy(run)
+        diff = self.preview(run)['textDifference']
+        self.assertEqual(run, before)
+        self.assertEqual(diff['offset'], 0)
+        self.assertEqual(diff['expected'], dict(start=0, length=100, text='a' * 33))
+        plan = run_repair.engine._Plan.for_run(run)
+        plan.nodes['verify']['config']['arg'] = run['states']['title']['output']
+        self.assertIsNone(run_repair._text_difference(run, plan, 'verify', 'draft'))

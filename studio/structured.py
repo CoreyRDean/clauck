@@ -117,13 +117,26 @@ def problem(value, node, path="$"):
     return "" if matches(value, node) else path + " does not match its " + kind + " constraints"
 
 
-def compatible(a, b):
-    """Compare closed structure. Bounds and numeric refinements are checked on data."""
+def compatible(a, b, *, partial=False):
+    """Compare declarations. API selections and proposal inference can have open shapes."""
+    if partial and a.get("nullable") and b["type"] == "null":
+        return True
     if a["type"] != b["type"]:
         return {a["type"], b["type"]} == {"integer", "number"}
+    if a.get("open") and a["type"] in ("array", "object"):
+        # Internal declarations only. Closed contracts reject this keyword.
+        # The downstream check still validates every value at execution.
+        return True
     if a["type"] == "array":
-        return compatible(a["items"], b["items"])
+        if partial and "items" not in a:
+            return True
+        return compatible(a["items"], b["items"], partial=partial)
     if a["type"] == "object":
+        if partial and "properties" not in a:
+            return True
         left, right = a["properties"], b["properties"]
-        return left.keys() == right.keys() and all(compatible(v, right[k]) for k, v in left.items())
+        optional = a.get("optional", ()) if partial else ()
+        if not (left.keys() - set(optional) <= right.keys() <= left.keys()):
+            return False
+        return all(compatible(left[k], v, partial=partial) for k, v in right.items())
     return True

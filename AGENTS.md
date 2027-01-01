@@ -2,6 +2,8 @@
 
 Use the same [contribution and review process](CONTRIBUTING.md) as a human contributor. Start with the requested outcome and one way to show it works. Read [INTENT.md](INTENT.md) before an architectural decision. Its Studio amendment is proposed. The existing scheduler contract remains in force.
 
+For Studio setup, help or “/clauck it”, read [the Studio skill](skills/clauck/SKILL.md) first. Use [its setup instructions](skills/clauck/references/setup.md) to install only at the requested scope. Verify and read the installed skill before product setup. Help alone needs no installation. If the host cannot load it, use the guide in place and explain the limit. Never use the scheduler installer, plugin hooks or a bare `clauck` command for Studio setup. Ask which product the user means only if the distinction affects the request.
+
 ## Choose the right entry point
 
 | Task | Start here | Keep separate |

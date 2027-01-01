@@ -45,12 +45,14 @@ window.SourceReferences=(()=>{
     filter.setAttribute('aria-label',filter.placeholder);
     const groups=element('div',undefined,'refGroups');
     list.append(title,filter,groups);
+    const restored=element('p','These names come from the previous run. Studio checks the selected files when you start. If a file moved or changed, choose the sources again.','refRestored');
+    restored.hidden=true;
     const count=element('p');
     count.setAttribute('role','status');
     const allow=check();
     const permission=element('label',undefined,'refCheck');
     permission.append(allow,'Allow agents to search and read the selected files for this run.');
-    review.append(list,count,permission,element('p','If you approve AI use separately, the model can receive file names and excerpts.'));
+    review.append(restored,list,count,permission,element('p','If you approve AI use separately, the model can receive file names and excerpts.'));
     review.hidden=true;
     const reset=button('Clear files',()=>{ if(!frozen) clear(); });
     reset.hidden=true;
@@ -89,7 +91,7 @@ window.SourceReferences=(()=>{
     container.replaceChildren(root);
 
     const initial=picker?'Choose local sources.':unavailable;
-    let serial=0, draft=null, inventory=[], problem=initial;
+    let serial=0, draft=null, inventory=[], problem=initial, available=0, unavailableCount=0;
     let frozen=false, checking=false;
     const selected=new Map();
     function busy(flag){
@@ -116,6 +118,7 @@ window.SourceReferences=(()=>{
       allow.checked=false;
       allow.disabled=true;
       review.hidden=true;
+      restored.hidden=true;
       list.open=false;
       groups.replaceChildren();
       filter.value='';
@@ -133,37 +136,70 @@ window.SourceReferences=(()=>{
         const result=await api('reference-preview',{ticket});
         if(current!==serial||!root.isConnected) return;
         checking=false;
-        if(typeof result?.token!=='string'||!result.token.trim()||
-           !Number.isSafeInteger(result.maxSelectedBytes)||result.maxSelectedBytes<0||
-           !Array.isArray(result.sources)||result.sources.length<1||result.sources.length>8)
-          throw Error('Check the source list again.');
-        inventory=result.sources.map((source,index)=>{
-          const prefix='S'+(index+1);
-          const names=new Set();
-          const rows=source.entries.map(entry=>{
-            if(typeof entry.name!=='string'||!entry.name||names.has(entry.name)||
-               typeof entry.reason!=='string'||!Number.isSafeInteger(entry.bytes)||entry.bytes<0)
-              throw Error('Check the source list again.');
-            names.add(entry.name);
-            return {...entry,id:prefix+'/'+entry.name};
-          });
-          return {caption:prefix+' · '+source.label,rows};
-        });
-        draft=result;
-        const rows=inventory.flatMap(group=>group.rows);
-        const available=rows.filter(row=>row.reason==='').length;
-        title.textContent='Choose files · '+available+' available · '+(rows.length-available)+' excluded';
-        status.textContent=available?'':'No files are available. Review the exclusions or choose other sources.';
-        review.hidden=false;
-        render();
-        update();
+        present(result,false);
       }catch{
         if(current!==serial||!root.isConnected) return;
         invalidate('Cannot check the files. Choose them again.');
       }
     }
+    function present(result,saved){
+      if(typeof result?.token!=='string'||!result.token.trim()||
+         !Number.isSafeInteger(result.maxSelectedBytes)||result.maxSelectedBytes<0||
+         !Array.isArray(result.sources)||result.sources.length<1||result.sources.length>8)
+        throw Error('Check the source list again.');
+      const prefixes=new Set();
+      inventory=result.sources.map((source,index)=>{
+        const prefix=saved?source.prefix:'S'+(index+1)+'/';
+        if(!/^S[1-8]\/$/.test(prefix)||prefixes.has(prefix)||typeof source.label!=='string')
+          throw Error('Check the source list again.');
+        prefixes.add(prefix);
+        const names=new Set();
+        const rows=source.entries.map(entry=>{
+          if(typeof entry.name!=='string'||!entry.name||names.has(entry.name)||
+             typeof entry.reason!=='string'||!Number.isSafeInteger(entry.bytes)||entry.bytes<0)
+            throw Error('Check the source list again.');
+          names.add(entry.name);
+          return {...entry,id:prefix+entry.name};
+        });
+        return {caption:prefix.slice(0,-1)+' · '+source.label,rows};
+      });
+      draft=result;
+      const rows=inventory.flatMap(group=>group.rows);
+      available=rows.filter(row=>row.reason==='').length;
+      unavailableCount=rows.length-available;
+      if(saved){
+        if(!available||available!==rows.length) throw Error('Check the source list again.');
+        for(const row of rows) selected.set(row.id,row.bytes);
+        restored.hidden=false;
+        list.open=true;
+      }
+      reset.hidden=false;
+      allow.checked=false;
+      status.textContent=available?'':'No files are available. Review the exclusions or choose other sources.';
+      review.hidden=false;
+      render();
+      update();
+    }
+    function restore(result){
+      if(frozen||!root.isConnected) return;
+      try{
+        present(result,true);
+      }catch{
+        invalidate('Studio could not verify the previous selection. '+(picker?'Choose the files again.':unavailable));
+      }
+    }
+    function focus(){
+      if(draft&&!allow.disabled) return allow.focus();
+      if(draft){
+        list.open=true;
+        return filter.focus();
+      }
+      (root.querySelector('button:not([hidden])')||container.closest('.capture').querySelector('select')).focus();
+    }
     function describeSelection(){
       const total=Array.from(selected.values()).reduce((sum,n)=>sum+n,0);
+      title.textContent=(restored.hidden?'Choose files':'Previous selection')+' · '+selected.size+' selected of '+available+
+        ' available · '+unavailableCount+' unavailable';
       count.textContent=selected.size+' selected · '+size(total);
       const query=filter.value.toLowerCase();
       if(query){
@@ -275,7 +311,29 @@ window.SourceReferences=(()=>{
         return {problem:problem||'Check the files again.'};
       return {problem:'',token:draft.token,selected:Array.from(selected.keys()).sort()};
     }
-    return {value,clear,busy};
+    function replaceVersions(result){
+      if(frozen||!draft||!root.isConnected)return;
+      const keep=new Set(result.retained);
+      selected.clear();
+      result.sources.forEach((s,i)=>s.entries.forEach(e=>{
+        const id='S'+(i+1)+'/'+e.name;
+        if(!e.reason&&keep.has(id))selected.set(id,e.bytes);
+      }));
+      restored.hidden=true;
+      present(result,false);
+      list.open=true;
+      focus();
+    }
+    return {value,clear,busy,restore,focus,replaceVersions,hasSelection:()=>!!draft||pending?.root===root};
   }
-  return {mount,picked};
+  function chooseOne(root,finish){
+    const picker=window.webkit?.messageHandlers?.studioSources;
+    if(!picker||!root.isConnected||pending?.root.isConnected)return false;
+    const id=crypto.getRandomValues(new Uint32Array(4)).join('-');
+    pending={root,id,finish};
+    try{ picker.postMessage({id}); }
+    catch{ if(pending?.id===id)pending=null;return false; }
+    return true;
+  }
+  return {mount,picked,chooseOne};
 })();

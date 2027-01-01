@@ -204,7 +204,8 @@ def _copy_key(item, identity):
     return graph.digest([item['source'], identity, item['name'], item['version']])
 
 
-def _installed_pin(studio, identity, item):
+def _installed_pin(studio, identity, item, *, local_read=None):
+    read = local_read or registry.read_file
     store = studio.home / 'catalog'
     key = _copy_key(item, identity)
     if not os.path.lexists(store):
@@ -214,20 +215,55 @@ def _installed_pin(studio, identity, item):
     if not os.path.lexists(folder):
         return None
     _private(folder)
-    notice = registry.read_file(folder / 'source.json')
+    notice = read(folder / 'source.json')
+    require(len(notice) <= registry.LIMIT, 'Receipt too large.')
     head = registry.decode(notice)['head']
     if identity is None:
         require(head is None, 'Unexpected starter source.')
     else:
         registry.match(registry.COMMIT, head)
-    raw = registry.graph(registry.read_file(folder / 'graph.json'), item['sha256'])
+    raw = registry.graph(read(folder / 'graph.json'), item['sha256'])
     receipt = _review(studio, item, raw, identity, head)
-    receipt.pop('graph')
+    native = receipt.pop('graph')
     require(graph.encode(receipt) == notice, 'The original review changed.')
     # Installation writes both receipt files before attempting to save the Cycle.
     _private(studio.versions.library)
-    studio.versions.read(receipt['pin'])
+    if local_read:
+        target = studio.versions.library / (receipt['pin'] + '.json')
+        require(read(target) == graph.encode(native), 'The saved Cycle changed.')
+    else:
+        studio.versions.read(receipt['pin'])
     return receipt['pin']
+
+
+def local_origin(studio, folder, local_read):
+    """Read a local install receipt. Never open a subscription or contact the source."""
+    _private(folder)
+    notice = local_read(folder / 'source.json')
+    require(len(notice) <= registry.LIMIT, 'Receipt too large.')
+    receipt = registry.decode(notice)
+    require(isinstance(receipt, dict), 'Incomplete package receipt.')
+    identity = receipt['identity']
+    source = registry.match(registry.NAME, receipt['source'])
+    if source == 'public':
+        require(identity is None, 'Unexpected starter identity.')
+        key = (registry.match(registry.NAME, receipt['name']),
+               registry.match(registry.VERSION, receipt['version']))
+        item = _bundle(key)[0][key]
+    else:
+        registry.validate(dict(format='lock-v1', namespace=source, source=identity,
+                               revoked=False, pins={}), source)
+        entry = {k: receipt[k] for k in registry.ENTRY}
+        registry.entry(entry)
+        require(not entry['revoked'], 'Revoked version.')
+        item = dict(entry, source=source, title=entry['name'], summary='', effects=None)
+    require(folder.name == _copy_key(item, identity), 'Mismatched package source.')
+    pin = _installed_pin(studio, identity, item, local_read=local_read)
+    require(pin and pin == receipt['pin'], 'Incomplete package receipt.')
+    return dict(pin=pin, source='Studio starters' if identity is None else 'Private catalog',
+                registry=source, name=item['name'], version=item['version'], kind='cycle',
+                sourceID=graph.digest([identity['repo_id'], identity['user_id']]) if identity else '',
+                digest=item['sha256'])
 
 
 def installed_updates(studio, source, items, state=None):

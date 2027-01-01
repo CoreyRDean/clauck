@@ -1,0 +1,49 @@
+/* Keep both readings in sight when the toolbar needs a second line. */
+#services {
+  flex:none; gap:12px; font-size:12px; line-height:16px; color:var(--muted);
+  border:1px solid var(--line); padding:4px 8px; font-variant-numeric:tabular-nums;
+}
+#services span {display:flex; align-items:center; gap:4px}
+#services b {color:var(--text); font-weight:600}
+#services b[data-state=on], #services b[data-state=live] {color:var(--ok)}
+#services b[data-state=stopped], #services b[data-state=unknown] {color:var(--warning)}
+#services b::before {
+  content:''; display:inline-block; width:6px; height:6px; box-sizing:border-box;
+  margin:0 4px 1px 1px; border:1px solid currentColor; border-radius:50%;
+}
+#services b:is([data-state=on],[data-state=live])::before {background:currentColor}
+#services:hover, body:has(#servicePanel[open]) #services {border-color:var(--edge); background:var(--wash)}
+@media(max-width:1340px) {
+  #services {flex-direction:column; align-items:stretch; gap:0; padding:3px 6px}
+  #services span {justify-content:space-between}
+}
+@media(min-width:1051px) and (max-width:1230px) {
+  body > header:has(#services) {padding-inline:8px; gap:3px}
+  body > header:has(#services) .brand {font-size:0; padding-right:4px; margin-right:0; gap:0}
+  body > header:has(#services) :is(#saveAs,#library) svg {display:none}
+}
+@media(max-width:560px) {
+  #services {font-size:11px; padding:2px 4px}
+  #services b::before {display:none}
+}
+#servicePanel {
+  margin:56px 12px auto auto; width:min(408px,94vw); max-height:calc(100dvh - 68px);
+  padding:16px; border:1px solid var(--edge); box-shadow:var(--shadow); overscroll-behavior:contain;
+}
+#servicePanel::backdrop {background:transparent; backdrop-filter:none}
+#servicePanel section {border-top:1px solid var(--line); padding-top:12px; margin-bottom:12px}
+#servicePanel p {margin:8px 0 12px; color:var(--muted)}
+#servicePanel :is(#manageSchedules,#refreshServices) {color:var(--blue); padding-inline:4px}
+#servicePanel button[id$="Switch"]::before {
+  content:''; box-sizing:border-box; width:22px; height:14px; border-radius:9px;
+  border:1px solid var(--edge); background:var(--subtle);
+  box-shadow:inset 10px 0 0 var(--muted);
+}
+#servicePanel button[data-enabled=true]::before {
+  border-color:var(--ok); background:var(--ok-bg); box-shadow:inset -10px 0 0 var(--ok);
+}
+#serviceNote {font-size:12px; overflow-wrap:anywhere}
+@media(max-width:440px) {
+  #servicePanel {margin:12px auto auto; max-height:calc(100dvh - 24px)}
+  #servicePanel .row {flex-wrap:wrap}
+}

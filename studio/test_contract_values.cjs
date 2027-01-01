@@ -46,6 +46,27 @@ vm.runInContext('Contracts.mount(n)',ctx);
 (async()=>{
   get('setContract').onclick();
   const area=get('schemaJSON'), initial=area.value;
+  const guided=vm.runInContext('ValueEditor',ctx);
+  for (const ending of ['\n','\r','\r\n']) {
+    const field=new Element();
+    const key='a'+ending+'b';
+    field.value=JSON.stringify({outer:{[key]:'first'+ending+'second'}});
+    guided.mount(field,{type:'object',label:'Report'});
+    for(const action of ['value','key']){
+      const item=field.panel.find(el=>el.dataset.veAction===action&&el.dataset.vePath==='0.0');
+      item.value='changed';item.oninput();
+      item.value='changed\nline';item.oninput();
+    }
+    const expected='changed'+ending+'line';
+    assert.deepEqual(JSON.parse(field.value),{outer:{[expected]:expected}});
+  }
+  const mixed=new Element();
+  mixed.value=JSON.stringify({text:'one\rtwo\nthree',title:'before'});
+  guided.mount(mixed,{type:'object',label:'Report'});
+  assert.equal(mixed.panel.find(el=>el.dataset.veAction==='value'&&el.dataset.vePath==='0').readOnly,true);
+  const title=mixed.panel.find(el=>el.dataset.veAction==='value'&&el.dataset.vePath==='1');
+  title.value='after';title.oninput();
+  assert.deepEqual(JSON.parse(mixed.value),{text:'one\rtwo\nthree',title:'after'});
   assert.equal(area.hidden,true);
   const version=area.panel.find(e=>e.dataset.veAction==='value'&&e.dataset.vePath==='0');
   version.value='-';version.oninput();
@@ -70,7 +91,9 @@ vm.runInContext('Contracts.mount(n)',ctx);
   assert.equal(calls.at(-1),' '.repeat(65537)+initial);
   n.kind='agent';
   n.config={fields:['result']};
-  elements.deleteKey0=new Element();
+  for(const id of ['refDocument','refPlan','refPolicy','refEvidence','toStrings'])elements[id]=new Element();
+  for(let i=0;i<6;i++)elements['deleteKey'+i]=new Element();
+  Object.assign(ctx,{confirm:()=>true,showData:()=>''});
   elements.newKey=new Element();
   get('setContract').onclick();
   get('advancedSchema').onclick();
@@ -80,5 +103,24 @@ vm.runInContext('Contracts.mount(n)',ctx);
   get('advancedSchema').onclick();
   await get('applyContract').onclick();
   assert.equal(n.config.contract.schema.properties.result.type,'string');
+  for(const [id,fields] of [
+    ['refPlan',['revision','requirements','tests','evidence','policy','conflicts']],
+    ['refDocument',['revision','document','policy','conflicts']]]){
+    const before = JSON.stringify(n.config);
+    get('setContract').onclick();
+    for(const input of ['refPolicy','refEvidence'])get(input).onchange({target:{checked:true}});
+    ctx.confirm=()=>false;
+    get(id).onclick();
+    assert.equal(get('key0').value,n.config.fields[0]);
+    ctx.confirm=()=>true;
+    get(id).onclick();
+    assert.equal(JSON.stringify(n.config),before);
+    await get('applyContract').onclick();
+    assert.deepEqual(Array.from(n.config.fields),fields);
+    const props=n.config.contract.schema.properties;
+    assert.equal(props.conflicts.items.type,'string');
+    if(props.tests)assert.deepEqual(props.tests.items.properties.method.enum,['manual','automated']);
+    else assert.equal(props.document.type,'string');
+  }
   console.log('Contract draft, partial edit, validation failure, repair and raw fallback passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

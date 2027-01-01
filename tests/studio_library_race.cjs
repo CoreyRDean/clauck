@@ -14,7 +14,7 @@ async function check(kind, operation) {
   const calls = [];
   const ctx = vm.createContext({
     epoch: 1, revision: 2, snapshot: null, parents: [], locked: false,
-    graph: {packages:{}}, library: [], bootstrap: () => response,
+    graph: {nodes:[],packages:{}}, library: [], bootstrap: () => response,
     $: id => ({content, modal: dialog})[id],
     button: () => '', icon: () => '',
     modal: title => { calls.push(title); throw Error('render boundary'); }

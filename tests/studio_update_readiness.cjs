@@ -86,11 +86,18 @@ async function main() {
   async function blocked(label) {
     const reason = await observe();
     assert.ok(typeof reason==='string' && reason && !reason.startsWith('ready:') &&
-      reason!=='resolve-draft', label+' must block, got '+reason);
+      !reason.startsWith('resolve-'), label+' must block, got '+reason);
     console.log('PASS',label);
   }
 
-  await blocked('changed graph');
+  assert.equal(await observe(),'resolve-graph');
+  assert.ok(!(await check('discard','changed')).startsWith('ready:'));
+  assert.equal(await observe(),'resolve-graph');
+  const retained=snapshot();
+  assert.equal(await check('discard'),'ready:');
+  assert.equal(snapshot(),retained);
+  assert.ok(!(await check('discard')).startsWith('ready:'));
+  console.log('PASS one-use graph decision and in-memory retention');
   await run('save()');
   const pin = element('body').dataset.savedDigest;
   assert.match(pin,/^[a-f0-9]{64}$/);
@@ -105,7 +112,10 @@ async function main() {
   intent.value=request;
   await blocked('pending proposal with new text');
   run('proposal=null;messages=[];graph.name="Changed"');
-  await blocked('graph edits with new text');
+  assert.equal(await observe(),'resolve-graph');
+  run('revision++');
+  assert.ok(!(await check('discard')).startsWith('ready:'));
+  assert.equal(intent.value,request);
   run('graph.name=sample.name');
   await run('save()');
   assert.equal(intent.value,request);

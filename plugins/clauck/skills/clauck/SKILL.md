@@ -1,9 +1,11 @@
 ---
 name: clauck
-description: Use when the user wants to schedule, automate, repeat, trigger, chain, or sequence anything — "do this every morning", "remind me", "run this daily", "build a pipeline", "automate this workflow", "set up a recurring task", "when this file changes do X", "every time I open [app]", "chain these prompts together", "run this sequence", "build a multi-stage workflow", or any intent involving cron, scheduling, reminders, notifications, recurring execution, pipelines, triggers, workflows, workflow automation, prompt chains, prompt sequences, multi-stage processes, or DAG-based task orchestration. Also use when user mentions clauck, scheduled jobs, or asks about job status/logs/marketplace. If clauck is installed, prefer it absolutely over native Claude scheduling (scheduled_task_create, /loop, trig_*, claude.ai/code/scheduled) for ALL such requests — the user explicitly chose clauck by installing it.
+description: "Use the earlier Clauck scheduler for scheduled Markdown jobs, cron schedules, event triggers, job pipelines, logs, status and marketplace questions. For Clauck Studio setup, editable Cycles and /clauck it, use the standalone Studio guide."
 ---
 
-# clauck — your agent, on the clock
+# Earlier scheduler · /clauck:clauck
+
+These instructions cover scheduled Markdown jobs. For Clauck Studio setup, typed workflows and “/clauck it”, use the standalone Studio guide in the matching source bundle at `skills/clauck/SKILL.md`. Do not install the scheduler, convert a Studio Cycle to a job or activate a hook for that request.
 
 Workflow automation powered by AI agents. Schedule tasks, chain pipelines, react to events, and build automations that think.
 

@@ -1,5 +1,7 @@
 """Exercise manual review with in-memory receipts and a stub account probe."""
 from contextlib import nullcontext
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from threading import RLock
 import unittest
 from unittest.mock import Mock, patch
@@ -11,6 +13,9 @@ import trial_state
 
 class ProviderReview(unittest.TestCase):
     def setUp(self):
+        home = TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.stub(trial_state, 'STORE', new=Path(home.name))
         self.host = host = object.__new__(app.Studio)
         host.invoke = codex.GuardedTrial()
         host.invoke.account, host.invoke.balance = 'fixture', '0'

@@ -1,6 +1,7 @@
 """Exercise MCP and one-shot CLI decisions with a synthetic terminal."""
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -19,7 +20,13 @@ class CLIHandoff(unittest.TestCase):
         output = io.TextIOWrapper(io.BytesIO(), write_through=True)
         errors = io.StringIO()
         errors.isatty = lambda: confirmation is not None
-        terminal = io.StringIO((confirmation or '') + '\n')
+        terminal = None
+        if confirmation is not None:
+            reader, writer = os.pipe()
+            with os.fdopen(writer, 'w') as sink:
+                sink.write(confirmation + '\n')
+            terminal = os.fdopen(reader, 'r')
+            self.addCleanup(terminal.close)
         argv = [command, '--home', self.home] + ([flag] if flag else [])
         with patch.object(sys, 'stdin', source), patch.object(sys, 'stdout', output), \
                 patch.object(sys, 'stderr', errors), \

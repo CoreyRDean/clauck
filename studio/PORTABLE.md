@@ -1,5 +1,7 @@
 # Run a Cycle from a shell
 
+For a single-file CI runner or the standalone CLI with MCP, see [Run Clauck without the Mac app](../docs/headless.md). The CI runner does not save journals. The commands below use the full CLI.
+
 Use a checkout of this repository on macOS or Linux with Python 3.9 or later and a POSIX shell.
 The offline command uses the standard library. It needs no installation, Studio window, account, or provider.
 
@@ -17,6 +19,52 @@ The last command checks the result for the [sample input](../examples/portable/i
 Use zero arguments for the sample. The shell wrapper rejects empty filenames and extra arguments.
 
 For a nested object and a list, try [Count seedlings from a tray record](../examples/portable/trays/README.md). Follow the examples to change the list and correct a type error.
+
+## Review a folder plan at the terminal
+
+Use the full CLI on a local POSIX filesystem. From the repository root, start the [Folder planner](../examples/portable/folders/cycle.json) with the [Mint brief](../examples/portable/folders/inputs.json). This example needs no account. It saves the graph, private inputs, generated plan, decisions and results under `plan-runs` in the selected workspace.
+
+```sh
+workspace=$(mktemp -d)
+printf 'Keep this workspace path  %s\n' "$workspace"
+python3 -B studio/cli.py run --home "$workspace" --review-plans \
+  --graph examples/portable/folders/cycle.json \
+  --input examples/portable/folders/inputs.json --summary
+```
+
+The first stop returns exit code 2. It shows a run ID. Keep the workspace and its lock files together. For long-term use, choose a private folder outside temporary storage. Reopen the record from any terminal with the same workspace. Replace `RUN_ID` with the ID shown.
+
+```sh
+python3 -B studio/cli.py plan-list --home "$workspace" --summary
+python3 -B studio/cli.py plan-show RUN_ID --home "$workspace"
+python3 -B studio/cli.py plan-review RUN_ID --home "$workspace" --summary
+```
+
+Check the paths, descriptions and plan identity before answering the terminal prompt. Press Return to keep waiting. Type the displayed approval or rejection with its code to decide only that step. If several decisions are waiting, add `--target STEP_ID`. Rejection stops this path. A changed record requires a fresh review.
+
+Approving the plan runs the local transforms. The example then waits for a person to accept the actual list. Use `plan-review` again to inspect that result. On success, `plan-show` includes five entries in `outputs.accept`. These are proposed names and descriptions. The planner creates no project folders.
+
+If a response is lost, inspect with `plan-show` first. Use `plan-resume RUN_ID --home "$workspace"` to continue interrupted local work. This cannot approve a decision or start a new attempt at a failed generator. Keep failed records for comparison. Only exit 0 from the run or its continuation indicates completion. Detailed inspection can show intermediate step data even when the final outputs are empty. Use `--summary` to keep that data out of logs.
+
+To make a fresh planner from a completed simple path, use `plan-copy RUN_ID --home "$workspace"`. It writes Cycle JSON to standard output. Use a new filename if you save it. The new Cycle retains only the method and the step limit. Compare its digest with `planner.pin` in `plan-show`. The original child digest remains in `planner.sourcePin`. Review the standard instructions and use a different brief. A copy never inherits a prior decision.
+
+This mode supports local folder generation, review checklists and simple approvals. The parent and all reserved expansions must fit `--max-nodes`. No model calls, live API requests, executable Scripts or child Halt grants are available. A root Halt still stops the run. For other generators or decision forms use Studio. Standard offline runs, the single-file runner, scheduled jobs and MCP do not gain this approval path.
+
+## Review a draft at the terminal
+
+Use the full CLI in build 50 or later. Start the [review planner](../examples/portable/checklist/cycle.json) with [two questions](../examples/portable/checklist/inputs.json) in a new local workspace.
+
+```sh
+workspace=$(mktemp -d)
+printf 'Keep this workspace path  %s\n' "$workspace"
+python3 -B studio/cli.py run --home "$workspace" --review-plans \
+  --graph examples/portable/checklist/cycle.json \
+  --input examples/portable/checklist/inputs.json --summary
+```
+
+The first exit is 2. Inspect the saved run with `plan-show`. At the same terminal, replace `RUN_ID` with its ID and use `python3 -B studio/cli.py plan-review RUN_ID --home "$workspace"`. Press Return to wait or type the displayed decision and code. The first approval starts the plan. Run the review command again for each question. The third approval in this example returns the unchanged notice in `outputs.build`. Rejecting a question ends the run without that result.
+
+After completion, `plan-copy` returns a clean planner for the standard example. The new run has its own input digest and decisions even if it has the same number of questions. A saved child alone has a fixed number of approvals. [Compare the two copies](GUIDE.md#review-a-draft-one-question-at-a-time).
 
 ## Plan a run through one step
 
@@ -86,6 +134,12 @@ On exit 1, check standard error before parsing it. A broken pipe can leave both 
 | 3 | Failed or stopped | Check the affected nodes in `issues`. The runner withholds partial outputs. |
 | 130 | Interrupted by SIGINT | Discard partial output. Check the retained workspace if you selected one. |
 | 143 | Interrupted by SIGTERM | Discard partial output. Check the retained workspace if you selected one. |
+
+During an offline run, a stop can arrive as Studio starts a worker. Studio lets the worker register so it can wait for active writes before it closes the workspace. A separate file error during cleanup still appears on standard error. The exit status preserves the first handled stop. Inspect a retained checkpoint before you decide what to run next.
+
+An optional route can return exit 0 with empty `outputs`. To require a result, add a Check with `{"op":"result","arg":""}` after the producer. Use one `always` wire and the same type. A skipped or empty result gives exit 3. On success, read the value under the Check’s ID. Use build 49 or later for that rule. See [Checks and bounds](NODES.md#checks-and-bounds).
+
+A spare input no longer appears among final outputs. A one-node input graph still echoes its value in the runner. To return an input from a larger graph, connect it to an explicit identity step. Saved inputs and inspection reports can still contain the original data.
 
 For a retained run, open Runs in Studio to inspect the last checkpoint before you decide whether to continue.
 A forced stop such as SIGKILL can leave temporary files behind.

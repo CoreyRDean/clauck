@@ -104,8 +104,12 @@ globalThis.Rehearsal = (() => {
     const sources = new Set(edges.map(e => e.from));
     const issue = steps.find(s => s.status === 'failed') ||
       blocked.find(s => !waiting.has(s.id)) || blocked[0];
+    const ends = g.nodes.filter(n => !sources.has(n.id) && !['halt','input'].includes(n.kind));
+    const finalSteps = steps.filter(s => ends.some(n => n.id === s.id));
+    const inactive = target === null && ends.length && !issue && finalSteps.length === ends.length &&
+      finalSteps.every(s => s.status === 'skipped');
     const focus = issue || steps.find(s => s.id === target) ||
-      steps.find(s => !sources.has(s.id) && s.status !== 'skipped') || steps[steps.length-1];
+      finalSteps.find(s => s.status !== 'skipped') || finalSteps[0] || steps[steps.length-1];
     const categories = steps.map(category);
     const counts = new Map();
     for (const key of categories) counts.set(key, (counts.get(key) || 0) + 1);
@@ -120,14 +124,15 @@ globalThis.Rehearsal = (() => {
       const count = counts.get(key);
       if (count) summary.push(count + ' ' + (count === 1 ? one : many));
     }
-    const heading = issue ? 'Stopped at '+issue.label :
+    const hint = inactive ? '<p class="notice">All final steps were skipped. If you need a result, select the last step in the editor and choose <strong>Require this result</strong>.</p>' : '';
+    const heading = issue ? 'Stopped at '+issue.label : inactive ? 'No final output on this route' :
       data.status === 'skipped' ? 'Selected step skipped' :
       counts.has('sample') || counts.has('derived') ? 'Preview with sample values' : 'Local preview complete';
     const total = target === null && steps.length === g.nodes.length ? runSteps(g) : steps.length;
     const nested = total - steps.length;
     const note = nested > 0 ? '<p>Each nested Cycle counts once here. Runs also count the '+
       nested+(nested === 1 ? ' step' : ' steps')+' inside, for '+total+' total.</p>' : '';
-    return '<h3>'+esc(heading)+'</h3><p>'+summary.join(' · ')+'</p>'+note+
+    return '<h3>'+esc(heading)+'</h3><p>'+summary.join(' · ')+'</p>'+hint+note+
       steps.map((s,i) => {
         const key = categories[i], label = labels[key][0];
         const status = key === 'sample' || key === 'derived' ? 'simulated' : s.status;
@@ -138,6 +143,9 @@ globalThis.Rehearsal = (() => {
           '<span class="tryIndex">'+(i+1)+'</span><strong>'+esc(s.label)+'</strong><span class="tryBadge">'+label+'</span></summary>'+
           '<div><small>'+esc(s.kind)+' · '+esc(s.id)+'</small>'+
           (s.reason ? '<p>'+esc(s.reason)+'</p>' : '')+
+          (s.passNumber&&done?'<p>Condition met on pass '+esc(s.passNumber)+'.</p>':'')+
+          (Object.hasOwn(s,'lastResult')?'<p>Last result · pass '+esc(s.passNumber)+'</p><pre>'+esc(json(s.lastResult))+'</pre>':'')+
+          (s.lastResultOmitted?'<p>The last result is too large to display.</p>':'')+
           output+'</div></details>';
       }).join('');
   }
@@ -146,7 +154,8 @@ globalThis.Rehearsal = (() => {
   }
   function open(target = null) {
     if (!finishInspectorEdit() || !available() || $('modal').open) return;
-    const revisionAtOpen = revision, scope = epoch, g = copy(graph);
+    const scope = epoch;
+    let revisionAtOpen = revision, g = copy(graph);
     const selected = target === null ? null : g.nodes.find(n => n.id === target);
     if (target !== null && !selected) return;
     const nodes = ancestors(g,target), fields = entries(nodes);
@@ -219,7 +228,20 @@ globalThis.Rehearsal = (() => {
         submit.textContent = 'Rehearse again';
         status.textContent = 'Rehearsal only · Edit any value to try again.';
       } catch (error) {
-        if (active() && generation === token) status.textContent = error.message;
+        if (!active() || generation !== token) return;
+        if (!current()) { status.textContent = changed; return; }
+        // A local field edit leaves the sample controls and typed values intact.
+        const fix = typeof offerField === 'function' && offerField(error, {
+          host:output, current:() => active() && token === generation && current(),
+          changed:() => {
+            revisionAtOpen = revision;
+            g = copy(graph);
+            edited();
+            status.textContent = 'Step updated. Your values are still here. Rehearse to check again.';
+            submit.focus();
+          }
+        });
+        status.textContent = fix ? 'Check the field before rehearsing again.' : error.message;
       } finally {
         busy = submit.disabled = false;
       }

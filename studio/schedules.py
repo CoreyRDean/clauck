@@ -19,6 +19,8 @@ import events
 import graph
 import inspection
 import intake
+import local_services
+import plan_inspection
 import privacy
 import retention
 import trial_state
@@ -87,7 +89,11 @@ def _configuration(data, now):
         require(_id(rule['id']) != key, 'Select another schedule')
     else:
         events.validate(rule)
-    g = graph.validate(data['graph'])
+    g = graph.validate(data['graph'], check_fields=True)
+    require(not graph.has_access(g), 'Agent access requires a manual run in Studio.')
+    require(not graph.has_dynamic(g), 'Dynamic Cycles need a person to approve each generated plan in Studio.')
+    require(not graph.has_program(g), 'Scripts require approval in Studio and cannot be scheduled.')
+    require(not graph.has_api(g, live=True), 'Live API calls require approval in Studio and cannot be scheduled.')
     inputs = (inspection.parse_inputs(g, data['rawInputs']) if 'rawInputs' in data
               else inspection.safe_numbers(data['inputs']))
     roots = graph.input_nodes(g)
@@ -100,7 +106,7 @@ def _configuration(data, now):
     require(grants == required or ('inference' in required and grants == required + ['usageCredits']),
             'Review the exact permissions for this Cycle')
     if 'inference' in required:
-        require(call_limit.valid(limit), 'Choose a model attempt limit from 0 to 100000')
+        require(call_limit.valid(limit), call_limit.LIMIT_ERROR)
         privacy.screen([g, inputs])
     else:
         require(limit is None, 'Only model runs use an attempt limit')
@@ -111,6 +117,13 @@ def _configuration(data, now):
                 **({'automatic': True} if automatic else {}),
                 grants=grants, step=step, callLimit=limit,
                 request=call_limit.request(g, inputs, grants, step, limit))
+
+
+def _check_launch(config):
+    """Check new admissions before persisting a slot. A schedule has no interactive tool grant."""
+    g = config['graph']
+    plan_inspection.check_start(g)
+    plan_inspection.require_resources(engine._Plan(g), config['inputs'], unattended=True)
 
 
 def _event(row, now, event, **extra):
@@ -197,6 +210,33 @@ class Schedules:
         raw = graph.encode(dict(doc, checksum=checksum))
         retention.commit(self.lock, _STORE, checksum, lambda: retention.atomic(self.path, raw), new=new)
 
+    def review(self):
+        """Expose counts only. Polling cursors do not invalidate an operator review."""
+        with self._locked(read=True) as rows:
+            current = [row for row in rows.values() if not row['retired']]
+            automatic = [row for row in current if _enabled(row) and row['config'].get('automatic')]
+            counts = dict(total=len(current), paused=sum(row['paused'] for row in current),
+                          automatic=len(automatic), busy=sum(row['running'] for row in automatic),
+                          models=sum('inference' in row['config']['grants'] for row in automatic),
+                          credits=sum('usageCredits' in row['config']['grants'] for row in automatic))
+            return counts, graph.digest({k: _checkpoint(r) for k, r in rows.items()})
+
+    def reset_triggers(self, review):
+        """While the switch is off, exclude elapsed time, pending events and prior successes."""
+        with self._locked() as rows:
+            require(review == graph.digest({k: _checkpoint(r) for k, r in rows.items()}),
+                    'Schedules changed. Review them again.')
+            now = int(self.clock())
+            require(now >= 0, 'Invalid system clock')
+            changed = False
+            for row in rows.values():
+                if _enabled(row):
+                    self._sample(rows, row, now, baseline=True)
+                    row['cursor'] = max(row['cursor'], now)
+                    changed = True
+            if changed:
+                self._save(rows)
+
     def _sample(self, rows, row, now, *, baseline=False):
         rule = row['config']['rule']
         kind = rule['type']
@@ -235,7 +275,7 @@ class Schedules:
     def _enroll(self, c, expected, now):
         key = c['id']
         create = c['revision'] == 1 and expected is None and c['rule']['type'] != 'upstream'
-        with self._locked(create=create) as rows:
+        with local_services.access(self.path.parent), self._locked(create=create) as rows:
             old = rows.get(key)
             if old and old['config']['revision'] == c['revision']:
                 require(graph.digest(old['config']) == graph.digest(c), 'Schedule revision conflicts')
@@ -246,6 +286,7 @@ class Schedules:
                 require(not old['running'], 'Resolve the previous run first')
             else:
                 require(c['revision'] == 1 and expected is None, 'Start with revision 1')
+            _check_launch(c)
             require(_automatic_permission(c) is None,
                     'Automatic model runs are on hold. Review Codex in Studio before enabling this schedule.')
             row = dict(config=c, events=old['events'] if old else [], paused=False, retired=False,
@@ -302,8 +343,9 @@ class Schedules:
             return
         run = self._verify(row, inspect=inspect)
         status = run['status']
-        if row['status'] != status or inspect:
-            row.update(status=status, running=status not in engine.FINAL)
+        draining = bool(run.get('halt', {}).get('pending'))
+        if row['status'] != status or inspect or (status == 'halted' and not draining):
+            row.update(status=status, running=status not in engine.FINAL or draining)
             _event(row, now, 'inspected' if inspect else 'observed',
                    occurrence=row['occurrence'], status=status)
             if status == 'completed':
@@ -333,8 +375,13 @@ class Schedules:
             permission = self.authorize(config['grants'])
         return permission
 
-    def _admit(self, rows, row, now, slot):
+    def _admit(self, rows, row, now, slot, generation):
         c = row['config']
+        require(not graph.has_access(c['graph']), 'Agent access requires a manual run in Studio.')
+        require(not graph.has_dynamic(c['graph']), 'Review the generated Cycle in Studio.')
+        require(not graph.has_program(c['graph']), 'Scripts cannot run on a schedule.')
+        require(not graph.has_api(c['graph'], live=True), 'Live API calls cannot run on a schedule.')
+        _check_launch(c)
         permission = self._permission(c)
         if permission is False or permission is PAUSE_FOR_REVIEW:
             require('manual' not in slot, 'Provider on hold. Review Codex in Studio before running.')
@@ -350,7 +397,7 @@ class Schedules:
         key = graph.digest(identity)[:32]
         require(not any(e.get('occurrence') == key for item in rows.values() for e in item['events']),
                 'Schedule occurrence already exists')
-        row.update(occurrence=key, status='reserved', running=True)
+        row.update(occurrence=key, status='reserved', running=True, serviceGeneration=generation)
         _event(row, now, 'reserved', occurrence=key, request=c['request'], **slot)
         self._save(rows)
         actual, fresh = self.engine.create_once(c['graph'], c['inputs'], c['grants'], key,
@@ -365,7 +412,11 @@ class Schedules:
             return key, c['step']
 
     def _change(self, op, key, expected, now):
-        with self._locked() as rows:
+        with local_services.access(self.path.parent) as state, self._locked() as rows:
+            if not state['scheduler']:
+                if op == 'automatic':
+                    return
+                require(op not in ('scheduleTick', 'scheduleFire'), 'The scheduler is off. Open Services in Studio.')
             require(key in rows, 'Unknown schedule')
             row = rows[key]
             if op == 'automatic':
@@ -397,7 +448,7 @@ class Schedules:
                     _event(row, now, 'retired' if row['retired'] else 'paused')
             elif op == 'scheduleFire':
                 require(not row['paused'] and not row['running'], 'Schedule is paused or busy')
-                return self._admit(rows, row, now, dict(instant=now, manual=expected))
+                return self._admit(rows, row, now, dict(instant=now, manual=expected), state['generation'])
             else:
                 self._observe(row, now)
                 slot = self._due(rows, row, now)
@@ -405,16 +456,21 @@ class Schedules:
                     if row['running']:
                         _event(row, now, 'skipped', reason='busy', **slot)
                     else:
-                        return self._admit(rows, row, now, slot)
+                        return self._admit(rows, row, now, slot, state['generation'])
             if (len(row['events']), row['cursor']) != before:
                 self._save(rows)
 
     def _dispatch(self, key, occurrence, step):
+        with local_services.access(self.path.parent) as state:
+            if state['scheduler']:
+                self._handoff(key, occurrence, step, state['generation'])
+
+    def _handoff(self, key, occurrence, step, generation):
         # Admission and handoff are separate. A guard can change between them.
         # Leave the original run ready for inspection, never queue it on Resume.
         with self._locked() as rows:
             row = rows[key]
-            if (row['occurrence'] != occurrence or row['status'] != 'admitted'
+            if (row.get('serviceGeneration', 0) != generation or row['occurrence'] != occurrence or row['status'] != 'admitted'
                     or row['paused'] or row['config']['step'] is not step):
                 return
             if 'inference' in row['config']['grants']:
@@ -446,6 +502,9 @@ class Schedules:
 
     def poll(self):
         """Check only schedules with an explicit window grant."""
+        with local_services.access(self.path.parent) as state:
+            if not state['scheduler']:
+                return
         now = int(self.clock())
         require(now >= 0, 'Invalid system clock')
         with self._locked(read=True) as rows:
@@ -461,6 +520,9 @@ class Schedules:
         now = int(self.clock())
         require(now >= 0, 'Invalid system clock')
         admitted = []
+        if op in ('scheduleTick', 'scheduleFire'):
+            with local_services.access(self.path.parent) as state:
+                require(state['scheduler'], 'The scheduler is off. Open Services in Studio.')
         if op == 'scheduleList':
             graph.shape(data, '', 'List schedules')
         else:

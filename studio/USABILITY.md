@@ -36,3 +36,11 @@
 - Interruption duration ___ Resume point ___
 - Mistakes ___ Recovery ___ Observable evidence ___
 - Authority and pending effects explained ___
+
+## Run setup and evidence
+
+- [ ] With a missing file input, type a multiline question and set a limit. Preview the fix. Identify the two new steps and every possible reader. Check Back and Escape. Apply and undo once. Check the question, limit, caret, focus and access each time. A changed graph must reject an old preview.
+- [ ] Repeat with six synthetic folders and excluded files already selected. Check reader review, cancel and undo. Fail on a lost exclusion, duplicate input, unexpected approval or dispatch.
+- [ ] Compare a sample API with a live API, a local Script, a nested Halt and zero attempts. Predict what can run or leave the Mac before selecting an action. Keep all real effects off for this test.
+- [ ] Compare missing output, a false receipt, matching bytes and invalid code with correct tags. State what still needs a test. Verify that reopening the revision preserves only supported conclusions.
+- [ ] Check wide, 830 × 560, 640 and 660 wide, 390 wide, 200% text and long labels. Include keyboard, VoiceOver, reduced motion and high contrast. Record the host and assistive technology actually used. Check that every action and its way back are reachable.

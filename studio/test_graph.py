@@ -47,10 +47,10 @@ class Contracts(unittest.TestCase):
         for raw in ['{"a":1,"a":1}', '[NaN]', '[1e900]']:
             with self.assertRaises(ValueError):
                 graph.loads(raw)
-        for n in (True, -1, 26, 1.0, '3'):
+        for n in (True, -1, 257, 1.0, '3'):
             with self.assertRaises(ValueError):
                 self.loop(n)
-        for n in (0, 25):
+        for n in (0, 25, 26, 256):
             g = self.loop(n)
             self.assertEqual(graph.compute(g['nodes'][1], {'a': 'v'}), 'v' + '!'*n)
 

@@ -20,6 +20,10 @@ _MAX_RECORD = 64 * 1024 * 1024
 _HEX = re.compile('[0-9a-f]{64}')
 
 
+class EvidenceChanged(ValueError):
+    """Safe notice from the local receipt comparison."""
+
+
 class _SelectionLimit(ValueError):
     pass
 
@@ -34,7 +38,7 @@ def _safe():
     # A filesystem exception can contain an absolute path or a source name.
     try:
         yield
-    except _SelectionLimit:
+    except (_SelectionLimit, EvidenceChanged):
         raise
     except (OSError, ValueError, KeyError, TypeError, OverflowError, RecursionError):
         raise ValueError('Cannot verify the selected references. Review the sources again.') from None
@@ -62,11 +66,10 @@ def _write(path, value):
     retention.atomic(path, data)
 
 
-def _select(draft, selected):
+def _select(available, selected):
     remaining = set(selected)
     sources = {}
-    for index, source in enumerate(draft['sources'], 1):
-        prefix = 'S%d/' % index
+    for prefix, source in available.items():
         entries = []
         for entry in source['entries']:
             name = prefix + entry['name']
@@ -156,19 +159,96 @@ class Store:
                 public = dict(kind=snap['kind'], sha256=snap['sha256'], entries=snap['entries'])
                 review.append(dict(public, label=Path(path).name))
                 sources.append(dict(public, path=path))
-            draft = dict(created=int(time.time()), nonce=secrets.token_hex(16), sources=sources)
-            token = graph.digest(draft)
-            with self._locked():
-                _write(self.root / ('draft-' + token + '.json'), draft)
-            return dict(token=token, sources=review, maxSelectedBytes=ref_archive.MAX_TOTAL)
+            return self._draft(review, sources=sources)
 
-    def bind(self, token, occurrence, selected):
+    def _draft(self, review, **origin):
+        draft = dict(created=int(time.time()), nonce=secrets.token_hex(16), **origin)
+        token = graph.digest(draft)
+        with self._locked():
+            _write(self.root / ('draft-' + token + '.json'), draft)
+        return dict(token=token, sources=review, maxSelectedBytes=ref_archive.MAX_TOTAL)
+
+    def _prior(self, occurrence, receipt):
+        """Read the immutable binding only. Do not open any selected source."""
+        with _safe():
+            _check(_HEX.fullmatch(receipt) and re.fullmatch('[0-9a-f]{32}', occurrence))
+            for directory in (self.root.parent, self.root):
+                info = directory.lstat()
+                _private(info)
+                _check(stat.S_ISDIR(info.st_mode))
+            grant = _read(self.root / ('run-' + occurrence + '.json'))
+            _check(grant.pop('receipt') == receipt and grant['occurrence'] == occurrence
+                   and graph.digest(grant) == receipt)
+            return grant['sources']
+
+    def replay(self, occurrence, receipt, count, *, draft=False):
+        """Preview only the names in the verified binding. Preserve gaps in source IDs."""
+        with _safe():
+            sources = self._prior(occurrence, receipt)
+            _check(type(sources) is dict and 1 <= len(sources) <= 8)
+            review = []
+            for prefix, source in sources.items():
+                _check(re.fullmatch('S[1-8]/', prefix) and source['entries'])
+                entries = [dict(name=e['name'], bytes=e['bytes'], reason=e['reason'])
+                           for e in source['entries']]
+                review.append(dict(prefix=prefix, label=Path(source['path']).name, entries=entries))
+            _check(sum(len(item['entries']) for item in review) == count)
+            if not draft:
+                return dict(sources=review, maxSelectedBytes=ref_archive.MAX_TOTAL)
+            with self._locked():
+                self._expire(time.time())
+            # Keep the receipt private and verify it again when the operator starts.
+            return self._draft(review, prior=dict(occurrence=occurrence, receipt=receipt))
+
+    def _selection(self, grant, selected):
+        _check(0 <= time.time() - grant['created'] < _DAY)
+        if 'prior' in grant:
+            available = self._prior(**grant['prior'])
+        else:
+            available = {'S%d/' % n: source for n, source in enumerate(grant['sources'], 1)}
+        return _select(available, selected)
+
+    def refresh(self, token, selected):
+        """Explicitly rescan previously picked roots. No new files are selected or authorized."""
+        with _safe():
+            _check(_HEX.fullmatch(token) and type(selected) is list and selected
+                   and all(type(s) is str for s in selected) and len(set(selected)) == len(selected))
+            with self._locked():
+                grant = _read(self.root / ('draft-' + token + '.json'))
+                _check(graph.digest(grant) == token)
+                if 'prior' in grant:
+                    raise EvidenceChanged('Choose the new versions in Inputs. A replay keeps its original scope.')
+                before = self._selection(grant, selected)
+            fresh = self.prepare([s['path'] for s in grant['sources']])
+            old = {prefix + e['name']:e['sha256'] for prefix, s in before.items() for e in s['entries']}
+            now = {'S%d/' % i + e['name']:e['sha256'] for i, s in enumerate(fresh['sources'], 1)
+                   for e in s['entries'] if not e['reason']}
+            fresh['differences'] = [dict(id=k, before=old[k], after=now.get(k)) for k in sorted(old)
+                                    if old[k] != now.get(k)]
+            fresh['retained'] = sorted(k for k in old if k in now)
+            return fresh
+
+    def preview_documents(self, token, selected):
+        """Recheck an unconsumed selection without issuing access or accepting paths."""
+        with _safe():
+            _check(_HEX.fullmatch(token))
+            _check(type(selected) is list and selected and all(type(s) is str for s in selected)
+                   and len(set(selected)) == len(selected))
+            with self._locked():
+                grant = _read(self.root / ('draft-' + token + '.json'))
+                _check(graph.digest(grant) == token)
+                return _documents(self._selection(grant, selected))
+
+    def bind(self, token, occurrence, selected, *, evidence=None):
         """Consume one preview. A duplicate request returns its original receipt."""
         with _safe():
             _check(_HEX.fullmatch(token) and re.fullmatch('[0-9a-f]{32}', occurrence))
             _check(type(selected) is list and selected and all(type(s) is str for s in selected)
                    and len(set(selected)) == len(selected))
-            request = graph.digest([token, occurrence, sorted(selected)])
+            parts = [token, occurrence, sorted(selected)]
+            if evidence is not None:
+                parts.append(evidence.identity)
+            request = graph.digest(parts)
             path = self.root / ('run-' + occurrence + '.json')
             draft = self.root / ('draft-' + token + '.json')
             with self._locked():
@@ -176,11 +256,12 @@ class Store:
                 grant = _read(path if published else draft)
                 fresh = not published and graph.digest(grant) == token
                 if fresh:
-                    _check(0 <= time.time() - grant['created'] < _DAY)
-                    sources = _select(grant, selected)
-                    _documents(sources)
+                    sources = self._selection(grant, selected)
+                    documents = _documents(sources)
                     body = dict(request=request, occurrence=occurrence, sources=sources,
                                 created=grant['created'])
+                    if evidence is not None:
+                        body['initialEvidence'] = evidence.capture(documents)
                     grant = dict(body, receipt=graph.digest(body))
                     # Consume the token before publication. A crash between
                     # writes allows only this exact request to finish.
@@ -200,17 +281,15 @@ class Store:
                         os.fsync(directory)
                     finally:
                         os.close(directory)
+                if evidence is not None:
+                    evidence.accept(occurrence, receipt, grant['initialEvidence'])
                 return receipt
 
     def open(self, occurrence, receipt):
         """Recheck selected bytes before each use. Never resolve a caller's path."""
         with _safe():
-            _check(_HEX.fullmatch(receipt) and re.fullmatch('[0-9a-f]{32}', occurrence))
-            with self._locked():
-                grant = _read(self.root / ('run-' + occurrence + '.json'))
-                _check(grant.pop('receipt') == receipt and grant['occurrence'] == occurrence
-                       and graph.digest(grant) == receipt)
-            return _documents(grant['sources'])
+            return _documents(self._prior(occurrence, receipt))
+
 
 
 class Picker:

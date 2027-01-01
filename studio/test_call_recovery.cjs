@@ -10,7 +10,7 @@ function view(providerHold,error='prior_attempt',status='failed',retries=1,runSt
   let opened=0;
   const run={status:runStatus,providerHold,retryLimit:2,trace:{step:{usesModel:true}},
     states:{step:{status,error,retries,attempts:2}},
-    events:[{node:'step',seq:3,status:'uncertain',event:'error'}]};
+    events:error==='busy'?[]:[{node:'step',seq:3,status:'uncertain',event:'error'}]};
   vm.runInNewContext(render+'\nrecovery();',{run,runNode:'step',ended:s=>s==='cancelled',
     document:{createElement:()=>box},esc:String,explain:String,button:(id,label)=>label,click(id,handler){handlers[id]=handler;},providerSettings(){opened++;},
     $:id=>id==='cmd-retry'?retry:id==='panel'?panel:{closest:()=>({insertAdjacentHTML(where,html){if(where==="beforeend") box.innerHTML=html;}})}});
@@ -25,10 +25,11 @@ function view(providerHold,error='prior_attempt',status='failed',retries=1,runSt
     assert.equal(handlers['jumpProblem'],undefined);
     return box.innerHTML||'';
   }
-  assert.equal(retry.disabled,Boolean(providerHold)||error==='service_policy'||retries>=2);
+  assert.equal(retry.disabled,Boolean(providerHold&&error!=='busy')||error==='service_policy'||retries>=2);
   return box.innerHTML;
 }
 assert.match(view('busy'),/Wait.*Refresh/);
+assert.match(view('busy','busy'),/queue this retry/);
 assert.match(view('prior_attempt'),/leave the hold in place/);
 assert.match(view('trial_storage'),/intact/);
 assert.doesNotMatch(view('unknown'),/select “Review previous turn”/);

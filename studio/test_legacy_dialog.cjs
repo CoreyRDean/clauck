@@ -81,7 +81,7 @@ const start=context.window.openLegacyImport;
   }
   $('legacyFields').value='Title';
   await submit();
-  assert.match($('legacyIssue').textContent,/check My graphs/);
+  assert.match($('legacyIssue').textContent,/check Library/);
   assert.equal($('legacyDraft').inert,false);
   assert.equal($('legacyFields').value,'Title');
   await submit();

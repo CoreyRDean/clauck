@@ -133,7 +133,7 @@ def evidence(run):
     graph.validate(run['graph'])
     graph.require(run['status'] == 'completed' and run['digest'] == graph.digest(run['graph']),
                   'Run is incomplete or changed')
-    plan = engine._Plan(run['graph'])
+    plan = engine._Plan.for_run(run)
     states = run['states']
     graph.require(states.keys() == plan.nodes.keys(), 'Missing node')
     import audit
@@ -151,6 +151,10 @@ def evidence(run):
         graph.require(graph.matches(out, node['out']) and state['version'] == version
                       and state['versions'] == versions, 'Wrong output version ' + key)
         kind = node['kind']
+        if kind in ('program', 'api'):
+            # audit.trace checks consent, input versions and receipt. Replaying
+            # code or sending a live request could repeat external effects.
+            continue
         if kind == 'agent':
             engine.validate_agent(node, out)
             continue
@@ -165,9 +169,10 @@ def evidence(run):
                               and any(e['event']=='report' and e['node']==key and
                                       e['version']==report['version'] and e['digest']==report['digest']
                                       for e in run['events']), 'External report mismatch')
+            exception = engine.has_review_exception(run, key, state)
             for record in records:
                 graph.require(record.get('supportingVersion') == (versions['context'] if len(versions)==2 else None)
-                              and record['pass'] is True and record['version'] == engine.reviewed(versions)
+                              and (record['pass'] is True or exception) and record['version'] == engine.reviewed(versions)
                               and record['feedback'].strip() and record['evidence'].strip()
                               and engine.quoted(record['evidence'], out),
                               'Missing or stale judgment')
@@ -182,6 +187,15 @@ def evidence(run):
         if kind == 'human':
             graph.require(any(e['event'] == 'approve' and e['node'] == key and e.get('version') == version
                               for e in run['events']), 'Missing approval')
+        if kind == 'script' and 'editedByOperator' in state:
+            # audit.trace already recomputed the superseded script and checked
+            # the operator's replacement. Never label that value a calculation.
+            graph.require(engine.editable(node) and any(
+                e['event'] == 'amend' and e['node'] == key and e['version'] == version
+                and e['previousVersion'] == state['editedByOperator']
+                and e['correction'] == graph.digest(state) for e in run['events']),
+                'Missing operator correction')
+            continue
         if kind in ('check', 'loop', 'script'):
             expected = graph.compute(node, values)
         elif kind == 'review':
@@ -189,7 +203,8 @@ def evidence(run):
         elif kind == 'input' and '/' not in key:
             expected = run['inputs'][key]
         else:
-            expected = plan.forward(key, values)
+            expected = (states[plan.exits[key]]['output'] if kind == 'dynamic'
+                        else plan.forward(key, values))
         graph.require(graph.digest(expected) == graph.digest(out), 'Replay mismatch ' + key)
     return packet({'graph.json': graph.encode(run['graph']), 'journal.json': graph.encode(run)})
 

@@ -1,6 +1,12 @@
 #activeRuns{font-size:11px;padding:0 6px;background:#e1f6ee;border-radius:10px;color:#08705b;font-variant-numeric:tabular-nums}
 #findRun{margin:13px 0 10px}
 #runRows{margin-top:10px}
+#runOpening{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#runRows .runPending,#runRows [aria-busy="true"] .runWhen{display:none}
+#runRows [aria-busy="true"] .runPending{display:inline;color:var(--blue);font-weight:600}
+#runRows .runRow[aria-busy="true"]{border-color:var(--blue);background:var(--wash);cursor:progress}
+#panel #reload{min-width:92px}
+#panel #reload[aria-busy="true"]{color:var(--blue);cursor:progress}
 #runRows .runRow{align-items:stretch;flex-direction:column;gap:7px;border:1px solid var(--line);padding:11px 12px;margin-top:8px;white-space:normal}
 #runRows .runRow:hover{border-color:#829cdf;background:#f5f8ff}
 .runRow .mono{font-size:10.5px;color:var(--muted);letter-spacing:-.2px}
@@ -15,6 +21,7 @@ progress::-webkit-progress-value{background:#09877a;border-radius:5px}
 .runMeter{margin:8px 0;border-bottom:1px solid var(--line);padding-bottom:6px;font-size:12px}
 .runMeter progress{margin:7px 0 3px}
 .runMeter small{font-size:11px}
+#showDecision{display:block;max-width:100%;text-align:left;margin-top:4px}
 .runMeter .inFlight{font-weight:600;color:#07695e}
 .runMeter .inFlight:before{display:inline-block;margin-right:5px;background:#0b907e;content:'';height:7px;width:7px;border-radius:50%}
 #followRun,.traceLogHead button,.sourceStep{color:var(--blue);min-height:26px;padding:2px 5px;font-size:12px}
@@ -103,3 +110,30 @@ progress::-webkit-progress-value{background:#09877a;border-radius:5px}
 #panel .recoveryReview .reviewHashes {grid-template-columns:minmax(0,1fr);gap:2px}
 #panel .recoveryReview .reviewHashes dd {font-weight:400;user-select:text;overflow-wrap:anywhere}
 #panel .recoveryReview .reviewHashes dd + dt {margin-top:6px}
+
+#panel .limitCard {
+  padding:12px; margin:10px 0; border:1px solid var(--warning);
+  border-radius:10px; background:var(--warning-bg); overflow-wrap:anywhere;
+}
+@media(max-width:660px) {
+  #panel .limitCard { margin-block:6px; padding-block:8px }
+}
+#panel .limitCard h3 { margin:0; color:var(--text); font-size:15px }
+#panel .limitCard p { margin:4px 0 }
+#panel .limitCard button { width:100%; margin-top:10px; min-height:36px }
+#nodes .cardNote:has([data-continue-run]) {
+  padding:0; border:0; overflow:visible;
+}
+#nodes .cardStatus:has([data-continue-run]) { flex:1; border-radius:6px }
+#nodes [data-continue-run] {
+  display:block; cursor:pointer; pointer-events:auto; text-align:center;
+  line-height:23px; font-size:12px; color:var(--on-accent); background:var(--blue);
+}
+#nodes [data-continue-run]:hover { background:color-mix(in srgb, var(--blue) 80%, var(--text)) }
+
+.quoteChecks{padding:9px 11px;margin:8px 0;background:var(--wash);border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+.quoteCheck{margin-bottom:6px}
+.quoteCheck strong,.quoteChecks small{display:block}
+.quoteChecks .quoteSearch{color:var(--warning)}
+
+.quoteChecks code {display:block;font-size:11px;white-space:normal;overflow-wrap:anywhere;user-select:text}

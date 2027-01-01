@@ -1,0 +1,51 @@
+.localScriptEditor {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:12px;
+  color:var(--text); font-size:13px; container-type:inline-size;
+}
+.localScriptEditor .lsBar { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+.localScriptEditor .lsBar>:first-child { margin-right:auto }
+.localScriptEditor small { display:block; font-size:12px; font-weight:400; color:var(--muted); line-height:1.45 }
+.localScriptEditor .lsBar>select { margin-block:0; width:auto; min-width:115px; font-weight:600 }
+.localScriptEditor :is(select,textarea,input) {
+  width:100%; min-width:0; max-width:100%; color:var(--text);
+  background:var(--surface); border:1px solid var(--edge); border-radius:8px;
+  font:inherit; padding:7px 9px; margin:0;
+}
+.localScriptEditor textarea[data-key=source] {
+  background:var(--canvas); font:13px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;
+  padding:14px 16px; resize:vertical; white-space:pre; overflow:auto; tab-size:4;
+  border-radius:12px; height:clamp(164px,27vh,320px); min-height:108px;
+}
+.localScriptEditor :is(.lsIssue,.lsWarning) {
+  margin:0; border-radius:8px; padding:9px 12px;
+  color:var(--warning); background:var(--warning-bg); font-size:12px; line-height:1.5;
+}
+.localScriptEditor .lsIssue { color:var(--error); background:var(--error-bg) }
+.localScriptEditor .lsIssue:empty { display:none }
+.localScriptEditor [aria-invalid=true] { border-color:var(--error) }
+.localScriptEditor label { display:grid; min-width:0; gap:5px; margin:0; font-size:12px }
+.localScriptEditor label :is(input,select) { font-weight:400; font-size:13px }
+.localScriptEditor .lsPair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.localScriptEditor .lsPair small { margin-top:5px }
+.localScriptEditor .lsArguments { border-block:1px solid var(--line); padding-block:10px }
+.localScriptEditor .lsArguments small { margin-top:6px }
+.localScriptEditor .lsArguments button { color:var(--blue); min-height:28px; font-size:12px }
+.localScriptEditor .lsArg { display:grid; grid-template-columns:20px minmax(0,1fr) repeat(3,28px); gap:4px; align-items:center; margin:6px 0 }
+.localScriptEditor .lsArg:has(select:disabled) { grid-template-columns:32px minmax(0,1fr) }
+.localScriptEditor .lsArg span { color:var(--muted); text-align:center; font-variant-numeric:tabular-nums }
+.localScriptEditor .lsArg button { padding:0; font-size:16px }
+.localScriptEditor .lsFooter { position:sticky; bottom:0; padding:10px 0 4px; background:var(--surface); border-top:1px solid var(--line) }
+@container (max-width:400px) {
+  .localScriptEditor .lsPair { grid-template-columns:minmax(0,1fr) }
+  .localScriptEditor .lsArg { grid-template-columns:24px minmax(0,1fr) repeat(3,28px) }
+  .localScriptEditor .lsArg select { grid-column:2/-1 }
+  .localScriptEditor .lsArg button:first-of-type { grid-column:3 }
+}
+#scriptWorkspace { max-height:65vh; overflow:auto; overscroll-behavior:contain; padding:4px; scroll-padding-bottom:56px }
+.scriptSummary { overflow-wrap:anywhere }
+.scriptSummary button { width:100%; margin-top:12px; color:var(--blue) }
+.scriptSummary .inputSummary span { min-width:0 }
+.scriptSummary p:first-of-type, #content .scriptWarning { color:var(--warning); margin:8px 0 }
+.program { --ink:var(--warning); --bg:var(--warning-bg) }
+#nodes>.node.program { --card-ink:var(--warning) }
+#nodeDrawer [data-insert=program] { --node-accent:var(--warning) }

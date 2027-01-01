@@ -3,6 +3,7 @@ import json
 import unittest
 
 import activity_meta as meta
+import bridge
 import graph
 
 
@@ -18,6 +19,17 @@ def event(op='save', data=None, output=None, status='succeeded'):
 
 
 class ActivityMetaTests(unittest.TestCase):
+    def test_every_workspace_operation_has_an_explicit_name(self):
+        # These pure planning tools never open a workspace or create activity.
+        pure = {'capabilities', 'run-to-plan', 'rehearse'}
+        session = bridge.Session(actor='cli')
+        self.addCleanup(session.close)
+        workspace = {op['name'] for op in session.capabilities()} - pure
+        self.assertEqual(meta._OPERATIONS, workspace)
+        for op in workspace:
+            self.assertEqual(event(op)['operation'], op)
+        self.assertEqual(event('transfer-preview')['operation'], 'unknown')
+
     def test_only_record_action_context(self):
         data = dict(id=RUN, command='respond', node='private', token=SESSION,
                     note='private', answers={'private': 'value'}, raw={'key': 'private'},

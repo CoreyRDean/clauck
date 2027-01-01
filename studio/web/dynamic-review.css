@@ -1,0 +1,46 @@
+#modal:has(#dynamicReview)[open] {
+  display:flex;flex-direction:column;width:min(740px,94vw);max-height:90vh;max-height:90dvh;
+  overflow:hidden;overscroll-behavior:contain
+}
+#modal:has(#dynamicReview)>.row {flex:none}
+#modal:has(#dynamicReview) #content,#dynamicReview {display:flex;flex-direction:column;min-height:0}
+#generatedBody {min-height:0;overflow:auto;padding:0 12px 12px 2px;overflow-wrap:anywhere;overscroll-behavior:contain}
+#generatedBody h3 {margin:18px 0 8px}
+#generatedBody .reuseFolders {padding:14px 16px 1px;background:var(--wash);border-radius:10px}
+#generatedBody .reuseFolders h3 {margin-top:0}
+#generatedBody .reuseFolders p {margin:6px 0 12px;line-height:1.5}
+#generatedBody .reuseFolders button {white-space:normal}
+#generatedBody :is(pre,dd,li,dt) {white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:isolate;user-select:text}
+#generatedBody pre {max-height:32vh;overflow:auto;font:13px/1.5 ui-monospace,monospace}
+#generatedBody dl {display:grid;grid-template-columns:minmax(7em,25%) 1fr;gap:10px;background:var(--wash);border-radius:10px;padding:14px}
+#generatedBody dt,#generatedBody small {color:var(--muted)}
+#generatedBody dd {margin:0;min-width:0}
+#generatedBody li {margin-block:8px}
+#generatedBody details {margin:14px 0}
+.generatedFooter {flex:none;max-height:36vh;overflow:auto;border-top:1px solid var(--line);padding:10px 0 0}
+.generatedFooter .row {justify-content:flex-end}
+.generatedFooter p {margin:0 0 10px;overflow-wrap:anywhere}
+#generatedConfirm {margin-top:10px}
+.generatedList button {white-space:normal;overflow-wrap:anywhere}
+@media (max-width:540px) {
+  #generatedBody dl {grid-template-columns:minmax(0,1fr);gap:5px}
+  #generatedBody dd {margin-bottom:7px}
+}
+
+.replacePlan {margin-block:12px;padding:14px;background:var(--wash);border-radius:12px}
+.replacePlan label {display:block;margin:14px 0 6px;font-weight:650}
+.replacePlan textarea {display:block;width:100%;box-sizing:border-box;min-height:6em;max-height:35vh;margin-bottom:6px}
+.replacePlan #repairCode {font-family:ui-monospace,monospace}
+#generatedBody .planTry,#generatedBody .planTrial {margin-block:12px;padding:14px;background:var(--wash);border-radius:10px}
+#generatedBody .planTrial {border-inline-start:3px solid var(--blue)}
+#generatedBody .planTrial:focus-visible {outline:2px solid var(--blue);outline-offset:-2px}
+#generatedBody :is(.planTry,.planTrial,.replacePlan) p {margin:6px 0;line-height:1.5}
+#generatedBody .planTrial h3 {margin:0 0 6px}
+#generatedBody .planTrial :is(pre,details):last-child {margin-bottom:0}
+#dynamicReview :is(button,select) {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#dynamicReview #repairSource {box-sizing:border-box;display:block;width:100%;min-width:0}
+#dynamicReview .replacePlan [aria-pressed=true] {box-shadow:inset 0 0 0 2px var(--blue);font-weight:650}
+#dynamicReview .replacePlan .row {margin-block:12px}
+@media (forced-colors:active) {
+  #dynamicReview .replacePlan [aria-pressed=true] {outline:2px solid Highlight}
+}

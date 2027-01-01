@@ -19,6 +19,7 @@ ALLOWED = frozenset(('updates', 'parse', 'validate', 'save', 'inbox', 'pin',
 CASES = {
     'file-label.js': (),
     'run-setup.js': (),
+    'cycle-review.js': ('review-cycle', 'comments-load', 'resource-inventory', 'services'),
     'run-here.js': ('rehearse', 'run-to-plan', 'start', 'read'),
     'reserve.js': (),
     'hold-review.js': (),
@@ -40,6 +41,7 @@ CASES = {
     'manual.js': ('decision','preview-answers'),
     'result.js': ('read',),
     'human-return.js': ('decision', 'defer'),
+    'document.js': ('decision', 'comments-load'),
     'loop.js': (),
     'layout.js': (),
     'schedule.js': ('schedule-list', 'schedule-preview'),
@@ -72,6 +74,10 @@ def restricted(app, home, refused, case=None):
 
     class Fixture(app.Studio):
         def request(self, op, data, **kwargs):
+            # The editor can finish its read-only startup check while the reader opens.
+            if (case == 'document.js' and op == 'resource-inventory' and kwargs.get('local_log') is True
+                    and data == {'graph': app.examples.library()[0]}):
+                return super().request(op, data, **kwargs)
             if op not in allowed:
                 refused.append(op)
                 raise ValueError('Operation unavailable in the fixture')
@@ -109,6 +115,22 @@ def seed(app, studio, case):
         if studio.engine.advance(key)['status'] != 'waiting':
             raise ValueError('The form did not open')
         return key
+    if case == 'document.js':
+        n = app.examples.node
+        cycle = app.examples.cycle('Station guide', [
+            n('guide', 'Guide', 'input', 0),
+            n('gate', 'Check the timetable', 'human', 1, prompt='Review the guide.')
+        ], [('guide', 'gate')])
+        value = ('# Evening service\r\n## R14 — Last train\r\n'
+                 '| Route | Time |\r\n| --- | --- |\r\n| Harbour | 22:48 |\r\n'
+                 '~~~text\r\n## T11: A diagram only  \r\n~~~\r\n'
+                 '## T14 — Check the board\r\nRequirement: R14\r\n'
+                 'Status: passed\r\n<img src="not-a-file" alt="literal">')
+        key = studio.engine.create(cycle, {'guide': value}, [])
+        waiting = studio.engine.advance(key)
+        if waiting['status'] != 'waiting':
+            raise ValueError('The offline guide did not reach its decision')
+        return key, waiting['states']['gate'], len(waiting['events'])
     if case == 'human-return.js':
         router = next(g for g in app.examples.library() if g['name'] == 'Review router')
         if app.graph.effects(router):
@@ -124,7 +146,7 @@ def verify_case(app, studio, case, result, pending):
     if case == 'library-repair.js':
         import webkit_library_seed
         return webkit_library_seed.verify(app, studio, result, pending)
-    if case in ('rehearsal.js', 'run-setup.js'):
+    if case in ('rehearsal.js', 'run-setup.js', 'cycle-review.js'):
         if any(studio.runs.iterdir()) or any(studio.library.iterdir()):
             raise ValueError('The offline fixture created durable work')
         return
@@ -152,6 +174,13 @@ def verify_case(app, studio, case, result, pending):
     if case == 'form-types.js':
         import webkit_form_seed
         return webkit_form_seed.verify(app, studio, result, pending)
+    if case == 'document.js':
+        key, gate, count = pending
+        run = studio.engine.peek(key)
+        if (run['status'] != 'waiting' or run['states']['gate'] != gate
+                or len(run['events']) != count or result != {'read': True}):
+            raise ValueError('Reading changed the pending approval')
+        return
     if case == 'human-return.js':
         ticket, = studio.request('inbox', {})['items']
         if ticket['id'] != pending or ticket['node'] != 'gate' or not pending.startswith(result['runPrefix']):

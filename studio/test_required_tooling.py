@@ -52,7 +52,7 @@ class RequiredTooling(unittest.TestCase):
             studio = app.Studio(home, invoke)
             try:
                 cli = bridge.Session(actor='cli', home=home)
-                tools = mcp.StudioTools()
+                tools = mcp.StudioTools(home)
                 tools.session = bridge.Session(actor='mcp', home=home)
                 cli.studio = tools.session.studio = studio
                 for field in ('inputs', 'rawInputs'):

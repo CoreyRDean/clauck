@@ -85,6 +85,7 @@ const ArchiveReader=(()=>{
       if(index===0){
         view.innerHTML=`<div class="proofStats">${stat(active.length,'Current checks')}${stat(old.length,'Superseded checks')}
           ${stat(versions,'Revisions')}${stat(calls.length,'Model responses')}</div>
+          ${active.some(c=>!c.pass)?'<p class="bad">An operator continued with failed checks. Review the findings before using these results.</p>':''}
           <p>Manifest, graph, decisions and run history agree. Final active deterministic outputs reproduced. Model calls were not repeated.</p>
           <p>${identified} responses carry call identifiers. ${simulated} are marked simulated. ${failed} error events remain in the journal.</p>
           ${archives}<details><summary>Graph version and grants</summary>

@@ -43,7 +43,9 @@ class CatalogUpdates(TestCase):
 
     def save(self, definition):
         pin = graph.digest(definition)
-        (self.library / (pin + '.json')).write_bytes(graph.encode(definition))
+        path = self.library / (pin + '.json')
+        path.write_bytes(graph.encode(definition))
+        path.chmod(0o600)
         return pin
 
     def call(self, op, **data):
@@ -122,6 +124,54 @@ class CatalogUpdates(TestCase):
         done = runs.advance(key)
         self.assertEqual(done['digest'], self.pin)
         self.assertEqual(done['states']['headline']['output'], 'SUMMER')
+
+    def test_offline_origins_respect_exact_locked_source_and_snapshot(self):
+        import package_store
+        chosen = dict(name='handoff', version='1.0.0')
+        review = self.call('review', **chosen)
+        self.call('install', **chosen, preview=review['preview'], acceptLicense=review['license'], confirm=True)
+        with patch.object(registry, 'api', side_effect=AssertionError('Unexpected network call')):
+            result = package_store.library_origins(self.studio)
+            items = {entry['pin']:entry for entry in result['items']}
+            self.assertEqual(items[self.pin]['source'], 'Private catalog')
+            self.assertEqual(items[self.pin]['registry'], 'orchard')
+            self.assertNotIn('repo', items[self.pin])
+            self.assertEqual(items[review['pin']]['source'], 'Studio starters')
+            folder = self.home / 'catalog' / catalog._copy_key(review, None)
+            (folder / 'source.json').write_bytes(b'{}')
+            result = package_store.library_origins(self.studio)
+            self.assertEqual(result['unavailable'], 1)
+            self.assertEqual([it['pin'] for it in result['items']], [self.pin])
+
+    def test_library_checks_owner_only_copies(self):
+        import package_store
+        folder, = [p for p in (self.home / 'catalog').iterdir() if p.is_dir()]
+        for path in (self.library / (self.pin + '.json'), folder / 'source.json', folder / 'graph.json'):
+            with self.subTest(path=path.name):
+                path.chmod(0o644)
+                self.assertEqual(package_store.library_origins(self.studio), dict(items=[], unavailable=1))
+                path.chmod(0o600)
+                self.assertEqual(package_store.library_origins(self.studio)['unavailable'], 0)
+
+    def test_private_sources_with_reused_alias_remain_distinct_offline(self):
+        import package_store
+        folder, = [p for p in (self.home / 'catalog').iterdir() if p.is_dir()]
+        receipt = registry.decode((folder / 'source.json').read_bytes())
+        raw = (folder / 'graph.json').read_bytes()
+        item = dict({k: receipt[k] for k in registry.ENTRY}, source=receipt['source'], summary='', effects=None)
+        with patch.object(registry, 'api', side_effect=AssertionError('Unexpected network call')):
+            for field in ('repo_id', 'user_id'):
+                identity = dict(receipt['identity'], **{field: 998})
+                review = catalog._review(self.studio, item, raw, identity, receipt['head'])
+                catalog._install(self.studio, review, raw)
+            result = package_store.library_origins(self.studio)
+        self.assertEqual(result['unavailable'], 0)
+        items = result['items']
+        self.assertEqual({it['registry'] for it in items}, {'orchard'})
+        self.assertEqual({it['pin'] for it in items}, {self.pin})
+        self.assertEqual(len({it['sourceID'] for it in items}), 3)
+        self.assertNotIn('example/private', str(result))
+        self.assertNotIn('reader', str(result))
 
     def test_starter_and_corrupt_original(self):
         chosen = dict(name='handoff', version='1.0.0')

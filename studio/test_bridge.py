@@ -12,6 +12,7 @@ import cli
 import examples
 import graph
 import mcp
+import rehearsal
 import workspace
 
 
@@ -134,6 +135,90 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(new_pin, graph.digest(revised))
         for key, value in ((pin, self.cycle), (new_pin, revised)):
             self.assertEqual(self.command('graph-read', data={'pin': key})['graph'], value)
+
+    def test_builder_source_choice_matches_a_checked_local_edit(self):
+        import builder
+        from copy import deepcopy
+        node, cycle = examples.node, examples.cycle
+        g = cycle('Spot check', [
+            node('left', 'First', 'input', 0), node('right', 'Second', 'input', 0),
+            node('owner', 'Review', 'human', 1, prompt='Accept the original?')],
+            [('left', 'owner')])
+        original = deepcopy(g)
+        original['nodes'].append(node('trim', 'Preview', 'script', 2, op='trim', arg=''))
+        original['edges'].append({'from':'left', 'to':'trim', 'port':'entry', 'type':'text', 'when':'always'})
+        before = graph.digest(graph.validate(original))
+        edge = dict(original['edges'][-1], **{'from':'right'})
+        change = dict(graph=original, expected=before, changes=[
+            dict(op='disconnect', to='trim', port='entry'), dict(op='connect', edge=edge)])
+        window = bridge.app.Studio(self.home / 'window')
+        self.addCleanup(window.stop)
+        local = window.request('graph-edit', change)
+        other = self.calls(tool(1, 'graph-edit', **change))[0]
+        self.assertEqual(local, self.result(other))
+        self.assertEqual(local, self.command('graph-edit', data=change))
+        self.assertEqual(before, graph.digest(original))
+
+        reply = deepcopy(original)
+        reply['nodes'][2]['config'] = {}
+        reply['edges'][-1]['from'] = 'absent'
+        offers = []
+        def offline(prompt, schema):
+            self.assertNotIn('Accept the original?', prompt)
+            return dict(graph=graph.encode(reply).decode(), question='', summary='Index'), dict(simulated=True)
+        with self.assertRaises(builder.InvalidProposal):
+            builder.propose(g, 'Add the preview.', offline,
+                            offer_connection=lambda wire, base, check: offers.append(check))
+        proposal = offers[0]('right')
+        self.assertEqual(local['graph'], proposal['graph'])
+        self.assertEqual(proposal['effects'], local['summary']['effectsAfter'])
+        self.assertEqual(graph.digest(proposal['graph']), local['digest'])
+        steps = rehearsal.preview(local['graph'], dict(left=' A ', right=' B '))['steps']
+        by_id = {step['id']: step for step in steps}
+        self.assertEqual(by_id['trim']['output'], 'B')
+        self.assertEqual(by_id['owner']['status'], 'blocked')
+        self.assertFalse(list(window.runs.iterdir()))
+        self.assertFalse(list(window.library.iterdir()))
+
+    def test_steering_compares_one_edit_across_builder_window_cli_and_mcp(self):
+        # A manual review in a pinned child must survive the delayed edit.
+        node, cycle = examples.node, examples.cycle
+        child = cycle('Design', [node('draft', 'Design', 'input', 0),
+                      node('approve', 'Design review', 'human', 1, prompt='Keep this design?')],
+                      [('draft', 'approve', 'value')])
+        pin = graph.digest(child)
+        original = cycle('Workshop', [
+            node('brief', 'Idea', 'input', 0),
+            node('draft', 'Plan', 'script', 1, op='trim', arg=''),
+            node('review', 'Approve', 'cycle', 2, pin=pin)],
+            [('brief', 'draft', 'value'), ('draft', 'review', 'draft')], [child])
+        before = graph.digest(original)
+        data = dict(graph=original, expected=before,
+                    changes=[dict(op='update', id='draft', fields=dict(label='Plan the encounter'))])
+        window = bridge.app.Studio(self.home / 'window')
+        try:
+            local = window.request('build', dict(graph=original, mode='local',
+                                                 intent='Rename node draft to Plan the encounter'))
+            preview = window.request('graph-edit', data)
+            stale = dict(data, graph=preview['graph'])
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                window.request('graph-edit', stale)
+        finally:
+            window.stop()
+        remote, rejected = self.calls(tool(1, 'graph-edit', **data), tool(2, 'graph-edit', **stale))
+        self.assertEqual(preview, self.command('graph-edit', data=data))
+        self.assertEqual(preview, self.result(remote))
+        self.assertTrue(rejected['result']['isError'])
+        self.assertEqual(local['base'], before)
+        self.assertEqual(local['graph'], preview['graph'])
+        self.assertEqual(preview['previous'], before)
+        self.assertEqual(graph.digest(original), before)
+        self.assertEqual(preview['graph']['packages'], {pin: child})
+        self.assertEqual(preview['graph']['nodes'][1]['label'], 'Plan the encounter')
+        result = rehearsal.preview(preview['graph'], {'brief': '  garden  '})
+        self.assertEqual(result['steps'][1]['output'], 'garden')
+        self.assertEqual(result['steps'][-1]['status'], 'blocked')
+        self.assertIn('Design review', result['steps'][-1]['reason'])
 
     def test_library_welcome_preserves_manual_review_across_clients(self):
         for name in ('codex_adapter._run', 'provider_review.status', 'trial_state.locked',

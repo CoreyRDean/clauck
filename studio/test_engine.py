@@ -32,10 +32,12 @@ def compute(node, values):
 
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parent)] + sys.path):
-    from graph import input_nodes, require_input
+    from graph import input_nodes, require_input, check_aggregate, encode, LIMIT, SCHEMA_LIMIT
 
 
-stub = SimpleNamespace(input_nodes=input_nodes, require_input=require_input, digest=digest, validate=lambda g: g, effects=lambda g: [], compute=compute)
+stub = SimpleNamespace(input_nodes=input_nodes, require_input=require_input, digest=digest,
+                       check_aggregate=check_aggregate, encode=encode, LIMIT=LIMIT, SCHEMA_LIMIT=SCHEMA_LIMIT,
+                       validate=lambda g, *, check_fields=False: g, effects=lambda g: [], compute=compute)
 module = importlib.util.spec_from_file_location("studio_test_engine", Path(__file__).with_name("engine.py"))
 engine = importlib.util.module_from_spec(module)
 with patch.dict(sys.modules, graph=stub), patch.object(sys, "path", [str(Path(__file__).resolve().parent)] + sys.path):

@@ -182,6 +182,47 @@ const question={question:'Which label?',attachment:{instructions:'Rename',raw:'s
   get('mode').value='local';run('updateComposer(false)');
   assert.equal(get('send').hidden,false);
   assert.equal(sent,2);
+  // Local preview never resends the timed-out request, even with a pending hold.
+  const previews=[];
+  env.GraphLibrary={show:(kind,query)=>previews.push([kind,query])};
+  let interruption=null;
+  env.fetch=async url=>{
+    if(url==='/api/build-check') return {ok:true,json:()=>({})};
+    if(url==='/api/build-preview') return {ok:true,json:()=>({ticket:'demo',material:'preview'})};
+    assert.equal(url,'/api/build');sent++;
+    if(!interruption) throw new TypeError('Network error');
+    return {ok:false,json:()=>interruption};
+  };
+  run("providerChoice={configured:true};$('mode').value='codex';messages=[];updateComposer(false)");
+  type('Build a detailed showcase');
+  await run('build(event)');
+  assert.match(get('thread').html,/lost the Smith reply.*may have started/);
+  assert.equal(get('intent').value,'Build a detailed showcase');
+  assert.equal(sent,3);
+  interruption={code:'timeout',attempted:false};
+  await run('build(event)');
+  assert.match(get('thread').html,/timed out before sending.*No turn was sent/);
+  assert.equal(sent,4);
+  interruption={code:'timeout',attempted:true,providerHold:'prior_attempt'};
+  await run('build(event)');
+  assert.match(get('thread').html,/timed out.*turn may have started.*did not retry/);
+  assert.equal(get('send').hidden,true);
+  assert.equal(get('intent').value,'Build a detailed showcase');
+  assert.ok(!get('repairProposal'));
+  await get('showStressTest').onclick(eventStub());
+  assert.deepEqual(previews,[['','Stress test']]);
+  assert.equal(get('intent').value,'Build a detailed showcase');
+  assert.equal(sent,5);
+  run("providerChoice={configured:true};updateComposer(false)");
+  interruption={code:'cancelled',attempted:true,providerHold:'prior_attempt'};
+  await run('build(event)');
+  assert.match(get('thread').html,/Smith stopped.*did not retry/);
+  assert.doesNotMatch(get('thread').html,/start with the main steps/);
+  assert.equal(get('intent').value,'Build a detailed showcase');
+  assert.ok(!get('showStressTest'));
+  assert.match(get('thread').html,/Stopped.*Review hold/);
+  assert.equal(sent,6);
+  assert.equal(get('send').hidden,true);
   console.log('Builder response checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});
 function eventStub(){return {preventDefault(){}};}

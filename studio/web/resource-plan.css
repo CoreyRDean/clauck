@@ -1,0 +1,55 @@
+#resourcePlan[open]{
+  display:flex;flex-direction:column;width:min(650px,96vw);max-height:91dvh;
+  padding:0;overflow:hidden;overflow-wrap:anywhere;color:var(--text);background:var(--surface)
+}
+#resourcePlan :is(.resTitle,.resEnd){
+  display:flex;align-items:center;gap:12px;padding:14px 20px;flex:none
+}
+#resourcePlan h2{font-size:1.3rem;letter-spacing:-.3px;margin:0;outline:none}
+#resourcePlan .resTitle{border-bottom:1px solid var(--line)}
+#resourcePlan .resEnd{border-top:1px solid var(--line)}
+#resChanges{min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding:12px;padding:14px 20px;user-select:text}
+#resChanges [hidden]{display:none!important}
+#resChanges summary,#resChanges legend{cursor:pointer;color:inherit;font-weight:600}
+#resChanges p{margin:5px 0 9px}
+#resChanges fieldset{min-width:0;border:0;padding:0;margin:5px 0 10px}
+#resChanges label:has(input[type=checkbox]),#resChanges label:has(input[type=radio]){
+  display:flex;align-items:flex-start;gap:9px;margin:8px 0;font:inherit;color:inherit;cursor:pointer
+}
+#resChanges :is(input[type=checkbox],input[type=radio]){margin:3px 0;flex:none;width:15px;height:15px}
+#resChanges #resScope{display:flex;flex-wrap:wrap;column-gap:18px}
+#resChanges :is(details,.resCard,.resDiff,#resCompare:not(:empty)){padding-block:9px;border-top:1px solid var(--line)}
+#resChanges :is(.resTitle,.resCard) small,#resChanges fieldset small,#resCompare small{display:block;font-size:.93rem;color:var(--muted)}
+#resChanges .resExcerpt,#runGuidance .resWhy{padding:7px 11px;border-left:3px solid var(--warning);margin:8px 0;background:var(--wash)}
+#resourcePlan button,#resBuilder button,#runGuidance .resWhy button{height:auto;min-height:32px;white-space:normal;overflow-wrap:anywhere}
+#resStatus{font-size:.95rem;max-height:17vh;overflow:auto}
+#resApply{flex:none;max-width:52%}
+#resChanges pre,#resBuilder pre,#runGuidance .resDiff pre{
+  white-space:pre-wrap;overflow-wrap:anywhere;max-height:25vh;overflow:auto;font-size:.94rem;margin-block:8px
+}
+#resChanges textarea{resize:vertical;width:100%;min-height:110px}
+#resChanges .resGood,#runGuidance .resGood{color:var(--success)}
+#resourcePlan .resStop,#resBuilder .resStop{color:var(--warning)}
+#resBuilder{margin-block:10px;overflow-wrap:anywhere}
+#resBuilder details{padding-block:7px;border-top:1px solid var(--line)}
+#resBuilder p{margin:4px 0}
+#resBuilder small{display:block;color:var(--muted)}
+#resBuilder summary{font-weight:600;cursor:pointer}
+#resBuilder .resActions,#runGuidance .resActions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#runGuidance .resWhy strong,#runGuidance .resWhy small{display:block;margin-bottom:6px}
+.resRoute{min-width:0;margin-block:7px;padding:8px 10px;border:1px solid var(--line);border-radius:7px;overflow-wrap:anywhere}
+.resRoute strong,.resRoute small{display:block}
+.resRoute small{margin-top:3px;color:var(--muted)}
+.resRoute bdi{color:var(--text);font-weight:600}
+@media(max-width:470px){
+ #resourcePlan :is(.resTitle,.resEnd),#resChanges{padding:10px 12px}
+ #resourcePlan .resEnd{gap:6px}
+ #resourcePlan h2{font-size:1.08rem}
+ #panel .limitCard button{margin-top:4px}
+}
+
+#resAtAGlance:not(:empty){margin-block:10px;padding:10px 12px;border-radius:8px;background:var(--wash)}
+#resAtAGlance small{display:block;margin-top:4px;color:var(--muted)}
+#resChanged .resActions{margin:8px 0}
+#builderAvailability section{margin-block:8px;padding-top:8px;border-top:1px solid var(--line)}
+#builderAvailability section small{margin-block:5px}

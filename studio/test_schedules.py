@@ -178,6 +178,16 @@ class Schedules(unittest.TestCase):
         new, = self.control('Fire')
         self.assertNotEqual(key, new)
 
+    def test_large_per_run_limit_enrollment(self):
+        g = examples.library()[2]
+        with self.assertRaises(ValueError):
+            self.enroll(graph=g, inputs={'note': 'July'}, grants=['inference'], callLimit=2**53)
+        for limit in (100001, 2**53-1):
+            key = 'cap' + str(limit)
+            self.enroll(id=key, graph=g, inputs={'note': 'July'}, grants=['inference'], callLimit=limit)
+            self.assertEqual(self.row(key)['callLimit'], limit)
+        self.model.assert_not_called()
+
     def test_model_limit_and_approval(self):
         g = examples.cycle('Summary', [examples.node('title', 'Title', 'input', 0),
             examples.node('agent', 'Summary', 'agent', 1, out='object',

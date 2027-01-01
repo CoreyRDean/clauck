@@ -1,0 +1,44 @@
+#panel .lookupSearch{display:flex;align-items:center;gap:6px;margin:12px 0 10px}
+#panel .lookupSearch #findRun{min-width:0;flex:1;margin:0}
+#panel #byInput{font-size:12px;color:var(--blue);padding:5px 4px}
+#inputLookup{margin-top:16px;min-width:0;overflow-wrap:anywhere}
+#inputLookup label{font-size:13px;font-weight:600}
+#inputLookup .lookupQuery,.lookupMeta,.lookupControls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#inputLookup .lookupQuery{align-items:flex-start;margin:6px 0 4px}
+#inputLookup #lookupValue{resize:vertical;flex:1;min-height:36px;min-width:min(100%,160px);margin:0;padding:7px 10px}
+#inputLookup #lookupGo{min-height:36px;min-width:72px}
+#lookupHint,.lookupMatch p,.lookupMatch small{color:var(--muted);font-size:12px;line-height:1.5;margin:0}
+#lookupInfo p{margin:12px 0 0;font-weight:600}
+#lookupInfo .lookupCaution{background:var(--warning-bg);color:var(--warning);padding:10px 12px;border-radius:8px}
+#lookupRows{margin-top:10px}
+.lookupMatch{padding:16px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.lookupMatch:last-child{padding-bottom:0}
+.lookupMatch h3{font-size:15px;margin:8px 0 3px;letter-spacing:-.015em}
+.lookupMeta{justify-content:space-between;row-gap:4px}
+.lookupApproved{color:var(--ok)}
+.lookupControls{gap:4px;margin-top:9px}
+.lookupControls .mono{margin-left:auto;font-size:11px}
+.lookupControls button{font-size:13px;white-space:normal}
+.lookupMatch [aria-busy="true"]{cursor:progress}
+.lookupMatch p.bad:not(:empty){margin-top:7px;color:var(--warning);font-weight:600}
+.lookupMatch p:empty{display:none}
+.lookupDetail pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;user-select:text;max-height:35vh;overflow:auto;padding:14px 16px;background:var(--subtle);border:1px solid var(--line);border-radius:8px;margin:10px 0 5px}
+.lookupDetail pre:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media (max-width:440px){.lookupControls .mono{flex-basis:100%;margin-top:4px}}
+@media (forced-colors:active){#lookupInfo .lookupCaution,.lookupDetail pre{border:1px solid CanvasText}}
+.inputDelta{margin:12px 0;overflow-wrap:anywhere;min-width:0}
+.inputDelta .deltaValues{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.inputDelta section{border-bottom:1px solid var(--line);padding-bottom:10px}
+.inputDelta pre{font:inherit;max-height:24vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;border-radius:8px;background:var(--subtle);user-select:text;margin:6px 0}
+.inputDelta .deltaGate{margin:12px 0;border-inline-start:3px solid var(--blue);padding:4px 12px}
+.inputDelta textarea{resize:vertical;min-height:44px;margin:6px 0 10px;width:100%}
+.inputDelta label,.inputDelta small{display:inline-block}
+.inputDelta .mono{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.inputDelta ul{padding-inline-start:1.3em}
+#panel h2.cut+.badge{flex-shrink:0;white-space:nowrap}
+@media(max-width:345px){.inputDelta .deltaValues{grid-template-columns:1fr}}
+.inputDelta h3{margin:14px 0 8px}
+.inputDelta summary{line-height:1.5}
+.inputDelta .lookupControls{justify-content:flex-end;margin-top:12px}
+.inputDelta pre:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media (forced-colors:active){.inputDelta pre,.inputDelta .deltaGate{border:1px solid CanvasText}}

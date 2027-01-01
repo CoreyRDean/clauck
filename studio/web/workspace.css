@@ -1,0 +1,137 @@
+/* Keep the active version legible while the name and working state change. */
+body > header #title { max-width:min(38vw,540px); gap:6px; justify-content:start }
+#versionTag {
+  font-size:12px; font-weight:550; color:var(--muted); flex:none; font-variant-numeric:tabular-nums;
+  white-space:nowrap; text-overflow:ellipsis; overflow:hidden; max-width:15vw;
+}
+body > header #draftStatus:has(#returnToDraft[hidden]),body > header #draftStatus { display:flex; flex:none; line-height:1.25; gap:2px }
+body > header #status { display:block; font-size:12px }
+#runContext { color:var(--blue); background:var(--wash); min-width:0; white-space:normal; line-height:1.25 }
+#runContext[data-urgent=true] { color:var(--warning); background:var(--warning-bg) }
+body.viewingRun > header:has(> #trySafely:not([hidden]))::after { content:none }
+body.viewingRun > header :is(#save,#trySafely,#saveAs,#start):disabled { display:none }
+@media(max-width:1570px) {
+  body > header:has(#services) .brand { font-size:0; padding-right:6px; margin-right:0; gap:0 }
+  body > header:has(#services) { padding-inline:10px; gap:5px }
+  body > header #services { flex-direction:column; align-items:stretch; gap:0; padding:3px 6px }
+  body > header #services span { justify-content:space-between }
+}
+@media(max-width:1300px) {
+  body > header :is(#library,#saveAs) svg { display:none }
+  body > header #title { padding-inline:4px }
+}
+@media(max-width:1150px) {
+  body > header:has(#services) { height:auto; flex-wrap:wrap; row-gap:4px; padding-block:6px }
+  body > header #title { max-width:26vw }
+  body > header #draftStatus:has(#returnToDraft) { order:2; flex-basis:auto }
+  body > header #status { margin-inline:5px }
+  body > header #draftStatus:has(#returnToDraft:not([hidden])) { flex-basis:auto }
+}
+@media(min-width:1051px) and (max-width:1150px) {
+  body:not(.viewingRun) > header:has(> #trySafely:not([hidden])) { justify-content:flex-end }
+  body:not(.viewingRun) > header:has(> #trySafely:not([hidden]))::after {
+    content:""; order:1; flex:0 0 100%; height:0;
+  }
+  body > header:has(#services) > :is(#saveAs,#save,#trySafely,#start) { order:2 }
+}
+@media(max-width:1050px) {
+  body.viewingRun > header:has(#services) { justify-content:flex-start }
+  body.viewingRun > header > .grow { display:none }
+  body.viewingRun > header #services { margin-left:auto }
+  body.viewingRun > header #runContext { max-width:min(34vw,165px) }
+  body.viewingRun > header #draftStatus { margin-left:auto }
+}
+@media(max-width:660px) {
+  body > header:has(#services) { padding-inline:5px; gap:3px; justify-content:center }
+  body > header .brand { display:none }
+  body > header #title { display:flex; max-width:38vw }
+  body > header > .grow { display:none }
+  body > header #status { font-size:11px; margin:0 }
+  body > header #versionTag { max-width:22vw }
+  body > header #runContext { font-size:12px }
+}
+@media(min-width:561px) and (max-width:830px) {
+  body:not(.viewingRun) > header #title { max-width:clamp(102px,100vw - 600px,26vw) }
+}
+@media(max-width:460px) {
+  body:not(.viewingRun) > header #draftStatus:has(#returnToDraft) {
+    flex:0 0 100%; flex-direction:row; justify-content:center; gap:6px;
+  }
+}
+#canvasCorner { position:relative; height:0; flex:none; z-index:5 }
+#canvasActions { position:absolute; right:12px; top:12px; display:flex; align-items:center; gap:4px }
+#maximizeCanvas { background:var(--surface); color:var(--muted); border-color:var(--edge); box-shadow:var(--shadow) }
+#maximizeCanvas:hover { color:var(--blue) }
+.canvasFull #canvasActions,.canvasFull #builderDock {
+  padding:5px; box-shadow:var(--shadow); background:var(--surface); color:var(--text);
+  border-radius:13px; border:1px solid var(--edge);
+}
+#restoreCanvas { padding:1px; margin-left:3px }
+#restoreCanvas:hover { outline:2px solid var(--blue); outline-offset:1px }
+.canvasFull #builderDock {
+  position:absolute; bottom:17px; left:50%; transform:translateX(-50%); z-index:4; justify-content:center;
+  max-width:calc(100% - 388px); width:max-content; min-width:104px;
+}
+.canvasFull #builderDock #builderToggle { font-size:13px; color:var(--blue); font-weight:650 }
+#canvasClient,#blankAdd { display:none }
+.canvasFull:has(#mcpState[data-state=live]) #canvasClient {
+  display:block; position:absolute; left:12px; top:16px; padding:5px 8px; background:var(--surface);
+  color:var(--ok); font-size:12px; font-weight:600; border:1px solid var(--edge); border-radius:8px;
+}
+.canvasFull #work:has(> #firstStep) { overflow:hidden }
+.canvasFull #work:has(> #firstStep) #blankAdd { display:flex; position:absolute; left:12px; top:64px }
+.canvasFull #work > #firstStep { display:none }
+.canvasFull #work > #firstStep ~ #stage { display:block }
+.canvasFull #work > #firstStep ~ #compose:not(.minimized) {
+  position:absolute; transform:translateX(-50%); margin:0; align-self:unset; overflow:auto; display:flex;
+}
+#crumbs #back { max-width:44%; display:block; text-align:left; text-overflow:ellipsis; overflow:hidden; min-width:40px }
+#crumbs > .cut { flex:1 1 5rem }
+#crumbs #back:focus-visible { outline-offset:-2px }
+@media(max-width:460px) { #crumbs #back { max-width:35% } }
+@media(max-width:340px) {
+  .canvasFull:has(#mcpState[data-state=live]) #canvasClient { font-size:11px; padding:5px; left:4px }
+  .canvasFull #canvasActions { right:5px; gap:0 }
+  .canvasFull #canvasActions :is(#save,#start) { padding-inline:6px }
+}
+#nodeDrawer.canvasFloat #cogCaption,#nodeDrawer.canvasFloat #cogCount { display:inline }
+#nodeDrawer.canvasFloat #cogToggle { justify-content:start }
+
+.canvasFull #work #compose { max-height:calc(100% - 140px) }
+body.canvasFull:has(.canvasFloat) #work #compose { max-height:clamp(136px,100% - 350px,55%) }
+body.canvasFull:has(.canvasFloat) #ask #intent { max-height:clamp(64px,100vh - 448px,28vh) }
+.canvasFull > header,.canvasFull > main > aside,.canvasFull > main > #nodeDrawer,.canvasFull #work > nav {
+  position:fixed; visibility:hidden; pointer-events:none; z-index:6;
+}
+.canvasFull > header,.canvasFull #work > nav { left:0; right:0; top:0; transform:translateY(-110%) }
+.canvasFull > main > #nodeDrawer { top:0; bottom:0; left:0; transform:translateX(-110%) }
+.canvasFull > main > aside { top:0; bottom:0; right:0; transform:translateX(110%) }
+body.canvasFull main:has(> #nodeDrawer),body.canvasFull > main { display:flex; flex-direction:row; min-height:0 }
+body.canvasFull > main > #work { min-height:0; flex:1 1 100%; width:100% }
+.canvasFull #work > #crumbs { display:none }
+
+/* Panels stay outside the canvas hit area. The existing editors own focus, scrolling and validation. */
+body.canvasFull > main > :is(aside,#nodeDrawer).canvasFloat {
+  visibility:visible; pointer-events:auto; position:fixed; z-index:10; transform:none; transition:none;
+  inset:auto; display:flex; flex-direction:column; background:var(--surface); color:var(--text);
+  border:1px solid var(--edge); border-radius:14px; box-shadow:var(--shadow); overflow:hidden; overscroll-behavior:contain;
+}
+body.canvasFull > main > aside.canvasFloat { width:min(360px,100vw - 16px); height:min(540px,78vh) }
+.canvasFloat #panel { padding:14px; scroll-padding:8px; min-height:0; overscroll-behavior:contain }
+#floatingHead { display:flex; align-items:center; gap:8px; flex:none; padding:6px 8px 6px 14px; border-bottom:1px solid var(--line) }
+.canvasFloat > :is(.tabs,#activity),#nodeDrawer.canvasFloat #drawerSize { display:none }
+body.canvasFull > main > #nodeDrawer.canvasFloat { width:min(230px,100vw - 16px); height:max-content }
+#nodeDrawer.canvasFloat .insertHead {
+  height:46px; padding:6px 8px 6px 14px; flex-direction:row; justify-content:space-between;
+  border:0; border-bottom:1px solid var(--line);
+}
+#nodeDrawer.canvasFloat .insertHead strong,#nodeDrawer.canvasFloat .insertName { display:inline }
+#nodeDrawer.canvasFloat .insertList { flex-direction:column; overflow:auto; padding:7px; min-height:0 }
+#nodeDrawer.canvasFloat [data-insert] { flex-direction:row; gap:8px; justify-content:start; padding-inline:9px; min-height:36px; touch-action:pan-y }
+#nodeDrawer.canvasFloat .insertHelp { display:none }
+@media(max-width:760px) {
+  .canvasFull #builderDock { right:6px; bottom:5px; left:auto; transform:none; max-width:calc(100% - 194px); max-height:28vh; overflow:auto }
+  .canvasFull #zoom { left:6px; bottom:5px }
+  .canvasFull #hint { display:none }
+  .canvasFull #work #compose { bottom:48px; max-height:calc(100% - 118px) }
+}

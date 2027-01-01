@@ -3,8 +3,12 @@
 .stepPalette .item:hover{border-color:var(--blue)}
 .stepPalette small{margin-top:4px;font-weight:430;display:block}
 .stepPalette .tile{margin-top:2px}
-.loopChoices .item{margin-bottom:10px}
+.loopFlow{overflow-wrap:anywhere;background:var(--subtle);border:1px solid var(--line);border-radius:10px;padding:12px}
+.loopFlow p:last-child{margin-bottom:0}
 .stepConfig>p{margin-top:-7px}
+.resultRequirement{margin-top:16px}
+.resultRequirement small{display:block;color:var(--muted);line-height:1.5;margin-top:6px}
+.resultRequirement code{color:var(--text)}
 .sampleLine{color:var(--text);background:var(--subtle);border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:12px}
 .configAction{border-radius:11px;padding:12px;background:var(--subtle)}
 .configAction strong{font-size:13px;font-weight:600}

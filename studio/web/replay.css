@@ -14,3 +14,17 @@
   overflow-wrap: anywhere;
 }
 #runSheet .replayNotice p { margin-block: .3rem 0 }
+#runSheet .refRestored, #runSheet .savedDocs > p {
+  padding: 8px 12px;
+  border-inline-start: 3px solid var(--blue);
+  background: var(--wash);
+  color: var(--text);
+}
+#runSheet .savedDocs ul {
+  margin-block: 8px;
+  padding: 4px 8px 4px 28px;
+  max-height: min(25vh, 220px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+#runSheet .savedDocs li { padding-block: 3px }

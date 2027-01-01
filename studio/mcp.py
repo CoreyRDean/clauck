@@ -8,6 +8,13 @@ import sys
 import threading
 import time
 
+if __package__:
+    from . import local_services
+else:
+    import local_services
+
+_OFF = 'Studio MCP is off. Open Services in Studio to allow connections.'
+
 VERSION = '2026-07-28'
 LEGACY = ('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')
 META = 'io.modelcontextprotocol/'
@@ -78,7 +85,16 @@ class StudioTools:
         self.home = home
         self.session = None
 
+    def enabled(self):
+        try:
+            with local_services.access(self.home) as state:
+                return state['mcp']
+        except (OSError, ValueError, RecursionError):
+            raise _Error(-32001, 'Cannot verify MCP access. Check service settings in Studio.') from None
+
     def list_tools(self):
+        if not self.enabled():
+            return []
         if self.session is None:
             self.session = _session(self.home)
         return [{'name': 'studio_' + item['name'],
@@ -89,6 +105,8 @@ class StudioTools:
                 for item in sorted(self.session.capabilities(), key=lambda x: x['name'])]
 
     def call_tool(self, name, arguments):
+        if not self.enabled():
+            return _content(_OFF, True)
         if not isinstance(name, str) or not name.startswith('studio_'):
             raise _UnknownTool('Unknown Studio tool.')
         visible = {tool['name']: tool['annotations']['readOnlyHint'] for tool in self.list_tools()}
@@ -137,6 +155,7 @@ class _Error(Exception):
 class _Server:
     def __init__(self, home, extra_tools, extra_dispatch, server_info):
         self.studio = StudioTools(home)
+        self.lease = None
         self.extra = {tool['name']: tool for tool in extra_tools}
         self.dispatch = extra_dispatch
         self.info = server_info or SERVER
@@ -145,7 +164,27 @@ class _Server:
         self.tokens = 30
         self.updated = time.monotonic()
 
+    def disconnect(self):
+        if self.lease is not None:
+            os.close(self.lease)
+            self.lease = None
+
     def request(self, method, params, notice_count):
+        # A client can keep stdio open after the switch changes. Check each
+        # queued request at execution time. Leave independent job tools alone.
+        if not self.extra and not self.studio.enabled():
+            raise _Error(-32001, _OFF)
+        result = self._request(method, params, notice_count)
+        if self.lease is None and (not self.extra or method == 'tools/list' or
+                                   str(params.get('name', '')).startswith('studio_')):
+            try:
+                self.lease = local_services.connect(self.studio.home)
+            except (OSError, ValueError):
+                # An operation may have succeeded. Never change its reply.
+                pass
+        return result
+
+    def _request(self, method, params, notice_count):
         if not isinstance(params, dict) or not isinstance(params.get('_meta', {}), dict):
             raise _Error(-32602, 'Expected a parameter object.')
         meta = params.get('_meta', {})
@@ -301,6 +340,7 @@ def serve(home=None, extra_tools=(), extra_dispatch=None, server_info=None, *,
             _write(sink, key, response)
         except OSError:
             disconnected.set()
+            server.disconnect()
 
     def handle(msg, cancelled, notice_count):
         key = msg['id']
@@ -349,7 +389,10 @@ def serve(home=None, extra_tools=(), extra_dispatch=None, server_info=None, *,
                             pending[msg['id']] = threading.Event()
                             worker.submit(handle, msg, pending[msg['id']], notice_count)
             finally:
-                worker.submit(server.studio.close).result()
+                try:
+                    worker.submit(server.studio.close).result()
+                finally:
+                    server.disconnect()
 
 
 if __name__ == '__main__':

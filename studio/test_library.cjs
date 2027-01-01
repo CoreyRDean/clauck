@@ -55,7 +55,7 @@ run(`
   saved=JSON.stringify(graph);
   api=async op=>{if(op!=='bootstrap')throw Error('Unexpected API '+op);return data;};
   updateComposer=()=>{};
-  const realLoad=loadGraph;
+  const realLoad=loadGraph,realAddChild=addChild;
   loadGraph=g=>effects.push(['open',g]);
   addChild=(g,kind)=>effects.push([kind,g]);
   notify=message=>{throw Error(message);};
@@ -76,6 +76,69 @@ function add(g,pin,origin='saved'){
   assert.ok(get('graphStatus').textContent);
   await get('openSelected').click();
   assert.deepEqual(effects,[]);
+  // Use the real palette, picker and addChild with a synthetic pin response.
+  run(read('arrange.js'));
+  run(read('steps.js'));
+  run(`
+    Steps.documentNames=()=>{};
+    CycleEditor.outputOf=g=>sink(g).out;
+    CycleEditor.track=()=>{};
+    const originalApi=api, originalAdd=addChild, originalRender=render, originalCheck=queueDraftCheck;
+    api=async op=>op==='pin'?{digest:'abc'}:originalApi(op);
+    addChild=realAddChild;render=()=>{};queueDraftCheck=()=>{};
+    closeModal();
+    key({key:'n',target:{matches:()=>false}});
+  `);
+  assert.ok(get('new-loop'));
+  assert.equal(get('new-repeat'),undefined);
+  await get('new-loop').click();
+  assert.equal(document.activeElement,get('loopStarter'));
+  assert.equal(rows().length,0);
+  const placement={position:{x:172,y:405}};
+  env.placement=placement;
+  env.NodeDrawer={placed:(n,p)=>assert.equal(p,placement)};
+  await run("chooseChild('repeat',placement)");
+  await get('loopStarter').click();
+  assert.equal(run('past.length'),1);
+  assert.equal(run('current().kind'),'repeat');
+  assert.equal(run('current().config.limit'),2);
+  assert.equal(run('current().x'),172);
+  assert.equal(run('current().y'),405);
+  assert.equal(run('graph.nodes.length'),2);
+  assert.equal(run('graph.edges[0].port'),'list');
+  assert.equal(run('graph.packages.abc.nodes[1].config.arg'),'{list}\n- [ ]');
+  assert.match(run('Steps.summary(current())'),/updated.*list.*next pass/);
+  assert.doesNotMatch(run('Steps.summary(current())'),/allowance/);
+  run(`travel(past,future)`);
+  assert.equal(run('graph.nodes.length'),0);
+  assert.equal(run('Object.keys(graph.packages).length'),0);
+  await run("chooseChild('repeat',placement)");
+  await get('loopAction').click();
+  assert.equal(run('current().kind'),'loop');
+  assert.equal(run('current().x'),172);
+  for(const op of ['trim','upper','lower','append']){
+    env.legacy=op;
+    assert.match(run("current().config.op=legacy;Steps.summary(current())"),/stop phrase/);
+  }
+  await run("chooseChild('repeat',placement)");
+  await get('loopStarter').click();
+  assert.equal(run("graph.nodes.filter(n=>n.kind==='input').length"),0);
+  assert.match(run('Steps.summary(current())'),/Connect a text value/);
+  run(`
+    graph=empty();selection=null;past=[];future=[];
+    api=originalApi;addChild=originalAdd;render=originalRender;queueDraftCheck=originalCheck;
+  `);
+  add(fixture('Stress test · My saved draft'),'a'.repeat(64));
+  add(fixture('Stress test · Festival dispatch'),'b'.repeat(64),'example');
+  get('intent').value='Preserve my large request';
+  await run("GraphLibrary.show('', 'Stress test')");
+  assert.equal(rows().length,1);
+  assert.equal(get('graphSearch').value,'Stress test');
+  await get('openSelected').click();
+  assert.equal(get('intent').value,'Preserve my large request');
+  assert.deepEqual(effects,[]);
+  get('intent').value='';
+  data.graphs.length=data.graphSources.length=data.savedPins.length=0;
   const older=fixture('Echo','1.2.0'),newer=fixture('Echo','1.10.0'),other=fixture('Other');
   add(older,'a'.repeat(64));add(newer,'b'.repeat(64));
   add(older,'a'.repeat(64),'example');add(other,'c'.repeat(64),'example');
@@ -102,6 +165,10 @@ function add(g,pin,origin='saved'){
   assert.equal(get('modal').open,false);
 
   await run("chooseChild('repeat')");
+  assert.ok(get('loopStarter'));
+  assert.match(get('graphPreview').html,/next pass/);
+  assert.ok(run("GraphLibrary.usesModel({nodes:[{kind:'cycle',config:{pin:'a'}}],packages:{a:{nodes:[{kind:'agent'}]}}})"));
+  assert.ok(!run("GraphLibrary.usesModel({nodes:[{kind:'repeat',config:{pin:'a',limit:0}}],packages:{a:{nodes:[{kind:'agent'}]}}})"));
   search('other');
   await get('openSelected').click();
   assert.deepEqual([...effects.pop()],['repeat',other]);
@@ -139,6 +206,55 @@ function add(g,pin,origin='saved'){
   assert.equal(get('makeCopy').disabled,false);
   await get('cancelCopy').click();
   assert.ok(get('graphSearch'));
+  {
+    assert.equal(get('heading').textContent,'Library');
+    // A saved example is still available as a single example. Names alone do not qualify.
+    data.graphSources[0].builtin=true;
+    await run('libraryModal()');
+    await get('graphFilters').querySelectorAll('button').find(e=>e.dataset.filter==='example').click();
+    assert.equal(rows().length,2);
+    assert.equal(run("GraphLibrary.sample('a'.repeat(64)).item"),'saved');
+    delete data.graphSources[0].builtin;
+    const subject=fixture('Test trim Cog'),pin='9'.repeat(64),tickets=[];
+    subject.nodes.push({...subject.nodes[0],id:'trim',label:'Trim',kind:'script',config:{op:'trim',arg:''}});
+    subject.edges.push({from:'item',to:'trim',port:'title',type:'text',when:'always'});
+    const item={pin,name:subject.name,version:subject.version,kind:'script',favorite:false};
+    add(subject,pin);
+    const items=new Map([[pin,item]]);
+    env.CogShelf={metadata:()=>({items}),reload:async()=>{},terms:()=>item.name,category:()=>'Transform',
+      describe:()=>'title → text',requirements:()=>'Local',readiness(){},
+      useSaved(id,mode,live,g){assert.equal(id,pin);assert.equal(g,subject);tickets.push([mode,live]);}};
+    const api=run('api'),ops=[];
+    env.localAPI=async op=>{
+      ops.push(op);
+      if(op==='library-origins')return {items:[{pin,source:'Private catalog',registry:'alias',name:'x',
+        version:'1.0.0',sourceID:'5'.repeat(64),digest:'6'.repeat(64)}]};
+      return api(op);
+    };
+    await run('api=localAPI; libraryModal()');
+    search('5'.repeat(64));
+    assert.equal(rows().length,1);
+    assert.match(get('graphPreview').html,/Source ID <code>5{64}/);
+    await get('libInsert').click();
+    await get('libCopy').click();
+    assert.deepEqual(tickets.map(([mode,live])=>[mode,live()]),[['starts',false],['edit',true]]);
+    search('Other');search(pin);
+    assert.equal(tickets[1][1](),false,'Changing and reselecting cancels the original copy');
+    await get('openSelected').click();
+    assert.equal(tickets[2][0],'design');
+    assert.equal(tickets[2][1](),true);
+    await run('closeModal()');
+    assert.equal(tickets[2][1](),false);
+    assert.deepEqual(ops,['bootstrap','library-origins']);
+    delete env.CogShelf;
+    data.graphSources.pop();data.graphs.pop();data.savedPins.pop();
+    await run('api=originalApi; libraryModal()');
+    search('Other');
+    run("builderUpdate={pending:true}");
+    await get('openSelected').click();await get('blank').click();
+    assert.deepEqual(effects,[],'No pending Builder update may be silently discarded');
+    run("builderUpdate=null");
+  }
   add(fixture('Invalid ID'),'D'.repeat(64));
   add(fixture('Short ID'),'e'.repeat(63));
   await run('libraryModal()');
@@ -369,7 +485,7 @@ function add(g,pin,origin='saved'){
   run('revision++');
   await get('makeCopy').click();
   assert.deepEqual(effects,[],'A stale copy dialog must leave the editor alone');
-  assert.match(get('nameNotice').textContent,/graph changed/);
+  assert.match(get('nameNotice').textContent,/Cycle changed/);
   await get('cancelCopy').click();
   search(pin);
   await get('copyListed').click();

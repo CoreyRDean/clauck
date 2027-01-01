@@ -4,6 +4,7 @@ import json
 import subprocess
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import unittest
 from unittest.mock import Mock, patch
@@ -31,6 +32,9 @@ def request(method, key, **params):
 
 class StudioMCP(unittest.TestCase):
     def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name) / 'example'
         self.session = Mock()
         self.session.capabilities.return_value = [
             dict(name=name, title='Example', description='Check example.', mode=mode,
@@ -45,7 +49,7 @@ class StudioMCP(unittest.TestCase):
 
     def exchange(self, *frames, **options):
         data = io.BytesIO()
-        mcp.serve(home=Path('example'), source=io.BytesIO(b''.join(frames)), sink=data, **options)
+        mcp.serve(home=self.home, source=io.BytesIO(b''.join(frames)), sink=data, **options)
         replies = [json.loads(line) for line in data.getvalue().splitlines()]
         self.assertTrue(all(r['jsonrpc'] == '2.0' for r in replies))
         return replies
@@ -83,7 +87,7 @@ class StudioMCP(unittest.TestCase):
         self.assertEqual(items[0]['inputSchema'], self.session.capabilities.return_value[1]['inputSchema'])
         self.assertFalse(items[0]['annotations']['readOnlyHint'])
         self.assertTrue(items[2]['annotations']['readOnlyHint'])
-        self.bridge.Session.assert_called_once_with(home=Path('example'), actor='mcp')
+        self.bridge.Session.assert_called_once_with(home=self.home, actor='mcp')
         self.session.call.assert_called_once_with('apply', args)
         self.assertEqual(reply['result']['structuredContent'], args)
         self.assertEqual(json.loads(reply['result']['content'][0]['text']), args)
@@ -163,7 +167,7 @@ class StudioMCP(unittest.TestCase):
         source = Mock()
         source.readline.side_effect = frames()
         output = io.BytesIO()
-        mcp.serve(source=source, sink=output)
+        mcp.serve(home=self.home, source=source, sink=output)
         self.assertEqual(json.loads(output.getvalue())['id'], 3)
         self.session.call.assert_called_once_with('bootstrap', {})
         self.session.close.assert_called_once_with()
@@ -200,7 +204,7 @@ mcp._session = lambda home: Session()
 mcp.serve()
 """
         with subprocess.Popen([sys.executable, '-B', '-c', worker],
-                              cwd=Path(__file__).resolve().parent,
+                              cwd=Path(__file__).resolve().parent, env={'HOME': str(self.home)},
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, bufsize=0) as process:
             try:

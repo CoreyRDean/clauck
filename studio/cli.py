@@ -1,5 +1,6 @@
 """Command-line client for the local Studio bridge."""
 import argparse
+from contextlib import contextmanager
 import json
 from pathlib import Path
 import signal
@@ -12,64 +13,20 @@ import graph
 
 # Match Studio's HTTP request limit. Keep one request in memory at a time.
 LIMIT = 4_100_000
-HELP = """Start with a Cycle file
-  clauck studio validate --summary --graph cycle.json
-  Check the input names, types and required permissions before you run it.
-  clauck studio run --summary --graph cycle.json --input inputs.json
-  This offline summary hides output values. Omit --summary to read them.
-
-Commands
-  commands             List the operations available in this Studio.
-  describe OP          Show the arguments and effect of an operation.
-  OP                   Call an operation with a JSON object. Default is {}.
-  session              Exchange one JSON request and response per line.
-  mcp                  Serve Studio tools on standard input and output.
-  rehearse             Try a Cycle or one step without saving a run.
-  run                  Run an offline Cycle and wait for its result.
-  ask                  Preview a Codex proposal request locally.
+RUNNER_HELP = """Commands
+  validate      Check the graph and show its effects. No steps run.
+  pin           Compute the graph digest and plan.
+  run-to-plan   Inspect the path to --target without starting a run.
+  rehearse      Try one step or the whole graph with optional sample replies.
+  run           Execute offline in memory. A human decision stops the run.
 
 Examples
-  clauck studio provider
-  clauck studio describe start
-  clauck studio inbox --next
-  clauck studio describe handoff-submit --summary
-  clauck studio handoff-submit --input suggestion.json --summary
-  clauck studio validate --graph cycle.json
-  clauck studio rehearse --summary --graph cycle.json --input inputs.json
-  clauck studio rehearse --graph cycle.json --input - --target title
-  clauck studio run-to-plan --graph cycle.json --target title --summary
-  clauck studio run --graph cycle.json --input inputs.json
-  clauck studio --json graph-edit --input edit.json
-  clauck studio ask --graph cycle.json < request.txt
-  clauck studio ask --send-codex --graph cycle.json < request.txt
+  clauck-run validate --graph cycle.json --summary
+  clauck-run run --graph cycle.json --input inputs.json --stable --json
 
-For rehearse with --graph, pass typed values keyed by input ID with --input.
-Use {} for no inputs. --target includes the selected step and its prerequisites.
-Without --graph, supply a full request via --input or stdin. See describe rehearse.
-For example, {"graph": ..., "inputs": {}, "samples": {"draft": "example"}}.
-Rehearsal never calls a model, opens a workspace or grants approval. A valid
-report exits with 0 even if a step failed. Check status and simulated.
-Use --summary to hide values. Full reports can include private inputs.
-
-For run, supply a graph file and a JSON object keyed by input node ID.
-Use --input - for a pipe. Use --home to retain journals, including inputs.
-Default runs use a temporary folder. Exit codes are 0 for completion,
-1 for invalid requests or storage errors, 2 for holds and 3 for failures.
-An interrupted run exits with 130 for SIGINT or 143 for SIGTERM.
-
-For ask, supply {"graph": ..., "intent": "..."} or use --graph with
-plain text input. Review the preview before you send. Sending uses your
-configured Codex account once and returns a proposal. The original Cycle
-stays unchanged. Studio leaves the receipt and node sharing options off.
-
-Use handoff-submit to suggest a choice for one pending decision. Supply
-id, node and token from the same inbox item, a command and a note.
-A person must still review the decision. Open the receipt with handoff-open.
-
-For session, send {"id":1,"name":"provider","arguments":{}} on one line.
-Read {"id":1,"result":...} or {"id":1,"error":"..."} before the next request.
-Use one session for a preview and the operation that consumes its ticket.
-Keep request data in files or standard input. Results can contain private data.
+Run exits 0 for success, 1 for an invalid request, 2 for a hold, 3 for failure.
+There is no journal, network adapter, scheduler, or permission to call a model.
+Use the full CLI with --home for durable work on macOS or Linux.
 """
 
 
@@ -94,7 +51,7 @@ class RequestError(ValueError):
 class Parser(argparse.ArgumentParser):
     def error(self, message):
         # argparse can include sensitive argument values in diagnostics.
-        raise ValueError('Check the command options. Use clauck studio --help.')
+        raise ValueError(f'Check the command options. Use {self.prog} --help.')
 
 
 class FileOrTarget(argparse.Action):
@@ -110,38 +67,70 @@ def home_path(value):
     return Path(value)
 
 
-def parser():
-    p = Parser(prog='clauck studio', description='Inspect and operate local Studio Cycles.',
-               allow_abbrev=False, epilog=HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
+def parser(*, runner=False):
+    if not runner:
+        from cli_help import HELP
+    p = Parser(prog='clauck-run' if runner else 'clauck studio',
+               description='Run a Cycle offline.' if runner else 'Inspect and operate local Studio Cycles.',
+               allow_abbrev=False, epilog=RUNNER_HELP if runner else HELP,
+               formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('command', nargs='?', metavar='COMMAND')
-    p.add_argument('operation', nargs='?', metavar='OP')
-    p.add_argument('--home', type=home_path, metavar='DIR', help='Use this Studio workspace.')
     p.add_argument('--json', action='store_true', help='Write compact JSON for scripts.')
     p.add_argument('--json-errors', action='store_true',
                    help='Use --json and include code, repair and exitCode in invocation errors.')
-    p.add_argument('--next', action='store_true',
-                   help='Wrap one operation in JSON with result and optional read-only nextSteps.')
-    p.add_argument('--summary', action='store_true',
-                   help='Show a short report for validate, rehearse, run-to-plan, run, describe, provider, '
-                        'handoff-submit, handoff-list or handoff-open.')
+    if runner:
+        p.set_defaults(operation=None, home=None, next=False, send_codex=False, allow_credits=False, review_plans=False)
+        p.add_argument('--summary', action='store_true',
+                       help='Show a short report for validate, rehearse, run-to-plan or run.')
+    else:
+        p.add_argument('operation', nargs='?', metavar='OP')
+        p.add_argument('--home', action=FileOrTarget, type=home_path, metavar='DIR', help='Use this Studio workspace.')
+        p.add_argument('--next', action='store_true',
+                       help='Wrap one operation in JSON with result and optional read-only nextSteps.')
+        p.add_argument('--summary', action='store_true',
+                       help='Show a short report for graph-list, schedule-list, transfer-list, validate, rehearse, '
+                            'run-to-plan, run, describe, provider, handoff-submit, handoff-list or handoff-open.')
     p.add_argument('--stable', action='store_true',
                    help='Sort run report keys and omit the unique run ID for comparisons.')
     p.add_argument('--input', '-i', action=FileOrTarget, metavar='FILE', help='Read FILE or - for standard input.')
     p.add_argument('--graph', action=FileOrTarget, type=Path, metavar='FILE', help='Supply a Cycle from a JSON file.')
     p.add_argument('--target', action=FileOrTarget, metavar='ID',
-                   help='Choose a step with --graph for rehearse or run-to-plan.')
-    p.add_argument('--max-nodes', type=int, metavar='N',
+                   help='Choose a step for rehearse or run-to-plan.' if runner else
+                        'Choose a step for rehearse, run-to-plan or plan-review.')
+    p.add_argument('--max-nodes', action=FileOrTarget, type=int, metavar='N',
                    help='Limit expanded nodes for run (1 to 256, default 256).')
-    p.add_argument('--call-limit', type=int, metavar='0',
+    p.add_argument('--call-limit', action=FileOrTarget, type=int, metavar='0',
                    help='Model attempt limit for offline run (always zero).')
-    p.add_argument('--send-codex', action='store_true', help='Send this ask to Codex once.')
-    p.add_argument('--allow-credits', action='store_true',
-                   help='Permit credit use for this ask on a credit-enabled account.')
+    if not runner:
+        p.add_argument('--review-plans', action='store_true',
+                       help='Run local folder plans or review checklists with separate decisions. Requires run and --home DIR.')
+        p.add_argument('--task-only', action=FileOrTarget, metavar='ID',
+                       help='With ask, include and revise only this Agent’s instructions.')
+        p.add_argument('--send-codex', action='store_true', help='Send this ask to Codex once.')
+        p.add_argument('--allow-credits', action='store_true',
+                       help='Permit credit use for this ask on a credit-enabled account.')
     return p
 
 
+PLAN_COMMANDS = frozenset(('plan-list', 'plan-show', 'plan-review', 'plan-resume', 'plan-copy'))
+
+
 def check_options(args):
-    if args.target is not None and (args.command not in ('rehearse', 'run-to-plan')
+    if getattr(args, 'task_only', None) is not None and (
+            args.command != 'ask' or not graph.slug(args.task_only) or getattr(args, 'repeated', False)):
+        raise ValueError('Use ask with one --task-only ID and no duplicate options.')
+    if args.command in PLAN_COMMANDS or args.review_plans:
+        if (args.home is None or args.next or args.stable or getattr(args, 'repeated', False)
+                or args.review_plans != (args.command == 'run')):
+            raise ValueError('Use --home DIR for plan commands. Add --review-plans only to run. '
+                             'Omit --stable, --next and duplicate options.')
+        if args.command in PLAN_COMMANDS and (args.input is not None or args.graph is not None):
+            raise ValueError('Use the saved plan ID and --home DIR. Omit --input and --graph.')
+    if args.command in ('validate', 'pin') and args.graph is not None and args.input is not None:
+        raise ValueError('Supply the Cycle with --graph, or use --input for a complete request.')
+    if args.command == 'plan-review' and args.target is not None and not args.target.strip():
+        raise ValueError('Choose a waiting step with --target ID.')
+    if args.target is not None and args.command != 'plan-review' and (args.command not in ('rehearse', 'run-to-plan')
                                     or args.graph is None or not args.target.strip()):
         raise ValueError('Use --target ID with rehearse or run-to-plan and --graph FILE.')
     if args.command == 'run-to-plan' and (getattr(args, 'repeated', False) or
@@ -152,7 +141,7 @@ def check_options(args):
             raise ValueError('Supply each rehearsal option only once.')
         if args.graph is not None and (args.graph == Path('-') or args.input is None):
             raise ValueError('Use rehearse --graph cycle.json --input inputs.json or --input - for a pipe.')
-    if args.next and args.command in ('commands', 'describe', 'session', 'mcp', 'run', 'ask'):
+    if args.next and args.command in ('commands', 'describe', 'import-records', 'session', 'mcp', 'run', 'ask'):
         raise ValueError('Use --next with one operation from clauck studio commands.')
     if args.summary and (args.json or args.stable or
                          args.command not in cli_human.COMMANDS):
@@ -161,11 +150,14 @@ def check_options(args):
         raise ValueError('Use --stable only with run.')
     if args.command != 'run' and (args.max_nodes is not None or args.call_limit is not None):
         raise ValueError('Use --max-nodes and --call-limit only with run.')
-    if (args.command == 'describe') != bool(args.operation):
-        raise ValueError('Only describe takes an operation name. Use clauck studio describe OP.')
+    if args.command in ('plan-show', 'plan-review', 'plan-resume', 'plan-copy'):
+        if not args.operation:
+            raise ValueError('Supply the saved run ID. Use plan-list --home DIR to find it.')
+    elif (args.command in ('describe', 'import-records')) != bool(args.operation):
+        raise ValueError('Use describe OP or import-records JOB. Other commands take no second name.')
     if args.send_codex and args.command != 'ask' or args.allow_credits and not args.send_codex:
         raise ValueError('Use these options only with ask --send-codex.')
-    if args.command in ('describe', 'commands', 'session', 'mcp') and (
+    if args.command in ('describe', 'import-records', 'commands', 'session', 'mcp') and (
             args.input is not None or args.graph is not None):
         raise ValueError('Remove --input and --graph for this command.')
 
@@ -204,10 +196,12 @@ def object_input(text):
 
 
 def arguments(args):
-    direct = args.command == 'run-to-plan' and args.graph is not None
+    # A named graph is a complete request for these commands. A CI parent
+    # can keep a pipe open on stdin for the entire life of this process.
+    direct = args.command in ('run-to-plan', 'validate', 'pin') and args.graph is not None
     raw = None if direct else read_input(args.input)
     if direct:
-        data = dict(target=args.target)
+        data = dict(target=args.target) if args.command == 'run-to-plan' else {}
     elif args.command == 'ask' and args.graph is not None:
         data = {'intent': raw}
     elif args.input is None and not raw:
@@ -233,6 +227,8 @@ def ask(session, data, args):
             type(data['intent']) is not str or not data['intent'].strip()):
         raise ValueError('Supply a graph and a nonempty intent. See clauck studio --help.')
     request = dict(data, mode='codex', keep=False, share=False)
+    if args.task_only is not None:
+        request['taskOnly'] = args.task_only
     check = session.call('build-check', request)
     if 'problem' in check:
         raise ValueError(check['problem'])
@@ -248,6 +244,8 @@ def ask(session, data, args):
         if status.get('creditsAllowed') is not args.allow_credits:
             raise ValueError('Cannot verify the credit setting. Check clauck studio status.')
     view = session.call('build-preview', request)
+    if view.get('taskOnly') != args.task_only:
+        raise ValueError('Studio could not verify the selected Agent. Review the request again.')
     if not args.send_codex:
         # The ticket expires when this invocation closes its session.
         return {k: v for k, v in view.items() if k != 'ticket'}
@@ -308,6 +306,23 @@ def exchange(session):
 def dispatch(session, args):
     if args.command == 'session':
         return exchange(session)
+    if args.command == 'import-records':
+        data = session.call('transfer-list', {})
+        rows = [dict(batch=b['batch'], key=i['key']) for b in data['batches'] for i in b['items']
+                if i['key'] == args.operation or i['name'] == args.operation]
+        if len(rows) != 1:
+            raise ValueError('Choose one import by batch and key. See transfer-list and describe transfer-history.')
+        records = session.call('transfer-history', rows[0])
+        if args.json:
+            emit(records)
+        else:
+            from datetime import datetime, timezone
+            for r in sorted(records['records'], key=lambda r: r['time'], reverse=True):
+                date = datetime.fromtimestamp(r['time'], timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+                result = '' if r['exit'] is None else '  exit ' + str(r['exit'])
+                print(f"{date}  {r['kind']:<11} {r['name']}{result}")
+            print('Open Library → Imports in Studio to read an original file.')
+        return 0
     if args.command == 'commands':
         entries = session.capabilities()
         if args.json:
@@ -340,14 +355,42 @@ def dispatch(session, args):
     return 0
 
 
-def offline(args, home):
+def runner_report(args):
+    # This entry point never imports the bridge or creates a Studio workspace.
+    data = arguments(args)
+    if args.command in ('validate', 'pin'):
+        import plan_inspection as inspection
+        graph.shape(data, 'graph', 'Cycle')
+        result = inspection.plan_report(graph.validate(data['graph'], check_fields=args.command == 'validate'))
+    elif args.command == 'run-to-plan':
+        import run_to
+        result = run_to.plan(data)
+    elif args.command == 'rehearse':
+        import rehearsal
+        result = rehearsal.request(data)
+    else:
+        raise ValueError('Choose an offline command. See clauck-run --help.')
+    display(args, result, cycle=data.get('graph'))
+    return 0
+
+
+def offline(args, home, *, ephemeral=False):
     import portable
+    if args.command in PLAN_COMMANDS:
+        import plan_session
+        code, report = plan_session.open_saved(home, args.command, args.operation, args.target)
+        display(args, report)
+        return code
     if args.graph is None or args.input is None:
         raise RequestError('options', 'Use run --graph cycle.json --input inputs.json or --input - for a pipe.')
-    code, report = portable.run(
+    execute = portable.run
+    if args.review_plans:
+        import plan_session
+        execute = plan_session.start
+    code, report = execute(
         object_input(read_input(args.graph)), object_input(read_input(args.input)),
         home=home, max_nodes=256 if args.max_nodes is None else args.max_nodes,
-        call_limit=0 if args.call_limit is None else args.call_limit)
+        call_limit=0 if args.call_limit is None else args.call_limit, ephemeral=ephemeral)
     if args.stable:
         del report['id']
         report['issues'].sort(key=lambda issue: issue['node'])
@@ -355,23 +398,64 @@ def offline(args, home):
     return code
 
 
-def terminate(signum, frame):
-    raise SystemExit(128 + signum)
+class _ShellStop:
+    """Leave pool synchronization before unwinding the offline workspace."""
+    code = None
+    starting = False
+
+    def receive(self, signum, frame):
+        if self.code is None:
+            self.code = 128 + signum
+            if not self.starting:
+                raise SystemExit(self.code)
+
+    @contextmanager
+    def handoff(self):
+        self.starting = True
+        try:
+            yield
+        finally:
+            self.starting = False
+        if self.code is not None:
+            raise SystemExit(self.code)
+
+    @contextmanager
+    def installed(self):
+        import engine
+        previous = {}
+        token = engine.worker_handoff.set(self.handoff)
+        try:
+            # Remember both handlers before a signal can unwind installation.
+            # Do not claim ignored interrupts or a caller's custom SIGINT handler.
+            previous[signal.SIGTERM] = signal.getsignal(signal.SIGTERM)
+            if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+                previous[signal.SIGINT] = signal.default_int_handler
+            for sig in previous:
+                signal.signal(sig, self.receive)
+            yield
+        finally:
+            engine.worker_handoff.reset(token)
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
 
 
-def main(argv=None):
+def main(argv=None, *, runner=False):
     argv = sys.argv[1:] if argv is None else argv
     # Parse errors occur before argparse returns a namespace.
     flags = argv[:argv.index('--')] if '--' in argv else argv
     phase = 'options'
+    stop = _ShellStop()
     try:
-        p = parser()
+        p = parser(runner=runner)
         args = p.parse_args(argv)
         if not argv:
             p.print_help()
             return 0
+        if runner and (args.command not in ('run', 'validate', 'pin', 'rehearse', 'run-to-plan')
+                       or getattr(args, 'repeated', False)):
+            raise ValueError('Use one offline command and supply each file once. See clauck-run --help.')
         if not args.command:
-            raise ValueError('Choose a command. Use clauck studio --help.')
+            raise ValueError(f'Choose a command. Use {p.prog} --help.')
         args.json = args.json or args.json_errors or args.next
         check_options(args)
         try:
@@ -381,15 +465,13 @@ def main(argv=None):
         phase = 'offline_rejected' if args.command == 'run' else 'request_rejected'
         if args.command == 'rehearse':
             phase = 'rehearsal_rejected'
-        if args.command == 'run':
+        if runner and args.command != 'run':
+            return runner_report(args)
+        if args.command == 'run' or args.command in PLAN_COMMANDS:
             if threading.current_thread() is not threading.main_thread():
-                return offline(args, home)
-            # Unwind the engine and temporary workspace on shell cancellation.
-            previous = signal.signal(signal.SIGTERM, terminate)
-            try:
-                return offline(args, home)
-            finally:
-                signal.signal(signal.SIGTERM, previous)
+                return offline(args, home, ephemeral=runner)
+            with stop.installed():
+                return offline(args, home, ephemeral=runner)
         if args.command == 'mcp':
             import mcp
             return mcp.serve(home=home) or 0
@@ -412,6 +494,9 @@ def main(argv=None):
     except KeyboardInterrupt:
         return 130
     except (OSError, ValueError, RecursionError) as error:
+        # A separate cleanup error still needs a diagnostic, but must not
+        # replace the shell's first observed stop with an ordinary failure.
+        exit_code = stop.code or 1
         message = diagnostic(error)
         if phase == 'rehearsal_rejected' and not isinstance(error, (OSError, RequestError)):
             # Graph validators can quote untrusted identifiers in rejection messages.
@@ -419,16 +504,24 @@ def main(argv=None):
                 message = REPAIRS[phase]
             elif not args.json:
                 message = json.dumps(message, ensure_ascii=True)[1:-1]
+        repair = REPAIRS
+        if runner:
+            repair = dict(REPAIRS, options='Use clauck-run --help to check commands and options.',
+                          rehearsal_rejected='Check the graph, input IDs, sample types and target.',
+                          request_rejected='Check the supplied Cycle, step ID and inputs.',
+                          offline_rejected='Check the Cycle, input IDs, types and limits.')
+            if phase == 'rehearsal_rejected' and args.summary and message == REPAIRS[phase]:
+                message = repair[phase]
         if '--json-errors' in flags:
             code = 'file_access' if isinstance(error, OSError) else phase
             if isinstance(error, RequestError):
                 code = error.code
-            emit(dict(error=message, code=code, repair=REPAIRS[code], exitCode=1), file=sys.stderr)
+            emit(dict(error=message, code=code, repair=repair[code], exitCode=exit_code), file=sys.stderr)
         elif '--json' in flags:
             emit({'error': message}, file=sys.stderr)
         else:
-            print('Studio error —', message, file=sys.stderr)
-        return 1
+            print('Clauck error —' if runner else 'Studio error —', message, file=sys.stderr)
+        return exit_code
 
 
 if __name__ == '__main__':

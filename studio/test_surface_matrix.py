@@ -10,8 +10,11 @@ import textwrap
 import unittest
 from unittest.mock import patch
 
+import agent_access
+import agent_mcp
 import app
 import cli
+import comments
 import mcp
 import packet
 import workspace
@@ -19,8 +22,17 @@ import unknown_actions
 
 
 BRIDGE_ONLY = {'capabilities'}
-WINDOW_POST = {'unknown-preview', 'unknown-record', 'unknown-live', 'unknown-rehearse',
-               'fork-preview', 'fork-stage', 'operator-note', 'reference-preview', 'provider-ack', 'provider-hold', 'provider-compare', 'provider-reserve', 'save-appearance'}
+WINDOW_POST = {'dashboard-read', 'dashboard-review', 'dashboard-change',
+               'review-cycle', 'inbox-stop-preview', 'graph-delete-preview', 'graph-delete', 'graph-deleted', 'graph-restore',
+               'library-origins', 'cog-list', 'cog-read', 'cog-check', 'cog-review', 'cog-save', 'cog-favorite',
+               'store-list', 'store-keep', 'store-skill', 'store-inspect', 'store-save-file',
+               'build-connect', 'conversation-list', 'conversation-keep', 'conversation-open', 'conversation-delete',
+               'long-call', 'retry-review', 'resource-inventory', 'route-preview', 'resource-plan', 'resource-check-save', 'reference-refresh', 'source-desk',
+               'run-instructions', 'initial-evidence', 'work-tools', 'work-files', 'mcp-preview', 'mcp-launch', 'mcp-select', 'mcp-close', 'mcp-pending','mcp-answer','mcp-sets',
+               'agent-catalog', 'agent-add', 'agent-preview', 'agent-review', 'agent-reconnect', 'attempt-history', 'attempt-guidance',
+               'api-config', 'api-preview', 'api-run',
+               'program-config', 'program-preview', 'program-run', 'comments-load', 'comments-change', 'show-outputs', 'reveal-evidence', 'manual-preview', 'manual-record', 'repair-preview', 'repair-sources', 'repair-measure', 'repair-apply', 'dynamic-preview', 'dynamic-repair', 'queue-inspect', 'queue-remove', 'notice-read', 'services', 'set-service', 'transfer-preview', 'unknown-preview', 'unknown-record', 'unknown-live', 'unknown-rehearse',
+               'fork-preview', 'fork-stage', 'find-input', 'approved-text', 'operator-note', 'reference-preview', 'provider-ack', 'provider-hold', 'provider-compare', 'provider-reserve', 'save-appearance'}
 WINDOW_GET = {'activity', 'bootstrap'}
 CLI_ONLY = set("""
 status select-provider draft-list draft-load draft-save draft-delete defer baseline report
@@ -30,7 +42,7 @@ catalog-connect catalog-disconnect publish-preview publish-status publish-submit
 """.split())
 # Review every new tool, even if the registry assigns a familiar mode.
 SHARED = set("""
-graph-list graph-read graph-edit validate rehearse run-to-plan pin parse script-config form contract capture
+transfer-list transfer-history transfer-verify graph-list graph-read graph-edit validate rehearse run-to-plan pin parse script-config form contract capture
 consumers extract-preview updates update-preview update-readiness legacy-preview provider
 build-check proposals proposal inbox read decision handoff-list handoff-open preview-answers
 run-roadmap inspect-evidence reconcile schedule-list schedule-preview catalog-search
@@ -51,7 +63,7 @@ def routes(method, expression):
             found.add(ast.literal_eval(value))
         elif isinstance(item.ops[0], ast.In):
             if isinstance(value, ast.Attribute) and value.attr == 'OPS':
-                source = {'workspace': workspace, 'unknown_actions': unknown_actions}[value.value.id]
+                source = {'agent_access': agent_access, 'agent_mcp': agent_mcp, 'comments': comments, 'workspace': workspace, 'unknown_actions': unknown_actions}[value.value.id]
                 found.update(source.OPS)
             else:
                 found.update(ast.literal_eval(value))
@@ -59,6 +71,33 @@ def routes(method, expression):
 
 
 class SurfaceMatrix(unittest.TestCase):
+    def test_store_context_comes_only_from_the_authenticated_window(self):
+        from unittest.mock import Mock
+        from io import BytesIO
+        import window_routes
+
+        body = b'{"local_log":true}'
+        for op in ('dashboard-read', 'dashboard-review', 'dashboard-change',
+                   'dashboard-read?local_log=true', 'dashboard-change?local_log=true', 'dashboard-review-extra',
+                   'review-cycle', 'review-cycle?local_log=true', 'approved-text', 'approved-text?local_log=true', 'inbox-stop-preview', 'graph-delete-preview', 'graph-delete', 'graph-deleted', 'graph-restore',
+                   'inbox-stop-preview?local_log=true', 'graph-delete-extra', 'graph-restore?local_log=true',
+                   'library-origins', 'cog-list', 'cog-read', 'cog-check', 'cog-review', 'cog-save', 'cog-favorite', 'cog-save?local_log=true',
+                   'store-list', 'store-keep', 'store-skill', 'store-inspect', 'store-save-file',
+                   'catalog-search', 'save', 'store-save-file-extra', 'store-inspect?local_log=true'):
+            private = op in WINDOW_POST
+            self.assertEqual('/api/' + op in window_routes.LOCAL_POST, private)
+            for allowed in (False, True):
+                handler = Mock(path='/api/' + op, rfile=BytesIO(body), headers={'Content-Length': str(len(body))})
+                handler.allowed.return_value = allowed
+                handler.server.studio.request.return_value = {}
+                app.Handler.do_POST(handler)
+                handler.allowed.assert_called_once_with(True)
+                if allowed:
+                    handler.server.studio.request.assert_called_once_with(
+                        op, {'local_log': True}, **({'local_log': True} if private else {}))
+                else:
+                    handler.server.studio.request.assert_not_called()
+
     def test_route_visibility(self):
         op = ast.parse('op', mode='eval').body
         post = routes(app.Studio.request, op) | routes(app.Studio._request, op)

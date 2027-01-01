@@ -105,6 +105,24 @@ class Work(unittest.TestCase):
         self.assertEqual([p['node'] for p in view['roadmaps']], ['p'])
         self.assertNotIn('Hidden', json.dumps(view))
 
+    def test_preview_uses_explicit_ids_and_keeps_descriptions(self):
+        from copy import deepcopy
+        import dependencies
+        original = dict(sample(),roadmap='Plan')
+        original['tasks'][0]['tests'] = ['T12A — Keep the last line.', 'Middle section must match']
+        original['tasks'][1]['requirements'] = ['R11 — Verify file integrity']
+        before = deepcopy(original)
+        candidate, changes = dependencies.repair(original,'tasks')
+        self.assertEqual(before,original)
+        self.assertEqual([r['ref'] for r in changes],['T12A','Test.A.2','R11'])
+        self.assertEqual([r['local'] for r in changes],[False,True,False])
+        self.assertTrue(all(r['original'] in candidate['roadmap'] for r in changes))
+        self.assertFalse(dependencies.repair(candidate, 'tasks'))
+        self.assertFalse(dependencies.repair(sample(), 'tasks'))
+        original['tasks'][0]['tests'] = ['T1 — First', 'T1 — Second']
+        with self.assertRaises(ValueError):
+            dependencies.repair(original, 'tasks')
+
     def test_projections(self):
         info=dependencies.analyze(sample(),'tasks')
         self.assertEqual(7,info['lowerBound'])

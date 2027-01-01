@@ -80,7 +80,6 @@ FILES=(
     # versions will have them sitting around.
     "$HOME/.clauck/clauck.mcpb"
     "$HOME/.claude/hooks/scheduled-jobs-notice.sh"
-    "$HOME/.claude/skills/clauck/SKILL.md"
     "$HOME/.local/bin/clauck"
 )
 for f in "${FILES[@]}"; do
@@ -159,15 +158,10 @@ except Exception:
         fi
     fi
 fi
-# Marketplace dir (cached copy of the curated job catalog).
+# Standalone skills and cached catalogs can include user edits.
 if [ -d "$HOME/.claude/skills/clauck/marketplace" ]; then
-    rm -rf "$HOME/.claude/skills/clauck/marketplace"
-    ok "removed: ~/.claude/skills/clauck/marketplace"
+    ok "kept local catalog and skills under ~/.claude/skills/clauck/"
 fi
-# Try to clean the skill dir if empty
-[ -d "$HOME/.claude/skills/clauck" ] \
-    && rmdir "$HOME/.claude/skills/clauck" 2>/dev/null \
-    && ok "removed empty dir: ~/.claude/skills/clauck"
 
 say "Unregistering SessionStart hook from ~/.claude/settings.json"
 SETTINGS="$HOME/.claude/settings.json"

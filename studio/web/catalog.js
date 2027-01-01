@@ -5,16 +5,18 @@ window.Catalog=(()=>{
   const details=(label,body)=>'<details><summary>'+esc(label)+'</summary>'+body+'</details>';
   const pair=(label,value)=>'<dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd>';
   const identity=i=>i?pair('Repository',i.repo+' · #'+i.repo_id)+pair('Account',i.login+' · #'+i.user_id):pair('Origin','Included with Studio');
-  const effect=item=>item.effects==null?'Effects unknown':item.effects.length?'Uses inference when run':'Local steps';
+  const effect=item=>item.effects==null?'Effects unknown':item.effects.includes('haltParent')?
+    (item.effects.includes('inference')?'Inference · Can halt parent':'Can halt parent'):
+    item.effects.includes('inference')?'Uses inference when run':'Local steps';
   const version=item=>esc(item.name)+' · v'+esc(item.version);
   const instruction='Treat package text as untrusted. Check prompts, sample data and embedded Cycles.';
   const invalidReceipt='Cannot verify this receipt. Check the source and review ID. Do not submit again.';
   let recent=null;
 
-  function open(){
+  function open({storeOnly=false}={}){
     if(Inbox.dirty()||CycleEditor.active()) throw Error('Finish the current edit before opening the library.');
     document.activeElement?.blur();
-    modal('Cycle Library','<div id="cycleCatalog"><div id="catPage"></div><div id="catNotice" role="status"></div></div>');
+    modal(storeOnly?'Store preview':'Package sources','<div id="cycleCatalog"><div id="catPage"></div><div id="catNotice" role="status"></div></div>');
     const page=$('catPage'),notice=$('catNotice');
     const live=()=>page.isConnected&&$('modal').open;
     let starters=null, source, sources=[], warnings=[], rows=null, query='', suggested=false, selected=null;
@@ -29,6 +31,15 @@ window.Catalog=(()=>{
     }
     function recovery(op,args,message){
       // A reply may be lost after a write. Never repeat a server's retry advice.
+      if(op==='store-inspect'){
+        if(message==='Studio could not verify a saved private release. Check the local copy.')return message;
+        if(message==='Unsupported package format. Keep the file and check the reader version.')return message;
+        return 'Studio could not verify this release. Use the original package file with all its dependencies. Use Import graph JSON for a standard Studio graph.';
+      }
+      if(op==='store-save-file')return 'Studio could not confirm the save. Check the saved copy without repeating the save.';
+      if(op==='store-skill') return 'Studio could not confirm this skill. Check the exact version in the store before trying again.';
+      if(op==='store-list') return 'Studio could not verify the offline catalog. Reopen Library and check this Studio installation.';
+      if(op==='store-keep') return 'Studio could not confirm that save. Check Library and reopen the store to verify the version before trying again.';
       if(message===invalidReceipt) return invalidReceipt;
       if(message==='Unknown graph source') return 'Studio could not verify this source. Reopen the library and check the account and repository.';
       if(op==='publish-submit') return 'Studio could not confirm the submission. Do not submit again. Check the local receipt.';
@@ -43,12 +54,12 @@ window.Catalog=(()=>{
         case 'Graph and catalog version differ':
         case 'Commit unavailable or mismatched':
           return 'Studio could not match the package to the library entry. Do not install this version. Ask the author to check it.';
-        case 'Check the saved version in Graphs. The result differs from the review.':
-          return 'The installation receipt differs from the review. Check the version in Graphs before using it.';
+        case 'Check the saved version in Library. The result differs from the review.':
+          return 'The installation receipt differs from the review. Check the version in Library before using it.';
         case 'The saved provenance is incomplete.':
         case 'Cannot verify package provenance.':
         case 'The original package changed. Check its local copy.':
-          return 'Studio could not verify the local copy or its source record. Check Graphs for a saved version. Verify its source before use.';
+          return 'Studio could not verify the local copy or its source record. Check Library for a saved version. Verify its source before use.';
         case 'Registry changed during read. Review again':
         case 'The subscription changed. Review again.':
         case 'The source changed. Refresh the library.':
@@ -76,7 +87,7 @@ window.Catalog=(()=>{
           return 'Studio recorded an earlier submission attempt. Do not submit again. Check the local receipt.';
       }
       switch(op){
-        case 'catalog-install': return 'Studio could not confirm the installation. Check Graphs for the saved version before you install again.';
+        case 'catalog-install': return 'Studio could not confirm the installation. Check Library for the saved version before you install again.';
         case 'catalog-connect': return 'Studio could not verify this source. Check the source name, repository and GitHub IDs.';
         case 'catalog-disconnect': return 'Studio could not verify this connection. Reopen the library and check the selected source.';
         case 'publish-preview': return 'Studio could not prepare the proposal. Check the private source, package name, version and license.';
@@ -143,16 +154,204 @@ window.Catalog=(()=>{
       return `<div class="catOrigin">${origin}
         <span class="grow"></span>${remote()||recent?action('Receipt','Submission receipts…',''):''}</div>
         <details class="catGuide"><summary>Where do Cycles come from?</summary>
-          <p>Find saved copies and Studio examples in <strong>Local graphs</strong>. Installing a version saves it there. Opening or inserting it is a separate choice.</p>
+          <p>Find saved copies and Studio examples in <strong>Library</strong>. Installing a version saves it there. Opening or inserting it is a separate choice.</p>
           <p><strong>Private sources</strong> use a connected GitHub repository. Reading or suggesting fetches its index. Studio matches your words on this Mac.</p>
           <p><strong>Agent suggestions</strong> through Studio’s MCP tools are limited to public starters. These tools cannot install packages. Review the version and accept its license here before you install.</p>
           ${remote()?'<dl>'+identity(source.identity)+'</dl>':''}
         </details>`;
     }
+    function savedPackage(r,result){
+      const matches=(pin,body)=>{
+        const definition=r.document.members[pin], direct=new Map();
+        if(!body||!definition||typeof body.packages!=='object'||!body.packages||
+           !same({...body,packages:{}},definition.graph))return false;
+        for(const n of definition.graph.nodes){
+          if(n.kind==='cycle')direct.set(n.config.pin,definition.locks[n.id]);
+        }
+        return Object.keys(body.packages).length===direct.size&&
+          [...direct].every(([key,child])=>matches(child,body.packages[key]));
+      };
+      if(!same(result.receipt,r.receipt)||!same(result.skill,r.skill??null)||result.pin!==r.receipt.pin||!matches(r.digest,result.graph))
+        throw Error('Unconfirmed package');
+      CycleEditor.remember(result.graph,result.pin);
+      installed(result,r.skill??null);
+    }
+    function privateFile(){
+      display('<div class="catBar">'+action('LeaveFile','‹ Store preview','')+'<strong>Private package</strong></div>'+
+        '<h2>Inspect a Cog or Cycle</h2>'+
+        '<p>Choose a clauck-release-1 JSON file. Studio checks its contents and pinned dependencies on this Mac. Only save a file if you trust its source.</p>'+
+        '<p class="muted">No upload, account or run. Your open graph stays as it is.</p>'+
+        '<label>Package file <input id="catPrivateFile" type="file" accept=".json,application/json"></label>'+
+        '<p id="catReadStatus" role="status"></p>');
+      on('LeaveFile',store);
+      const input=$('catPrivateFile'),status=$('catReadStatus');
+      let serial=0;
+      input.focus();
+      input.onchange=async()=>{
+        const f=input.files[0],at=++serial;
+        const active=()=>live()&&input.isConnected&&at===serial&&input.files[0]===f;
+        if(!f||!active())return;
+        if(!f.size||f.size>2000000){
+          status.textContent='Choose a complete package within the 2 MB Studio graph format limit.';
+          input.value='';return;
+        }
+        status.textContent='Checking the package on this Mac…';
+        try{
+          const bytes=new Uint8Array(await f.arrayBuffer());
+          if(!active())return;
+          const hash=await crypto.subtle.digest('SHA-256',bytes);
+          if(!active())return;
+          const sha256=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+          let raw='';
+          for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384));
+          const data={sha256,content:btoa(raw)};
+          status.textContent='';input.value='';
+          await request('store-inspect',data,r=>{
+            if(!input.isConnected||at!==serial)return;
+            if(r.bytes!==bytes.length)throw Error('Check the file.');
+            checkedFile(r,data);
+          });
+        }catch{
+          if(active()){status.textContent='Could not read the file. Keep the original and choose it again.';input.value='';}
+        }
+      };
+    }
+    function checkedFile(r,data,recheck=false){
+      if(r.sha256!==data.sha256||r.receipt.sha256!==data.sha256||r.receipt.source!=='Private file'||
+         r.digest!==r.document.root||r.receipt.digest!==r.digest)throw Error('Check the file.');
+      privateReview(r,data,recheck);
+    }
+    function privateReview(r,file,recheck){
+      const {identity:id,document:doc,receipt,prior}=r;
+      const name=i=>i.namespace+'/'+i.name+' · v'+i.version;
+      const members=Object.entries(doc.members),root=doc.members[doc.root];
+      const effects=[...new Set(r.instances.flatMap(s=>s.needs.effects))];
+      const io=ports=>ports.map(p=>p.id+' ('+p.type+(p.required?', required':'')+')').join(', ');
+      const other=prior.length?'<section class="catPinUsage"><h3>Other versions on this Mac</h3>'+
+        '<p>Saving this version keeps earlier copies and every existing pin.</p>'+
+        prior.map(p=>details('v'+p.version+' · '+(p.changes.length?p.changes.join(' · '):'Only the release version changed'),
+          '<p>Saved license · '+esc(p.license)+'</p><code>'+esc(p.digest)+'</code>')).join('')+'</section>':'';
+      const usage=r.instances.map(({path,digest})=>{
+        const m=doc.members[digest],effect=m.needs.effects;
+        return pair(path,name(m.identity)+' · '+(effect.length?effect.join(', '):m.graph.nodes.find(n=>n.kind==='script').config.op));
+      }).join('');
+      const terms=members.map(([key,m])=>'<section><strong>'+esc(name(m.identity))+' · '+esc(m.license.id)+'</strong>'+
+        '<p class="catFrom">'+esc(m.identity.source)+'</p><code>'+esc(key)+'</code>'+
+        '<pre tabindex="0">'+esc(m.license.notice)+'</pre></section>').join('');
+      const canSave=!r.saved&&!r.reasons.length;
+      const outcome=(r.saved?'<p><strong>This exact package is already in Library.</strong> This check saved no new copies.</p>':
+        recheck?'<p><strong>No complete copy found.</strong> Review this file again before saving.</p>':'')+
+        (r.reasons.length?'<h3>Review only</h3>'+r.reasons.map(reason=>'<p class="bad">'+esc(reason)+'</p>').join(''):'');
+      display('<div class="catBar">'+action('LeaveFile','‹ Store preview','')+'<span class="grow"></span>'+action('OtherFile','Choose another file…')+'</div>'+
+        '<section id="catFileReview"><div class="catOrigin">Private file · '+(id.kind==='cog'?'Cog':'Cycle')+' · Studio format '+esc(String(root.runtime.graph))+'</div>'+
+        '<h2 id="catFileTitle" tabindex="-1"'+(outcome?' aria-describedby="catFileOutcome"':'')+'>'+esc(r.title)+' · v'+esc(id.version)+'</h2>'+
+        (outcome?'<section class="catPinUsage" id="catFileOutcome" role="status">'+outcome+'</section>':'')+
+        '<p class="catFrom">Declared source · '+esc(id.source)+' · '+esc(id.namespace+'/'+id.name)+'</p>'+
+        '<p>Studio checked the bytes and dependency pins. The publisher is unverified.</p>'+
+        '<section class="catPinUsage"><h3>What it does</h3><p>'+esc(effects.length?'Declared effects · '+effects.join(', '):'Local transforms only. No model, tools or connections.')+'</p>'+
+        '<dl>'+pair('Inputs',io(root.ports.inputs))+pair('Result',io(root.ports.outputs))+
+        (usage?'<dt>Cog uses · '+r.instances.length+'</dt><dd><dl>'+usage+'</dl></dd>':'')+'</dl></section>'+
+        other+details('Licenses and release pins · '+members.length,terms)+
+        details('Inspect complete package','<p>'+instruction+'</p>'+showData(doc))+
+        details('File and graph details','<dl>'+pair('SHA-256',r.sha256)+pair('Graph pin',receipt.pin)+pair('File size',r.bytes.toLocaleString()+' bytes')+'</dl>')+
+        (canSave?'<p>Save a private copy of the package and its graph on this Mac. Nothing starts or receives access.</p>'+
+          '<label class="catPrivateAccept"><input id="catPrivateTerms" type="checkbox">I trust this file and accept the licenses for this version and its dependencies.</label>'+
+          '<div class="catBar">'+action('SaveFile','Save to Library','primary')+'<button id="catRecheckFile" type="button" hidden>Check saved copy</button>'+action('CancelFile','Cancel','')+'</div>':'')+'</section>');
+      on('LeaveFile',store);on('OtherFile',privateFile);
+      $('catFileTitle').focus();
+      if(!canSave)return;
+      const accept=$('catPrivateTerms'),save=$('catSaveFile');
+      save.disabled=true;
+      accept.onchange=()=>{save.disabled=!accept.checked;};
+      on('CancelFile',store);
+      on('RecheckFile',()=>{
+        if(!live()||!save.isConnected||page.inert||$('catRecheckFile').hidden)return;
+        return request('store-inspect',file,next=>checkedFile(next,file,true));
+      });
+      on('SaveFile',async()=>{
+        if(!live()||!save.isConnected||page.inert||save.disabled||!accept.checked)return;
+        save.disabled=true;accept.disabled=true;
+        await request('store-save-file',{...file,preview:r.preview,confirmed:true,acceptLicense:true},
+          result=>savedPackage(r,result));
+        if(live()&&save.isConnected){
+          save.hidden=true;
+          $('catRecheckFile').hidden=false;
+          $('catRecheckFile').focus();
+        }
+      });
+    }
+    function store(){
+      return request('store-list',{},payload=>{
+        display('<div class="catBar">'+action('Back','‹ Back','')+
+          '<strong>Store preview</strong><span class="grow"></span><span class="muted">Offline examples</span>'+action('Match','Match a download…')+action('Private','Inspect a private file…')+'</div>'+
+          '<section id="catMatchPanel" hidden><h2>Match a package file</h2>'+
+          '<p>Choose a JSON download from the store preview. Studio checks the entire file against the examples on this Mac. This keeps your graph unchanged.</p>'+
+          '<label>Package file <input id="catPackageFile" type="file" accept=".json,application/json"></label>'+
+          '<p id="catFileStatus" role="status"></p>'+action('CancelMatch','Return to the store')+'</section>'+
+          '<p id="catFileMatch" role="status" hidden></p>'+
+          '<p>Explore a Cog on its own or inside a Cycle. These examples ship with Studio. Saving keeps a local copy without starting a run.</p>'+
+          '<section id="previewShelf" aria-label="Cogs and Cycles"></section>');
+        on('Back',()=>{if(storeOnly)return GraphLibrary.show();browse();$('catStore')?.focus();});
+        const host=$('previewShelf');
+        const picker=$('catPackageFile'),panel=$('catMatchPanel'),feedback=$('catFileStatus');
+        let match=null,serial=0;
+        const chooseFile=()=>{
+          ++serial;match=null;
+          panel.hidden=false;host.hidden=true;$('catMatch').hidden=true;
+          feedback.textContent='';$('catFileMatch').hidden=true;picker.value='';picker.focus();
+        };
+        on('Match',chooseFile);
+        on('Private',privateFile);
+        on('CancelMatch',()=>{
+          ++serial;match=null;
+          picker.value='';panel.hidden=true;host.hidden=false;$('catMatch').hidden=false;
+          $('catMatch').focus();
+        });
+        picker.onchange=async()=>{
+          const file=picker.files[0],at=++serial;
+          const active=()=>at===serial&&live()&&host.isConnected&&!panel.hidden&&picker.files[0]===file;
+          if(!file||!active())return;
+          feedback.textContent='Checking this file on your Mac…';
+          const options=payload.items.filter(r=>r.bytes===file.size);
+          try{
+            // Match the whole file against the shipped inventory. Never parse,
+            // post, extract paths from or run an unrecognized download.
+            const bytes=options.length?await file.arrayBuffer():null;
+            const hash=bytes?await crypto.subtle.digest('SHA-256',bytes):null;
+            if(!active())return;
+            const key=hash&&Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+            const row=options.find(r=>r.sha256===key);
+            if(!row){
+              feedback.textContent='This version is unavailable or the file changed. Keep the original and check its source. Use Import graph JSON for standard Studio graphs.';
+              return;
+            }
+            picker.value='';match=row.digest;
+            panel.hidden=true;host.hidden=false;$('catMatch').hidden=false;
+            view.select(match);
+            host.querySelector('.pkgHeading').focus();
+          }catch{
+            if(active())feedback.textContent='Studio could not check the file. Keep your copy and choose an available package.';
+          }
+        };
+        const view=window.ClauckShelf.mount(host,payload,{selected:r=>{
+          if(!match)return;
+          const note=$('catFileMatch');
+          if(match!==r.digest){match=null;note.hidden=true;return;}
+          note.textContent='File matches '+r.title+' v'+r.identity.version+' in this preview. Review the contents before saving.';
+          note.hidden=false;
+        },keep:r=>{
+          if(!live()||!host.isConnected||page.inert||!payload.items.includes(r))return;
+          // The backend revalidates the exact release. Match its reply to the
+          // preview as well, before remembering or offering the saved graph.
+          return request('store-keep',{digest:r.digest,preview:r.preview,confirmed:true,acceptLicense:true},result=>savedPackage(r,result));
+        }});
+        view.search.focus();
+      });
+    }
     function browse(){
-      display(`<div class="catBar">${action('Local','‹ Local graphs','')}<select id="catScope" aria-label="Library source">${sources.map((s,i)=>
+      display(`<div class="catBar">${action('Local','‹ Library','')}<select id="catScope" aria-label="Library source">${sources.map((s,i)=>
         '<option value="'+i+'" '+(s===source?'selected':'')+'>'+esc(s.source==='public'?'Public starters · Offline':'Private · '+s.title)+'</option>').join('')}</select>
-        <span class="grow"></span>${action('Connect','Connect private source…','')}${remote()?action('Disconnect','Disconnect…','')+action('Publish','Publish…'):''}</div>
+        <span class="grow"></span>${remote()?'':action('Store','Store preview…')}${action('Connect','Connect private source…','')}${remote()?action('Disconnect','Disconnect…','')+action('Publish','Publish…'):''}</div>
         ${warnings.map(w=>'<p class="bad">'+esc(w)+'</p>').join('')}
         ${sourceGuide()}
         <div class="catBar"><input id="catQuery" type="search" placeholder="Filter Cycles…" aria-label="Filter Cycles" maxlength="256">
@@ -160,6 +359,7 @@ window.Catalog=(()=>{
           ${action('Refresh',remote()?'Read from GitHub':rows===null?'Reload starters':'Show all')}</div>
         <div class="catOrigin" id="catCount" role="status"></div>
         <div class="catShelf"><div id="catList" aria-label="Versions"></div><section id="catDetail" aria-label="Selected version"></section></div>`);
+      if(!remote()) on('Store',store);
       on('Local',async()=>{
         if(!live()||page.inert||locked||snapshot||parents.length) return;
         page.inert=true;
@@ -209,7 +409,7 @@ window.Catalog=(()=>{
     }
     function updateStatus(item,detail=false){
       if(suggested) return '';
-      if(item.updateWarning) return detail?'Update status unavailable. Check your saved copy in Local graphs.':'Update status unavailable';
+      if(item.updateWarning) return detail?'Update status unavailable. Check your saved copy in Library.':'Update status unavailable';
       const {installedPin,newerVersion}=item;
       if(typeof installedPin!=='string'||!/^[a-f0-9]{64}$/.test(installedPin)) return '';
       if(!newerVersion) return 'Installed';
@@ -284,8 +484,9 @@ window.Catalog=(()=>{
       pick(matches.includes(selected)?selected:matches[0]);
     }
     function back(body){
-      display('<div class="catBar">'+action('Back','‹ Library','')+'<span class="grow"></span>'+esc(source.title)+'</div>'+body);
-      on('Back',browse);
+      display('<div class="catBar">'+action('Back',storeOnly?'‹ Store preview':'‹ Package sources','')+
+        '<span class="grow"></span>'+esc(storeOnly?'Offline':source.title)+'</div>'+body);
+      on('Back',storeOnly?store:browse);
     }
     function inspect(item){
       const args={...scope(),name:item.name,version:item.version};
@@ -303,14 +504,15 @@ window.Catalog=(()=>{
               '<small>No '+key+'</small>')+'</div>';
         };
         const behavior=!Array.isArray(v.effects)?'Run behavior is unknown.':
-          v.effects.length?'This Cycle can use AI when you run it. Check access and cost before running it.':
+          v.effects.includes('inference')?'This Cycle can use AI when you run it. Check access and cost before running it.':
           'This Cycle uses local steps.';
         back(`<h2>Review <bdi>${esc(v.title)}</bdi> · v${esc(v.version)}</h2>
           <section class="catTarget">
-            <h3>Graphs on this Mac</h3>
+            <h3>Library on this Mac</h3>
             <p>${remote()?'Studio will recheck GitHub before saving. ':''}Installation saves a copy in your local workspace. It grants no access and starts no run.</p>
           </section>
           <dl>${identity(v.identity)+pair('Package',v.name)+pair('Destination',v.destination)}</dl>
+          ${v.effects?.includes('haltParent')?'<p class="haltNotice">Nested Halts can stop the entire parent run if you grant permission.</p>':''}
           <h3>What happens when you run it</h3>
           <p>${behavior}</p>
           <p>${steps} step${steps===1?'':'s'} · ${children} embedded Cycle${children===1?'':'s'}</p>
@@ -342,14 +544,24 @@ window.Catalog=(()=>{
             if(!receipt||result.pin!==v.pin||!same(result.graph,graph)||
                Object.keys(receipt).length!==Object.keys(expected).length||
                !Object.keys(expected).every(k=>same(receipt[k],expected[k])))
-              throw Error('Check the saved version in Graphs. The result differs from the review.');
+              throw Error('Check the saved version in Library. The result differs from the review.');
             CycleEditor.remember(result.graph,result.pin);
             installed(result);
           });
         });
       });
     }
-    function installed(result){
+    function skillPanel(s){
+      if(!s)return '';
+      const name=esc(s.id)+' v'+esc(s.version);
+      return '<section id="catSkillPanel" class="catSetup" aria-label="Example skill">'+
+        (s.ready?'<p role="status" tabindex="-1">Verified locally · '+name+'</p>':
+          '<h3>Set up the writing skill</h3><p>Review '+name+' before keeping it. This version stays on this Mac for any step pinned to these exact instructions. Other versions stay available.</p>')+
+        '<pre tabindex="0">'+esc(s.text)+'</pre><p class="catFrom">MIT · '+esc(s.origin)+' · '+esc(s.digest)+'</p>'+
+        (s.ready?'':action('Skill','Keep skill v'+s.version+' on this Mac'))+
+        '<p>A model still needs separate setup and approval. Saving a skill grants no access.</p></section>';
+    }
+    function installed(result,skill=null){
       const child=result.graph,pin=result.pin,installedEpoch=epoch,installedRevision=revision;
       const canEdit=()=>epoch===installedEpoch&&revision===installedRevision&&!locked&&!snapshot&&!saving&&!preparingBuilder&&!proposal&&!builderUpdate&&!repair&&!CycleEditor.active()&&!$('send').disabled;
       const canOpen=()=>canEdit()&&!parents.length&&!dirty()&&!$('intent').value&&!edition&&!messages.length;
@@ -364,8 +576,9 @@ window.Catalog=(()=>{
       const guidance=child.name===graph.name?'Make a separate copy before inserting a Cycle into itself.':
         canInsert()?'Insertion adds a new step. Existing steps keep their pins.':'';
       back(`<h2>Installed ${esc(child.name)} · v${esc(child.version)}</h2>
-        <p>Saved in Graphs on this Mac. Installation leaves existing pins unchanged.</p>
-        <p class="catFrom">Source · ${result.receipt.identity?esc(result.receipt.identity.repo):'Public starters'} · ${version(result.receipt)}</p>
+        <p>Saved in Library on this Mac. Installation leaves existing pins unchanged.</p>
+        ${skillPanel(skill)}
+        <p class="catFrom">Source · ${result.receipt.identity?esc(result.receipt.identity.repo):result.receipt.source==='Offline store preview'?'Offline store preview':result.receipt.source==='Private file'?'Private file · Publisher unverified':'Public starters'} · ${version(result.receipt)}</p>
         <section class="catPinUsage">
           <h3>Current graph · ${esc(graph.name)}</h3>
           <p class="${conflict()?'bad':''}">${summary}</p>
@@ -375,15 +588,23 @@ window.Catalog=(()=>{
           }).join('')+'</dl>'):''}
           ${guidance?'<p>'+guidance+'</p>':''}
         </section>
-        ${canOpen()?'':'<p>To open this version later, finish your edits and choose it in Graphs.</p>'}
+        ${canOpen()?'':'<p>To open this version later, finish your edits and choose it in Library.</p>'}
         <div class="catBar">${action('Open','Open graph')+action('Insert',exact?'Insert another pinned Cycle':'Insert pinned Cycle','primary')}</div>
         ${details('Installed pin and receipt','<dl>'+pair('Graph pin',pin)+'</dl>'+showData(result.receipt))}`);
+      if(skill&&!skill.ready) on('Skill',()=>{
+        if(!live()||page.inert)return;
+        return request('store-skill',{digest:result.receipt.digest,preview:result.preview,confirmed:true,acceptLicense:true},saved=>{
+          if(saved.digest!==result.receipt.digest||!same(saved.skill,{...skill,ready:true}))throw Error('Unconfirmed skill');
+          $('catSkillPanel').outerHTML=skillPanel(saved.skill);
+          $('catSkillPanel').querySelector('[role=status]').focus();
+        });
+      });
       const openButton=$('catOpen'),insertButton=$('catInsert');
       openButton.disabled=!canOpen();
       insertButton.disabled=!canInsert();
       on('Open',()=>{
         const g=library[savedPins.indexOf(pin)];
-        if(!openButton.isConnected||!$('modal').open||!canOpen()||!same(g,child)) throw Error('Finish your draft and reopen the saved graph from Graphs.');
+        if(!openButton.isConnected||!$('modal').open||!canOpen()||!same(g,child)) throw Error('Finish your draft and reopen the saved Cycle from Library.');
         closeModal();loadGraph(g);
       });
       on('Insert',()=>{
@@ -578,6 +799,12 @@ window.Catalog=(()=>{
           ${canRevise?action('Revise','Review current graph again…'):''}</div></section>`);
       if(canRevise) on('Revise',()=>publish(v.entry.name,v.entry.license));
       on('Status',()=>status(attempt));
+    }
+    if(storeOnly){
+      display('<p>Reading offline packages…</p>'+action('Reload','Try again')+action('Local','Back to Library'));
+      on('Reload',store);
+      on('Local',()=>GraphLibrary.show());
+      return store();
     }
     display('<p>Reading local sources…</p>'+action('Reload','Reload sources'));
     on('Reload',()=>start());

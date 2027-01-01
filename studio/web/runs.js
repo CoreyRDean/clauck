@@ -2,9 +2,20 @@
 // Keep navigation local. Only the existing action controls can affect a run.
 const RunInspector=(()=>{
   let filter='all',pane='auto',following=true,allEvents=false,limit=30,query='',jumping=false;
-  const ended=s=>['completed','cancelled','rejected'].includes(s);
-  const live=r=>!r.recovery&&!r.baseline&&!ended(r.status)&&(r.status==='running'||r.active>0);
-  const group=r=>ended(r.status)?'history':live(r)?'active':'held';
+  let exact=null;
+  function forVersion(pin,name,version){
+    if(!/^[a-f0-9]{64}$/.test(pin)||snapshot||locked||acting||$('modal').open)return;
+    cancelOpen();
+    owner=new WeakSet([past]);
+    exact={pin,name,version};
+    query='';filter='all';back=null;tab='runs';
+    renderPanel();
+    $('findRun')?.focus();
+    return showRuns();
+  }
+  const ended=s=>['completed','cancelled','rejected','halted'].includes(s);
+  const live=r=>r.status==='halted'?r.halt?.pending?.length>0:!r.recovery&&!r.baseline&&!ended(r.status)&&(r.status==='running'||r.active>0);
+  const group=r=>live(r)?'active':ended(r.status)?'history':'held';
   const time=(stamp,short=false)=>new Date(stamp*1000).toLocaleString(undefined,short?
     {hour:'numeric',minute:'2-digit',second:'2-digit'}:{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
   const tabs=[['all','All'],['active','Active'],['held','On hold'],['history','History']];
@@ -16,17 +27,118 @@ const RunInspector=(()=>{
     $('runsTab').setAttribute('aria-label','Runs · '+count+' active');
     $('runsTab').title=count?count+' active · View runs':'Open local runs';
   }
+  // A run read can outlive the row, query or editor that requested it.
+  // Keep only a scroll anchor, never a cached run or a decision token.
+  let issued=0,received=0,opening,back,owner=new WeakSet();
+  const beginRead=()=>++issued;
+  const rowFor=id=>Array.from($('runRows').children).find(el=>!el.hidden&&el.dataset.run===id);
+  function point(row){
+    return {id:row.dataset.run,top:row.getBoundingClientRect().top-$('panel').getBoundingClientRect().top};
+  }
+  function readingPlace(){
+    const panel=$('panel'),rows=$('runRows').children;
+    if(!panel.scrollTop||!rows.length) return;
+    // The pointer or a screen reader may be over a different row than
+    // keyboard focus. Keep the first visible row stable during refresh.
+    const edge=panel.getBoundingClientRect().top;
+    let lo=0,hi=rows.length;
+    while(lo<hi){
+      const mid=Math.floor((lo+hi)/2);
+      if(rows[mid].getBoundingClientRect().bottom<=edge) lo=mid+1;
+      else hi=mid;
+    }
+    if(lo<rows.length) return point(rows[lo]);
+  }
+  function position(place,focus=true){
+    const row=rowFor(place.id);
+    if(!row) return focus&&$('findRun').focus();
+    const panel=$('panel');
+    panel.scrollTop+=point(row).top-place.top;
+    if(!focus) return;
+    row.focus({preventScroll:true});
+    if(point(row).top+row.offsetHeight<=0||point(row).top>=panel.clientHeight)
+      row.scrollIntoView({block:'nearest'});
+  }
+  function pending(){
+    const panel=$('runRows');
+    panel.querySelector('[aria-busy]')?.removeAttribute('aria-busy');
+    const row=opening&&rowFor(opening.id);
+    if(row) row.setAttribute('aria-busy','true');
+    $('runOpening').textContent=row?'Opening '+row.querySelector('strong').textContent:'';
+  }
+  function cancelOpen(){
+    if(!opening) return;
+    opening=null;
+    if($('runRows')) pending();
+  }
+  async function openRow(id){
+    const panel=$('runRows');
+    if(opening?.id===id||!rowFor(id)) return;
+    const request=opening={id};
+    let accepted=false;
+    const current=()=>opening===request&&panel===$('runRows')&&tab==='runs'&&!snapshot&&
+      owner.has(past)&&!$('modal').open;
+    pending();
+    try{
+      await openRun(id,data=>{
+        if(!current()) return false;
+        const row=rowFor(id),latest=runs.find(r=>r.id===id);
+        const seq=data.events?.at(-1)?.seq;
+        if(!row||!latest||data.id!==id||latest.digest!==data.digest||
+            !Number.isSafeInteger(seq)||latest.seq>seq||latest.seq===seq&&(
+              latest.status!==data.status||latest.recovery!==!!data.needsRecovery||
+              latest.baseline!==!!data.needsBaseline)){
+          notify('The run changed. Refresh the list and choose the run again.');
+          return false;
+        }
+        accepted=true;
+        back=point(row);
+        return true;
+      });
+    }catch(error){
+      if(accepted||current()) throw error;
+    }finally{
+      if(opening===request) cancelOpen();
+    }
+  }
+  function filterRows(){
+    const q=query.trim().toLocaleLowerCase(),panel=$('runRows');
+    const visible=panel.entries.filter(({r,text})=>
+      (!exact||r.digest===exact.pin)&&(filter==='all'||filter===group(r))&&(!q||text.includes(q)));
+    const matches=visible.length;
+    if(matches!==panel.childElementCount||visible.some(({row})=>row.parentNode!==panel)){
+      const fragment=document.createDocumentFragment();
+      for(const {row} of visible) fragment.append(row);
+      panel.replaceChildren(fragment);
+    }
+    const empty=$('emptyRuns');
+    empty.hidden=!!matches;
+    if(!matches) empty.textContent=exact?'No matching runs for this snapshot.':runs.length?'No matching runs. Try another filter.':'No runs yet. Select Run to supply inputs and review permissions.';
+    if(opening&&!rowFor(opening.id)) cancelOpen();
+  }
   function list(){
-    const q=query.trim().toLocaleLowerCase();
-    const rows=runs.map((r,i)=>({r,i})).filter(({r})=>(filter==='all'||filter===group(r))&&
-      (!q||[r.name,r.id,r.digest,r.status,r.recovery?'interrupted':'',r.baseline?'unverified':''].join(' ').toLocaleLowerCase().includes(q)));
+    const rows=runs.map((r,i)=>({r,i}));
     $('runRows').innerHTML=rows.map(({r,i})=>`<button id="run${i}" class="item runRow" data-run="${esc(r.id)}">
-      <span class="row"><strong class="cut grow">${esc(r.name)}</strong>${badge(r.recovery?'interrupted':r.baseline?'unverified':r.status)}</span>
-      <span class="row"><small>${esc(time(r.when))}</small><span class="grow"></span><small>${r.done} of ${r.total} settled</small></span>
+      <span class="row"><strong class="cut grow">${esc(r.name)}</strong>${badge(r.recovery?'interrupted':r.baseline?'unverified':r.status==='halted'&&live(r)?'stopping':r.status)}</span>
+      <span class="row"><small class="runWhen">${esc(time(r.when))}</small><small class="runPending" aria-hidden="true">Opening…</small><span class="grow"></span><small>${r.done} of ${r.total} settled</small></span>
       <progress max="${r.total||1}" value="${r.done}" aria-label="Settled steps"></progress>
-      <span class="mono">${esc(r.id)}</span></button>`).join('')||
-       '<p class="emptyRuns">'+(runs.length?'No matching runs. Try another filter.':'No runs yet. Select Run to supply inputs and review permissions.')+'</p>';
-    rows.forEach(({r,i})=>click('run'+i,()=>openRun(r.id)));
+      <span class="mono">${esc(r.id)}</span></button>`).join('');
+    const panel=$('runRows');
+    panel.entries=rows.map(({r,i})=>{
+      const row=$('run'+i);
+      const text=[r.name,r.id,r.digest,r.status,r.recovery?'interrupted':'',r.baseline?'unverified':''].join(' ').toLocaleLowerCase();
+      row.onclick=guard(()=>{if(row.parentNode===panel&&panel.isConnected) return openRow(r.id);});
+      return {r,row,text};
+    });
+    filterRows();
+    if(opening) pending();
+  }
+  function changeFilter(){
+    cancelOpen();
+    filterRows();
+    markTab();
+  }
+  function markTab(){
     for(const [name] of tabs){
       const btn=$('filter-'+name);
       btn.classList.toggle('active',filter===name);
@@ -34,18 +146,40 @@ const RunInspector=(()=>{
     }
   }
   function index(){
+    cancelOpen();
+    if(!owner.has(past)){
+      owner=new WeakSet([past]);
+      query='';filter='all';back=null;exact=null;
+    }
     $('panel').innerHTML='<div class="row"><h2 class="grow">Local runs</h2>'+button('reload','Refresh')+'</div>'+
-      '<input id="findRun" type="search" aria-label="Find a run" placeholder="Name, status or run ID" value="'+esc(query)+'">'+
+      (exact?'<div class="libraryHistory"><strong>'+esc(exact.name)+' · v'+esc(exact.version)+'</strong>'+
+        '<small>Only this snapshot · '+esc(exact.pin.slice(0,12))+'</small>'+
+        button('allVersions','Show all runs','quiet')+'</div>':'')+
+      '<div class="lookupSearch"><input id="findRun" type="search" aria-label="Find a run" placeholder="Name, status or ID" value="'+esc(query)+'">'+
+      (exact?'':button('byInput','Find by input…',''))+'</div>'+
       '<div class="seg runSegments">'+tabs.map(([key,label])=>button('filter-'+key,label,'')).join('')+'</div>'+
-      '<div id="runWarning" role="status"></div><div id="runRows"></div><hr>'+button('inspectArchive','Open evidence ZIP');
-    $('findRun').oninput=e=>{query=e.target.value;list();};
-    for(const [name] of tabs) click('filter-'+name,()=>{filter=name;list();});
+      '<div id="runWarning" role="status"></div><span id="runOpening" role="status"></span><div id="runRows"></div><p id="emptyRuns" class="emptyRuns" hidden></p><hr>'+button('inspectArchive','Open evidence ZIP');
+    $('findRun').oninput=e=>{query=e.target.value;changeFilter();};
+    $('findRun').onkeydown=e=>{
+      if(e.key!=='ArrowDown'||e.isComposing||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey) return;
+      const first=$('runRows').querySelector('button:not([hidden])');
+      if(first){e.preventDefault();first.focus();}
+    };
+    for(const [name] of tabs) click('filter-'+name,()=>{filter=name;changeFilter();});
     click('reload',showRuns);
+    if(exact)click('allVersions',()=>{
+      exact=null;query='';filter='all';back=null;
+      index();$('findRun').focus();
+    });
+    else click('byInput',()=>{cancelOpen();RunLookup.open();});
     click('inspectArchive',ArchiveReader.open);
     list();
+    markTab();
+    if(back){position(back);back=null;}
   }
-  function receive(data){
-    if(!Array.isArray(data.runs)) return;
+  function receive(data,stamp=beginRead()){
+    if(!Array.isArray(data.runs)||stamp<received) return;
+    received=stamp;
     const changed=!same(runs,data.runs);
     runs=data.runs;
     counts(runs);
@@ -53,15 +187,16 @@ const RunInspector=(()=>{
       $('runWarning').textContent=data.warnings?.length?'Some journals could not be verified. Check the private workspace.':'';
       if(changed){
         const old=document.activeElement,top=$('panel').scrollTop;
-        const pos=[...$('runRows').children].indexOf(old);
+        const focus=old?.parentElement===$('runRows')?point(old):null;
+        const place=readingPlace();
         list();
         $('panel').scrollTop=top;
-        if(pos>=0&&old.dataset.run){
-          const rows=[...$('runRows').querySelectorAll('button[data-run]')];
-          const match=rows.find(b=>b.dataset.run===old.dataset.run);
-          const next=match||rows[Math.min(pos,rows.length-1)]||$('filter-'+filter);
-          next.focus({preventScroll:true});
-          next.scrollIntoView({block:'nearest'});
+        if(place) position(place,false);
+        if(focus){
+          const row=rowFor(focus.id);
+          if(!row) $('findRun').focus();
+          else if(focus.top>=0&&focus.top<$('panel').clientHeight) position(focus);
+          else row.focus({preventScroll:true});
         }
       }
     }
@@ -81,15 +216,20 @@ const RunInspector=(()=>{
   function showStep(){
     // Leave keyboard focus on the graph. Keep reconciliation notices in view.
     if(jumping||!runNode||tab!=='runs'||run.needsBaseline||run.needsRecovery||$('modal').open) return;
-    ($('callRecovery')||$('stepPath'))?.scrollIntoView({block:'start'});
+    ($('callRecovery')||$('cmd-extend')?.closest?.('.limitCard')||$('stepPath'))?.scrollIntoView({block:'start'});
   }
   function focus(data){
+    if(data.status==='halted'&&data.states[data.halt?.node]) return data.halt.node;
+    const pause=data.events?.at(-1);
+    if(data.status==='paused'&&pause?.reason==='agent_setup'&&data.states[pause.step]) return pause.step;
     const states=Object.entries(data.states);
     for(const name of ['uncertain','failed','waiting']){
       const match=states.find(([,s])=>s.status===name&&(name!=='waiting'||s.token));
       if(match) return match[0];
     }
     if(data.status==='limited') return data.callHold.node;
+    const skipped=typeof RunOutputs!=='undefined'&&RunOutputs.skippedEnd(data);
+    if(skipped) return skipped;
     const recent=[...data.events].reverse();
     return recent.find(e=>e.node&&data.states[e.node]?.status==='running')?.node||
       recent.find(e=>e.node&&e.event==='completed')?.node||states[0]?.[0];
@@ -116,26 +256,44 @@ const RunInspector=(()=>{
     if(!following&&tab==='runs') preserveSelection();
     return following&&tab==='runs'&&!drag&&(!$('modal').open||$('modal').classList.contains('decisions'))?focus(data):null;
   }
-  function progress(){
+  function decision(){
+    if(run.status!=='waiting'||run.needsBaseline||run.needsRecovery||run.recoveryReview?.separateHold) return;
+    const paths=Object.keys(run.states).filter(key=>run.states[key].status==='waiting'&&run.states[key].token);
+    if(!paths.length||(paths.length===1&&paths[0]===runNode)) return;
+    return paths[(paths.indexOf(runNode)+1)%paths.length];
+  }
+  function reading(run){
     const states=Object.values(run.states),total=states.length,skips=states.filter(s=>s.status==='skipped').length;
     const active=states.filter(s=>s.status==='running').length;
     const done=states.filter(s=>s.status==='completed').length;
     // Worker checkpoints can precede the next dispatch or final run status.
-    const liveNow=live({status:run.status,active,recovery:run.needsRecovery,baseline:run.needsBaseline});
+    const liveNow=live({status:run.status,halt:run.halt,active,recovery:run.needsRecovery,baseline:run.needsBaseline});
     const labels={ready:'Ready',waiting:'Waiting for input',paused:'Paused',uncertain:'Check result',
-      failed:'Failed',limited:'Attempt limit',completed:'Finished',cancelled:'Cancelled',rejected:'Rejected'};
+      failed:'Failed',limited:'Attempt limit',halted:'Halted',completed:'Finished',cancelled:'Cancelled',rejected:'Rejected'};
+    const skippedEnd=!run.needsBaseline&&!run.needsRecovery&&typeof RunOutputs!=='undefined'&&!!RunOutputs.skippedEnd(run);
     let status=labels[run.status]||'On hold';
     if(run.needsRecovery) status='Interrupted';
     else if(run.needsBaseline) status='Check needed';
+    else if(run.status==='halted') status=liveNow?'Halted · finishing':'Halted';
     else if(liveNow&&run.status==='paused') status='Pausing';
     else if(liveNow) status=active?active+' running':'Updating status';
+    else if(skippedEnd) status='No final output';
+    return {total,skips,done,status,liveNow,skippedEnd};
+  }
+  function progress(){
+    const target=decision();
+    const {total,skips,done,status,liveNow}=reading(run);
     return `<section class="runMeter"><div class="row"><span class="grow">${done} of ${total} done${skips?' · '+skips+' skipped':''}</span>
         <span class="${liveNow?'inFlight':''}">${esc(status)}</span></div>
+      ${run.queuedWork?'<p role="status">'+(run.queuedWork.state==='attention'?'Request needs review. Open Inbox.':
+        'Queued · '+esc(run.queuedWork.label)+' · You can work on another graph.')+'</p>':''}
       <progress aria-label="Settled steps including skipped branches" max="${total||1}" value="${done+skips}"></progress>
       <small>v${esc(run.graph.version)} · ${esc(run.digest.slice(0,10))} · Event #${run.events.at(-1).seq}</small>
+      ${run.status==='paused'&&run.events.at(-1)?.reason==='agent_setup'&&globalThis.AgentNeeds?AgentNeeds.pending(run.events.at(-1)):''}
       ${run.status==='paused'&&run.events.at(-1)?.reason==='provider_hold'
         ? '<p role="status">Paused before the next model step. No attempt was used for that step. '+
           (run.providerHold?'Review the hold in Settings, then refresh this run.':'Review this run before you resume.')+'</p>':''}
+      ${target?'<button id="showDecision" class="link cut" type="button">Show decision · '+esc(run.trace?.[target]?.label||target)+'</button>':''}
       <div id="liveAlert" role="status" class="bad"></div></section>`;
   }
   const uses={waiting:'Waiting on an upstream step',inactive:'Inactive branch',used:'Received',prior:'Previous attempt',
@@ -226,8 +384,28 @@ const RunInspector=(()=>{
       Number.isInteger(data)&&!Number.isSafeInteger(data)?'Number · Exact digits unavailable':'Number';
     return '<small>'+labelText+'</small><pre tabindex="0" class="traceValue">'+esc(text)+'</pre>';
   }
+  function quoteChecks(info){
+    if(!info?.verified||!info.quoteChecks?.length)return '';
+    const labels={read:'Quote matches read bytes',search:'Matches a search excerpt only',
+      different:'Quote differs from recorded bytes',conflict:'Conflicting byte records',missing:'No direct record for this exact range'};
+    const rows=info.quoteChecks.map(row=>'<div class="quoteCheck"><strong'+
+      (row.status==='read'?'':row.status==='search'?' class="quoteSearch"':' class="bad"')+'>'+
+      esc(labels[row.status])+'</strong><small><bdi>'+esc(row.field)+'</bdi>'+(row.line?' · Line '+esc(row.line):'')+
+      '</small><small><bdi>'+esc(row.id)+'</bdi> ['+esc(row.start)+', '+esc(row.end)+')</small>'+
+      '<small>Attempt '+esc(row.attempt)+(row.call?' · Source call '+esc(row.call):'')+'</small></div>');
+    return '<div class="quoteChecks">'+rows.join('')+
+      '<small>Checks up to eight recognized quotes against this author’s replies. Check context and claims separately.</small></div>';
+  }
   function inputs(info){
     let result=info.supplied?'<h4>Supplied to the run</h4>'+value(run.inputs[runNode],'Run input',{origin:'supplied'}):'';
+    const link=info.readerLink;
+    if(link) result+='<div class="quoteChecks"><strong>Reader input matches the draft</strong><small>'+
+      (link.simulated?'Simulated · ':'')+(link.draftOnly?'Draft-only request matched':'Other reader context possible')+
+      '</small><details><summary>Compare recorded versions</summary>'+
+      [['Draft',link.artifactVersion],['Reader input',link.supportingInputVersion],['Reader output',link.supportingVersion],
+       ['Draft SHA-256',link.artifactSHA256],['Reader request SHA-256',link.supportingRequestSHA256]].map(([label,id])=>
+         '<small>'+label+'</small><code>'+esc(id)+'</code>').join('')+
+      '<small>The reader produces a separate output. The journal checks the data flow. It cannot verify independent reasoning.</small></details></div>';
     if(info.guard) result+='<p>Depends on '+esc(info.guard)+' · '+esc(run.states[info.guard]?.status)+'</p>';
     result+=info.ports.map((p,i)=>{
       const source=run.states[p.source];
@@ -246,7 +424,7 @@ const RunInspector=(()=>{
         <small>${esc(status)}</small></div>
         <button id="sourceStep${i}" class="sourceStep" aria-label="Inspect source ${esc(p.source)} for ${esc(p.port)}" title="Inspect current output">← ${pinned&&!verified?'Current output · ':''}${esc(p.source)}${verified?' · '+esc(p.version.slice(0,9)):''}</button>
         ${p.condition!=='always'?'<small>Condition · '+esc(p.condition)+'</small>':''}
-        ${verified?value(source.output,'Input · '+p.port,{source:p.source,version:p.version,use:p.use}):''}</section>`;
+        ${verified?value(source.output,'Input · '+p.port,{source:p.source,version:p.version,use:p.use})+quoteChecks(run.trace?.[p.source]):''}</section>`;
     }).join('');
     return result||'<p>No inputs recorded.</p>';
   }
@@ -267,6 +445,8 @@ const RunInspector=(()=>{
       return '<small>Recorded version · '+esc(current.version.slice(0,12))+'</small>'+value(current.output,'Step output',{version:current.version,attempt:current.attempts});
     }
     if(current.status==='waiting'){
+      if(info?.kind==='api') return '<p>Ready to review. Studio will send the request only after you approve it.</p>';
+      if(info?.kind==='program') return '<p>Waiting for you to review the Script. Code has not run for this request.</p>';
       if(current.candidate===undefined) return '<p class="bad">The candidate for this decision is missing. Check the journal.</p>';
       return '<p>The candidate awaits a decision. This step has no final output yet.</p>';
     }
@@ -276,12 +456,19 @@ const RunInspector=(()=>{
       '<p>This attempt failed. Open the Log to see what happened.</p>';
     if(current.status==='skipped') return '<p>The branch was skipped.</p>';
     if(current.status==='rejected') return '<p>The candidate was rejected. This step has no final output.</p>';
+    if(current.status==='halted') return '<p>This step stopped the whole run. It has no output.</p>';
     if(current.status==='cancelled') return '<p>This step was cancelled. No final output was recorded.</p>';
     return '<p>No output has been recorded yet.</p>';
   }
   function eventLabel(e){
     const parts=[e.event==='assessed'?(e.passed?'Check passed':'Check failed'):
       e.event[0].toUpperCase()+e.event.slice(1)];
+    if(e.event==='started'&&e.webEnabled!=null&&globalThis.AgentTools?.atStart)
+      parts.push(AgentTools.atStart(e));
+    if(e.event==='work-tool'){
+      parts[0]=e.record&&globalThis.AgentTools?AgentTools.operation(e.record):'Agent tool';
+      parts.push(!e.record?'Details unavailable':e.record.ok?e.record.bytes+' reply bytes':'Failed');
+    }
     if(e.status&&e.status!==e.event) parts.push(e.status);
     if(Number.isSafeInteger(e.attempt)&&e.attempt>0) parts.push('attempt '+e.attempt);
     if((e.event==='error'||e.event==='interrupted')&&e.status==='uncertain')
@@ -289,7 +476,10 @@ const RunInspector=(()=>{
     if(e.event==='interrupted'&&e.status==='ready') parts.push('Returned to ready.');
     if(e.event==='error'&&e.status==='failed'&&!e.serviceMessage)
       parts.push('This attempt did not finish. Check later events for a retry.');
-    if(e.event==='denied') parts.push('The review requires a revision.');
+    if(e.event==='reconcile') parts.push('History recheck requested · Draft and review unchanged');
+    if(e.event==='recheck') parts.push('Same draft · Recheck '+e.checks.join(', '));
+    if(e.event==='denied') parts.push('The review found failed checks.');
+    if(e.event==='review-exception') parts.push('Operator continued with the failed findings recorded.');
     if(Number.isInteger(e.criterion)) parts.push('criterion '+(e.criterion+1));
     if(Number.isInteger(e.maximum)) parts.push('limit '+e.maximum);
     if(e.model) parts.push(e.model);
@@ -385,7 +575,7 @@ const RunInspector=(()=>{
     for(const e of run.events){
       if(!allEvents&&e.node!==runNode) continue;
       if(e.event==='started') starts.set(e.node,e.attempt);
-      if(['invalidated','retry','skipped'].includes(e.event)) starts.delete(e.node);
+      if(['invalidated','retry','retry-once','skipped'].includes(e.event)) starts.delete(e.node);
       const outcome=['completed','waiting','denied','discarded','error','interrupted'].includes(e.event);
       rows.push(outcome&&e.attempt==null&&starts.has(e.node)?{...e,attempt:starts.get(e.node)}:e);
       if(outcome&&e.event!=='waiting') starts.delete(e.node);
@@ -412,16 +602,22 @@ const RunInspector=(()=>{
       const missing=sources.some(e=>e.sourceUnavailable);
       receipt='<p class="sourceCount">'+(calls.length?
         calls.length+' source call'+(calls.length===1?'':'s')+' recorded across attempts. See Log for prepared replies.':
-        'No source call details to show for this step.')+
+        'No direct original lookup recorded here. Check Inputs for earlier evidence.')+
         (failed?'<strong class="bad"> '+failed+' failed.</strong>':'')+
         (missing?'<strong class="bad"> Some source records are unavailable.</strong>':'')+'</p>';
     }
+    if(info.kind==='agent')receipt+=globalThis.AgentTools?.attempt?.(run,runNode)||'';
+    if(info.kind==='check'&&typeof Steps!=='undefined')receipt+=Steps.checkDetail?.(info,current)||'';
     const selected=[['inputs','Inputs'],['output','Output'],['log','Log']];
-    return `<div class="row traceCounts"><small class="grow">${current.attempts?'Attempt '+current.attempts:'No attempts yet'} · ${current.retries} retries · ${current.revisions} revisions</small></div>
-      ${receipt}${info.criteria?'<p>Checks · '+(current.reviews?.length||0)+' of '+info.criteria+'</p>':''}
+    const author=info.criteria&&info.returnTo&&run.states[info.returnTo];
+    const revisions=author?author.revisions:current.revisions;
+    const revisionLabel=revisions+(author?' author':'')+(revisions===1?' revision':' revisions');
+    return `<div class="row traceCounts"><small class="grow">${current.attempts?'Attempt '+current.attempts:'No attempts yet'} · ${current.retries} retries · ${revisionLabel}</small>${globalThis.AttemptHistory?.link(run,runNode)||''}</div>
+      ${receipt}${current.recheck?'<p>Rechecking · '+current.recheck.remaining.length+' remaining · Next check '+(1+current.recheck.remaining[0])+'</p>':
+        info.criteria?'<p>Checks · '+(current.reviews?.length||0)+' of '+info.criteria+'</p>':''}
       <div class="seg runSegments" role="group" aria-label="Step details">${selected.map(([key,label])=>
         `<button id="step-${key}" class="${cls(key,active)}" aria-pressed="${key===active}">${label}</button>`).join('')}</div>
-      <div class="traceBody">${active==='inputs'?inputs(info):active==='output'?output(current,info):activity()}</div>`;
+      <div class="traceBody">${active==='inputs'?inputs(info):active==='output'?output(current,info)+quoteChecks(info):activity()}</div>`;
   }
   function reveal(el){
     if(!el) return;
@@ -462,7 +658,7 @@ const RunInspector=(()=>{
     const target=ended(run.status)?null:callProblem(runNode)?runNode:keys.find(k=>run.states[k].status==='uncertain')||keys.find(callProblem);
     if(!target){
       // A stopped run can retain a provider hold without a retryable step.
-      if(run.providerHold){
+      if(run.providerHold&&run.providerHold!=='busy'){
         $('refresh').closest('.runControls').insertAdjacentHTML('beforeend',button('recoverySettings','Open Codex settings'));
         click('recoverySettings',providerSettings);
       }
@@ -470,13 +666,18 @@ const RunInspector=(()=>{
     }
 
     const bar=$('refresh').closest('.runControls');
+    if(run.trace?.[target]?.planRepair){
+      bar.insertAdjacentHTML('afterbegin',button('jumpProblem','Fix plan…','primary'));
+      click('jumpProblem',()=>DynamicReview.open({id:run.id,node:target}));
+      return;
+    }
     bar.insertAdjacentHTML('afterbegin',button('jumpProblem','Review call',''));
     click('jumpProblem',()=>{
       if(target!==runNode) seekRun(target);
       reveal($('callRecovery'));
     });
     if(target!==runNode) return;
-    const s=run.states[target],info=run.trace[target],retry=$('cmd-retry');
+    const s=run.states[target],info=run.trace[target],retry=$('cmd-retry')||$('cmd-retry-once');
     if(run.replayBlocked?.includes(target)){
       const box=document.createElement('section');
       box.className='callRecovery recoveryReview';
@@ -485,23 +686,32 @@ const RunInspector=(()=>{
       box.setAttribute('aria-label','Original result unknown');
       box.innerHTML='<div id="callAdvice" role="status"><strong>Original result unknown · Replay blocked</strong>'+
         '<p>Studio cannot confirm the result of this step. Codex may have used allowance or credits.</p>'+
-        (run.recoveryReview?.retired
+        (run.recoveryReview?.separateHold
+          ? '<p>Recorded as permanently unknown. This run stays locked. You can inspect its original inputs and log.</p>'
+          : run.recoveryReview?.retired
           ? '<p>Recorded as permanently unknown. Replay and new Codex requests remain blocked.</p>'
           : '<p>Leave the hold in place. You can read the Log without sending another request.</p>')+'</div>'+
         '<details><summary>What Studio recorded</summary>'+recoveryEvidence(run.recoveryReview)+'</details>';
       if(retry){retry.disabled=true;retry.remove();}
       $('panel').querySelector(':scope > pre.bad')?.remove();
       $('panel').querySelector('.runMeter').before(box);
-      globalThis.UnknownHold?.mount(box,run,target);
+      if(!run.recoveryReview?.separateHold) globalThis.UnknownHold?.mount(box,run,target);
       return;
     }
-    const uncertain=s.status==='uncertain',blocked=!!run.providerHold;
-    const exhausted=Number.isInteger(run.retryLimit)&&s.retries>=run.retryLimit;
+    const uncertain=s.status==='uncertain';
+    if(uncertain&&run.retryReview?.node===target&&globalThis.CallRetry)
+      return CallRetry.mount(target,retry);
+    const canQueue=run.providerHold==='busy'&&!uncertain&&s.error!=='prior_attempt'&&
+      !run.events.some(e=>e.node===target&&e.status==='uncertain');
+    const blocked=!!run.providerHold&&!canQueue;
+    const exhausted=Number.isInteger(run.retryLimit)&&s.retries>=run.retryLimit&&!run.extraRetries?.includes(target);
     const denied=s.error==='service_policy';
     const unsent=s.status==='failed'&&['trial_stopped','prior_attempt'].includes(s.error);
     const settings=blocked||uncertain||unsent||['account','allowance','reserve','included_only','credit_risk','balance_changed'].includes(s.error);
-    const cause=s.error==='service_error'?'Codex reported an error. Studio could not identify the cause.':
-      s.error==='reference_limit'?'Studio could not complete a source request. Check the source calls in the Log and the selected references.':
+    const revision=info.revisionBytes;
+    const cause=revision?'Studio stopped this '+revision.toLocaleString()+'-byte revision before sending it. The draft and failed checks are saved.':
+      s.error==='service_error'?'Codex reported an error. Studio could not identify the cause.':
+      s.error==='reference_limit'?(run.workTools?'Tool budget reached. Open Agent tools to raise the budget, then retry this step.':'Studio could not complete a source request. Check the source calls in the Log and the selected references.'):
       s.error==='prior_attempt'?'Studio could not confirm an earlier call.':
       s.error==='trial_stopped'?'The Codex session had stopped.':info.serviceMessage||explain(s.error);
     const advice=[];
@@ -513,9 +723,11 @@ const RunInspector=(()=>{
       (previous.event==='interrupted'?'Studio lost contact with the worker.':'Studio could not confirm a result.')));
     if(uncertain||previous||run.providerHold==='prior_attempt')
       advice.push((uncertain?'This':'An earlier')+' call may have used your allowance. Check your Codex usage.');
+    if(canQueue)
+      advice.push('Another request is running. Studio can queue this retry. You can keep working in another graph.');
     if(blocked){
       if(run.providerHold==='busy')
-        advice.push('Studio is busy. Wait a moment, then select Refresh. This does not retry the call.');
+        advice.push('Wait to confirm the earlier result. You can work on another graph and return through Inbox. Select Refresh to check the hold.');
       else if(run.providerHold==='prior_attempt')
         advice.push('Open Codex settings to review the hold. If the result is unclear or your credits changed, leave the hold in place. After review, select Refresh here.');
       else if(run.providerHold==='trial_storage')
@@ -523,14 +735,18 @@ const RunInspector=(()=>{
       else
         advice.push('Calls are blocked. Open Settings to check the Codex session and your usage. Return here and select Refresh to check the hold.');
     }
-    if(exhausted) advice.push('This step has no retries left. Stop ends the run and keeps the journal.');
+    if(exhausted) advice.push('This step has no retries left under the usual limit. Check for an unresolved attempt or hold before trying again.');
+    else if(run.extraRetries?.includes(target)&&!denied&&!blocked)
+      advice.push('You can allow one more attempt. It can use more of your allowance or repeat earlier work.');
     else if(retry&&!retry.disabled&&!denied&&!blocked){
       if(uncertain||previous){
         advice.push('Only retry if you accept a possible duplicate call.');
         if(uncertain||unsent)
           advice.push('A note is required. Describe how you checked the earlier call and acknowledge the risk of duplicate cost.');
       }
-      advice.push(run.status==='paused'?'Confirming Retry queues this step. The run stays paused.':
+      if(revision) advice.push(run.status==='paused'?'Queue the full revision. The run stays paused.':
+        'Send the full revision to the original Agent. Completed steps stay in place.');
+      else advice.push(run.status==='paused'?'Confirming Retry queues this step. The run stays paused.':
         'Confirming Retry can send a new request and continue the run.');
     }
     const box=document.createElement('section');
@@ -538,13 +754,17 @@ const RunInspector=(()=>{
     box.id='callRecovery';
     box.tabIndex=-1;
     box.setAttribute('aria-label','Model call details');
-    box.innerHTML=`<div id="callAdvice" role="status"><strong>${uncertain?'No confirmed result':unsent?'No new model request sent':'This step failed'}</strong>
+    box.innerHTML=`<div id="callAdvice" role="status"><strong>${uncertain?'No confirmed result':unsent?'No new model request sent':revision?'Continue the saved revision':'This step failed'}</strong>
       <div class="mono">${esc(target)} · Attempt ${esc(s.attempts)}</div>
       <p>${esc(cause)}</p>${advice.map(text=>'<p>'+esc(text)+'</p>').join('')}</div>
       <div class="row wrap">${settings?button('recoverySettings','Open Codex settings'):''}</div>`;
     // Reuse the original confirmation, token and checkpoint checks.
     if(retry){
       retry.disabled=Boolean(retry.disabled||blocked||exhausted||denied);
+      if(revision){
+        retry.textContent=run.accessConnected===false?'Review access & continue…':'Continue revision…';
+        retry.className='primary';
+      }
       retry.setAttribute('aria-describedby','callAdvice');
       box.lastElementChild.append(retry);
     }
@@ -589,6 +809,13 @@ const RunInspector=(()=>{
     $('followRun').setAttribute('aria-pressed','false');
   }
   function bind(info){
+    globalThis.RunPulse?.select(run,runNode);
+    if($('showDecision')) click('showDecision',()=>{
+      const path=decision();
+      if(!path) return;
+      seekRun(path);
+      showStep();
+    });
     navigation(info);
     recovery();
     click('followRun',()=>{
@@ -605,6 +832,15 @@ const RunInspector=(()=>{
     evidence.splice(0).forEach(({data,label,provenance,result},index)=>{
       EvidencePresenter.mount($('traceEvidence'+index),data,{label,provenance,result});
     });
+    if(typeof DocumentReader!=='undefined'&&info.verified===true&&
+        (pane==='output'||pane==='auto')){
+      const state=run.states[runNode];
+      if(state?.status==='completed'&&typeof state.version==='string'&&state.version)
+        DocumentReader.offer(body,{
+          key:JSON.stringify(['output',run.id,runNode,run.digest,state.attempts,state.version]),
+          title:runNode,value:state.output,stamp:'Recorded output · '+state.version.slice(0,12),exit:'Back to run'
+        });
+    }
     body.addEventListener('focusin',hold);
     body.onpointerdown=hold;
     body.querySelectorAll('pre.traceValue').forEach((el,i)=>{el.id='traceValue'+i;el.onscroll=hold;});
@@ -634,5 +870,19 @@ const RunInspector=(()=>{
       target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});
     });
   }
-  return {counts,index,receive,start,manual,showStep,focus,move,next,progress,view,bind};
+  async function openFailure(f){
+    let seen=false;
+    await openRun(f.id,data=>{
+      if($('modal').open||data.events.at(-1)?.seq!==f.seq||data.states[f.node]?.status!==f.status){
+        notify('The run changed. Check the current Inbox before taking action.');
+        return false;
+      }
+      return seen=true;
+    });
+    if(!seen||run?.id!==f.id||run.events.at(-1)?.seq!==f.seq||$('modal').open) return;
+    if(f.reason==='limited'&&run.callHold?.node===f.node&&canExtendRun()) return actionDialog('extend',false);
+    if(f.reason==='evidence'&&globalThis.SourceDesk)return SourceDesk.open(run,f.node);
+    await RunRepair.inspect(f.node);
+  }
+  return {counts,index,forVersion,beginRead,receive,start,manual,showStep,focus,move,next,reading,progress,view,bind,openFailure};
 })();

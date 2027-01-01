@@ -1,15 +1,19 @@
 'use strict';
 const Sources=(()=>{
   const local='Local references',proof='Check against inventory',prepared='Prepared JSON';
-  function controls(n,i,collections={}){
+  const recorded='Recorded documents';
+  function controls(n,i,collections={},prior){
     if(!Object.hasOwn(collections,n.id)) return '';
     const pin=collections[n.id];
     const modes=pin?[proof,prepared]:[local,'Select documents',proof,prepared];
+    if(prior?.kind==='documents') modes.unshift(recorded);
     return `<section class="capture" id="capture${i}">
       <h3>${esc(n.label)}</h3>
-      ${field('modeInput'+i,'Input method',modes[0],modes)}
+      ${field('modeInput'+i,'Input method',prior?.kind==='prepared'?prepared:modes[0],modes)}
+      ${prior?.kind==='prepared'?'<p id="invalidSaved'+i+'">The recorded input failed the document check. Correct the JSON or choose another input method.</p>':''}
       <div id="sourceQuestion${i}">
-        ${field('request'+i,'What do you want to accomplish?', '',4)}
+        ${field('request'+i,'What do you want to accomplish?', '',4,true)}
+        ${prior?.kind==='documents'?'<div class="savedDocs" id="savedDocs'+i+'"></div>':''}
         ${pin?'':'<div id="references'+i+'"></div>'}
         <div id="selectDocs${i}">
           <label>Text and Markdown files<input type="file" id="docs${i}" multiple accept=".txt,.md"></label>
@@ -28,10 +32,30 @@ const Sources=(()=>{
     </section>`;
   }
 
-  function bind(i,fields,update,localFile){
+  function bind(i,fields,update,localFile,prior){
     const mode=$('modeInput'+i),picker=$('docs'+i),request=$('request'+i);
     const result=$('result'+i),preview=$('inspectDocs'+i),freeze=$('freeze'+i);
     const inventory=$('inventory'+i),pin=$('pin'+i),host=$('references'+i);
+    const saved=prior?.kind==='documents'?$('savedDocs'+i):null;
+    const invalid=prior?.kind==='prepared'?$('invalidSaved'+i):null;
+    const original=saved?JSON.parse(prior.raw):null;
+    const question=original?.ownerRequest??(prior?.kind==='local'?prior.raw:'');
+    request.value=question;
+    if(question) request.setSelectionRange?.(0,0);
+    const display=request.value;
+    const exactRequest=()=>request.value===display?question:request.value;
+    if(saved){
+      const names=original.units.map(unit=>'<li><bdi>'+esc(unit.name)+'</bdi></li>').join('');
+      saved.innerHTML='<p>Studio will use the copies saved with the earlier run. It will not reopen the original files.</p>'+
+        '<ul tabindex="0" aria-label="Recorded documents">'+names+'</ul>'+
+        '<details><summary>Review original request and copies</summary><div class="reading" tabindex="0">'+
+        Evidence.documents(original)+'</div></details>';
+    }
+    function recordedInput(){
+      if(exactRequest()===question) return prior.raw;
+      const [start,end]=prior.requestSpan;
+      return prior.raw.slice(0,start)+JSON.stringify(exactRequest())+prior.raw.slice(end);
+    }
     fields.push(mode,picker,request,freeze,inventory,pin);
     let timer,serial=0,copy='',problem='',refs;
     function status(message,ready=false){
@@ -59,9 +83,10 @@ const Sources=(()=>{
       const comparing=mode.value===proof;
       freeze.disabled=true;
       status('Checking the selection…');
+      const wait=globalThis.StudioWait?.start(result);
       try{
         const receipt=await captureSelection({
-          request:request.value,files:picker.files,expected:pin.value,current,
+          request:exactRequest(),files:picker.files,expected:pin.value,current,
           inventory:comparing?inventory.files[0]||null:undefined
         });
         if(!current()||!receipt) return;
@@ -73,13 +98,19 @@ const Sources=(()=>{
           (picker.files.length===1?' document · ':' documents · ')+receipt.bytes.toLocaleString()+' bytes',true);
       }catch(error){
         if(current()) status(error.message||'Check the selected files again.');
-      }finally{if(current()) freeze.disabled=false;}
+      }finally{wait?.stop();if(current()) freeze.disabled=false;}
     }
     function schedule(delay=false){
       invalidate();
       if(mode.value===prepared){status('',true);return;}
       if(mode.value===local){refreshReference();return;}
       if(!request.value.trim()){status('Enter what you want to accomplish.');return;}
+      if(mode.value===recorded){
+        copy=recordedInput();
+        const n=original.units.length;
+        status(n+(n===1?' recorded document':' recorded documents')+' · Inventory verified for the saved copies.',true);
+        return;
+      }
       if(!picker.files.length){status('Choose text or Markdown files.');return;}
       if(!delay) return inspect();
       status('Waiting to check the selection…');
@@ -90,10 +121,15 @@ const Sources=(()=>{
       $('fileInput'+i).hidden=mode.value!==prepared;
       $('sourceQuestion'+i).hidden=mode.value===prepared;
       $('proofBox'+i).hidden=mode.value!==proof;
-      $('selectDocs'+i).hidden=native;
+      $('selectDocs'+i).hidden=native||mode.value===recorded;
+      if(saved) saved.hidden=mode.value!==recorded;
+      if(invalid) invalid.hidden=mode.value!==prepared;
       if(host){
         host.hidden=!native;
-        if(native&&!refs) refs=SourceReferences.mount(host,refreshReference);
+        if(native&&!refs){
+          refs=SourceReferences.mount(host,refreshReference);
+          if(prior?.kind==='local') refs.restore(prior.preview);
+        }
         if(!native) refs?.clear();
       }
       localFile.cancel();
@@ -105,15 +141,18 @@ const Sources=(()=>{
     toggle();
     return {
       active:()=>mode.value!==prepared,
-      raw:()=>mode.value===local?request.value:copy,
+      raw:()=>mode.value===local?exactRequest():copy,
       problem:()=>problem,
       focus:()=>{
         if(!request.value.trim()) return request.focus();
-        if(mode.value===local) return host.querySelector('button,input:not(:disabled),textarea')?.focus();
+        if(mode.value===local) return refs.focus();
         if(mode.value===proof&&picker.files.length) return (inventory.files.length?pin:inventory).focus();
         picker.focus();
       },
+      hasSelection:()=>mode.value!==local||!!request.value||refs.hasSelection()||
+        !!picker.files.length||!!inventory.files.length||!!pin.value,
       references:()=>mode.value===local?refs.value():null,
+      replaceVersions:result=>{if(mode.value===local)refs.replaceVersions(result);},
       busy:flag=>refs?.busy(flag)
     };
   }

@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const fs=require('node:fs');
 const web=process.argv[2]||__dirname+'/web';
 const elements={stage:{removeAttribute(){}},nodes:{},outline:{},returnPaths:{},panel:{}};
-for(const id of ['label','id','out','nodeTitle','cfg-op','cfg-target','link0','remove','connect']) elements[id]={id};
+for(const id of ['label','id','out','nodeTitle','cfg-op','cfg-target','link0','remove','connect','requireResult']) elements[id]={id};
 const context=vm.createContext({
   window:{addEventListener(){}},location:{},sessionStorage:{getItem(){}},
   document:{getElementById:id=>elements[id]}
@@ -37,7 +37,9 @@ assert.match(elements.nodes.innerHTML,/aria-label="Return title Cycle output · 
 assert.match(elements.outline.innerHTML,/>Return title<\/span>/);
 assert.match(elements.panel.innerHTML,/id="nodeTitle">Return title<\/h2>/);
 assert.match(elements.panel.innerHTML,/id="label"[^>]*value="Approve it"/);
-assert.match(elements.panel.innerHTML,/Label when used as a script/);
+assert.match(elements.panel.innerHTML,/Label when used as a Transform/);
+assert.match(elements.panel.innerHTML,/Require this result/);
+assert.equal(typeof elements.requireResult.onclick,'function');
 run('render=draw');
 elements.label.value='Clean text';
 elements.label.oninput();
@@ -45,7 +47,7 @@ assert.equal(elements.nodeTitle.textContent,'Return title');
 assert.equal(run('current().label'),'Clean text');
 run("current().config.op='trim'");
 inspect();
-assert.match(elements.nodes.innerHTML,/aria-label="Clean text script · text"/);
+assert.match(elements.nodes.innerHTML,/aria-label="Clean text Transform · text"/);
 assert.match(elements.outline.innerHTML,/>Clean text<\/span>/);
 assert.match(elements.panel.innerHTML,/id="nodeTitle">Clean text<\/h2>/);
 console.log('Return title consistency checks passed');

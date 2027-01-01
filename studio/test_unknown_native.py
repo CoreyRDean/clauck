@@ -70,3 +70,20 @@ class UnknownNative(unittest.TestCase):
                       subprocess.CalledProcessError(1, 'dialog')):
             self.run.side_effect = error
             self.assertIs(native.confirm(self.summary), False)
+
+
+class ManualDialog(unittest.TestCase):
+    def test_bind_only_manual_reference_and_number(self):
+        with patch.object(native.sys, 'platform','darwin'), patch.object(native.subprocess,'run') as start:
+            params = dict(attempts=27, reference='a'*64)
+            self.assertFalse(native.confirm_manual(dict(params,reference='x')))
+            self.assertFalse(native.confirm_manual(dict(params,attempts=True)))
+            self.assertFalse(native.confirm_manual(dict(params,id='wrong')))
+            start.assert_not_called()
+            start.return_value = subprocess.CompletedProcess([],0,b'manual|27|aaaaaaaaaaaa\n',b'')
+            self.assertTrue(native.confirm_manual(params))
+            self.assertEqual(start.call_args[0][0][-2:],['27','a'*12])
+            self.assertNotIn('All model requests stay on hold',start.call_args[0][0][2])
+            self.assertFalse(native.confirm_manual(dict(params,attempts=28)))
+            start.side_effect = OSError()
+            self.assertFalse(native.confirm_manual(params))

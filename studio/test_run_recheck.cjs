@@ -11,12 +11,13 @@ const group={
   }
 };
 buttons[0].closest=selector=>selector==='.runExports'?group:null;
-let finish,confirmed=true;
+let finish,confirmed=true,shown='',reveal;
 const calls=[],messages=[];
 const run={id:'example'};
 const dialog=vm.runInNewContext(source+'\ndeliveryDialog',{
-  run,$:key=>key==='deliver'?buttons[0]:null,esc:String,showData:JSON.stringify,
-  notify:text=>messages.push(text),modal:title=>messages.push(title),refreshRun:async()=>{},
+  run,$:key=>key==='deliver'?buttons[0]:key==='findEvidence'&&shown.includes('Show in Finder'),esc:String,showData:JSON.stringify,
+  button:(id,label)=>label,click:(id,action)=>{assert.equal(id,'findEvidence');reveal=action;},
+  notify:text=>messages.push(text),modal:(title,body)=>{shown=body;messages.push(title);},refreshRun:async()=>{},
   crypto:{randomUUID:()=>'1'.repeat(32)},confirm:()=>confirmed,
   api:(op,data)=>new Promise((resolve,reject)=>{calls.push({op,...data});finish={resolve,reject};})
 });
@@ -45,6 +46,9 @@ const dialog=vm.runInNewContext(source+'\ndeliveryDialog',{
   assert.equal(calls.at(-1).confirmPrivate,true);
   finish.resolve({receipt:{copies:{local:'verified'},sha256:'synthetic'},path:'fixture'});
   await save;
+  const opening=reveal();
+  assert.deepEqual(calls.at(-1),{op:'reveal-evidence',id:run.id,occurrence:'1'.repeat(32)});
+  finish.resolve({shown:true});await opening;
   assert.deepEqual(buttons.map(b=>b.disabled),[false,false,false,true]);
   console.log('Recheck busy, duplicate, recovery and confirmation checks passed.');
 })().catch(err=>{console.error(err);process.exitCode=1;});

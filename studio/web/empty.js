@@ -32,31 +32,32 @@ const EmptyCanvas=(()=>{
     const held=!local&&$('send').hidden;
     const choices=[mode,held,browse].join('/');
     const heading=step==='pending'?'Waiting for a proposal':
-      step==='review'?'Review the proposed steps':
-      action?'Add a step before you '+action:'How would you like to start?';
+      step==='review'?'Review the proposed Cogs':
+      action?'Add a Cog before you '+action:'How would you like to start?';
     if(box.dataset.step===step&&box.dataset.heading===heading&&box.dataset.choices===choices) return;
     box.dataset.step=step;
     box.dataset.heading=heading;
     box.dataset.choices=choices;
     const hint=step==='pending'?'You can check progress in Revisions.':
-      step==='review'?'Check the changes, then choose Apply revision or Discard proposal.':
-      held?'Codex is on hold. You can still add a step by hand or switch to Local in Builder.':
+      step==='review'?'Check the changes, then choose Apply to draft or Discard proposal.':
+      held?'Codex is on hold. You can still add a Cog by hand or switch to Local in Smith.':
       local?'Start each run with a title, note or message.':
-        'Add a text input by hand. Sending a request in Builder uses Codex.';
+        'Add a text input by hand. Sending a request in Smith uses Codex.';
     box.innerHTML=`<div>
       <h2 id="firstHeading" tabindex="-1">${esc(heading)}</h2>
       <p>${hint}</p>
       <div class="firstActions">
         ${step==='start'?`
           <button type="button" id="firstInput" class="primary">${icon('input',18)}Add a text input</button>
-          <button type="button" id="firstDescribe" class="raised">${icon('keys',18)}Describe in Builder</button>`:
+          <button type="button" id="firstDescribe" class="raised">${icon('keys',18)}Describe in Smith</button>`:
           `<button type="button" id="firstReview" class="primary">${icon('list',18)}${step==='review'?'Review proposal':'Show progress'}</button>`}
       </div>
+      ${step==='start'&&!local?'<div class="firstSample"><button type="button" id="firstLocal">Switch to Local for an offline example</button></div>':''}
       ${step==='start'&&local?`<div class="firstSample">
         <button type="button" id="firstExample" aria-describedby="firstPreview">Try “${esc(example)}”</button>
-        <small id="firstPreview">In Local mode, press Return in Builder for an offline preview.</small>
+        <small id="firstPreview">In Local mode, press Return in Smith for an offline preview.</small>
       </div>`:''}
-      ${step==='start'&&browse?'<button type="button" id="firstBrowse" aria-haspopup="dialog">Browse saved graphs and examples</button>':''}
+      ${step==='start'&&browse?'<button type="button" id="firstBrowse" aria-haspopup="dialog">Browse saved Cycles and examples</button>':''}
     </div>`;
     function bind(id,fn){
       const control=$(id);
@@ -76,6 +77,20 @@ const EmptyCanvas=(()=>{
           notify('Clear your text before inserting the example.');
         }
         editor.focus();
+      });
+      else bind('firstLocal',()=>{
+        if(editor.value){
+          notify('Clear your request before inserting the example.');
+          editor.focus();return;
+        }
+        const selector=$('mode');
+        if(selector.disabled)return;
+        selector.value='local';
+        selector.onchange();
+        if(selector.value==='local'&&!editor.value&&!$('modal').open){
+          render();
+          $('firstExample')?.click();
+        }
       });
       bind('firstDescribe',()=>editor.focus());
       bind('firstInput',()=>newNode('input'));
@@ -98,6 +113,7 @@ const EmptyCanvas=(()=>{
 
   function guide(action){
     if(!blank()) return false;
+    if(globalThis.CanvasRoom?.expanded) CanvasRoom.toggle();
     render(action);
     $('firstHeading').focus();
     return true;

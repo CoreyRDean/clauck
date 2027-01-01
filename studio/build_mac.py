@@ -10,6 +10,7 @@ import zipfile
 import io
 
 import package_mac
+from build_id import VERSION, BUILD
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -34,13 +35,16 @@ def build(destination, smoke=False):
     # Test what will ship. Named modules fail closed if the allowlist misses
     # a test or runtime dependency. No credentials, models or live jobs.
     subprocess.run(['/usr/bin/python3', '-B', '-E', '-s', '-m', 'unittest',
-                    'test_first_send', 'test_numbered_zip', 'test_builder_files'],
+                    'test_first_send', 'test_numbered_zip', 'test_builder_files', 'test_foreground_access', 'test_interrupted_manual',
+                    'test_run_repair', 'test_local_review', 'test_requirement_check', 'test_repair_edges', 'test_manual_repair', 'test_run_outputs',
+                    'test_showcase', 'test_replay_collections', 'test_comparison_rules',
+                    'test_transfers', 'test_activity_meta'],
                    cwd=resources/'studio', check=True)
 
     info = dict(CFBundlePackageType='APPL',CFBundleExecutable='ClauckStudio',
                 CFBundleName='Clauck Studio',CFBundleDisplayName='Clauck Studio',
                 CFBundleIdentifier='org.clauck.studio.preview',
-                CFBundleShortVersionString='0.1.12',CFBundleVersion='13',
+                CFBundleShortVersionString=VERSION,CFBundleVersion=str(BUILD),
                 ClauckLocalUpdate=not smoke,
                 NSHighResolutionCapable=True,LSMinimumSystemVersion='14.0',
                 CFBundleIconFile='Studio.icns',

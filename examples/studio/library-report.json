@@ -1,0 +1,137 @@
+{
+  "format": 1,
+  "version": "1.0.0",
+  "name": "Library report",
+  "nodes": [
+    {
+      "id": "original",
+      "label": "Proposed reference",
+      "kind": "input",
+      "x": 60,
+      "y": 160,
+      "out": "object",
+      "config": {}
+    },
+    {
+      "id": "owner",
+      "label": "Approve the reference",
+      "kind": "human",
+      "x": 330,
+      "y": 160,
+      "out": "object",
+      "config": {
+        "prompt": "Check the text, identifiers and revision. Are these the exact values you want to preserve?"
+      }
+    },
+    {
+      "id": "author",
+      "label": "Prepare the handoff",
+      "kind": "agent",
+      "x": 600,
+      "y": 352,
+      "out": "object",
+      "config": {
+        "fields": [
+          "revision",
+          "document",
+          "policy",
+          "conflicts"
+        ],
+        "contract": {
+          "version": 1,
+          "schema": {
+            "type": "object",
+            "required": [
+              "revision",
+              "document",
+              "policy",
+              "conflicts"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "revision": {
+                "type": "string"
+              },
+              "document": {
+                "type": "string"
+              },
+              "policy": {
+                "type": "string"
+              },
+              "conflicts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "prompt": "Write a short internal library report in document. Use one separate line per approved term, in the form [id] followed by one space and the exact text. You may add a heading and a next step on unmarked lines. Do not add new observations. Copy revision and policy exactly. Report unresolved contradictions in conflicts. Use an empty list when there are none. Do not claim that a test ran or that a person accepted this handoff."
+      }
+    },
+    {
+      "id": "compare",
+      "label": "Match the approval",
+      "kind": "check",
+      "x": 870,
+      "y": 160,
+      "out": "object",
+      "config": {
+        "op": "coverage_v1",
+        "arg": "",
+        "target": "author"
+      }
+    },
+    {
+      "id": "accept",
+      "label": "Review the handoff",
+      "kind": "human",
+      "x": 1140,
+      "y": 160,
+      "out": "object",
+      "config": {
+        "prompt": "Review the wording and remaining risks. Does this handoff meet your intent?",
+        "target": "author"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "original",
+      "to": "owner",
+      "port": "original",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "owner",
+      "to": "author",
+      "port": "reference",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "owner",
+      "to": "compare",
+      "port": "approved",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "author",
+      "to": "compare",
+      "port": "draft",
+      "type": "object",
+      "when": "always"
+    },
+    {
+      "from": "compare",
+      "to": "accept",
+      "port": "compare",
+      "type": "object",
+      "when": "always"
+    }
+  ],
+  "packages": {}
+}

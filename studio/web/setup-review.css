@@ -1,0 +1,97 @@
+.setupReview, #stepSetup {
+  font-size:13px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+  min-width:0;
+  margin-block:12px;
+}
+.setupReview > h3 { margin:0 0 4px }
+.setupReview > small, .setupReview summary, .setupReview p, .setupReview > strong,
+.setupReview li, #stepSetup > p, #stepSetup > strong { white-space:normal; overflow-wrap:anywhere }
+.setupReview :is(small,.setupRoute) { display:block; font-size:12px; color:var(--muted) }
+.setupReview p, #stepSetup > p { margin:4px 0 8px }
+.setupReview ul { padding-inline-start:20px }
+.setupReview li + li { margin-block-start:6px }
+.setupReview .row + small { margin-top:8px }
+.setupReview .row { margin-top:12px; gap:8px; flex-wrap:wrap }
+.setupReview button, #stepSetup button {
+  min-height:32px; height:auto; max-width:100%; white-space:normal;
+}
+.setupReview > summary, .setupTask > summary {
+  cursor:pointer; padding:8px 4px; min-height:32px; font-weight:600;
+  text-transform:none; letter-spacing:normal; font-size:13px; line-height:1.5;
+}
+.setupReview > summary { color:var(--warning) }
+.setupReview .setupTask,.setupCompact,.setupVersions {
+  padding-block:8px; border-top:1px solid var(--line);
+}
+.setupTask:first-of-type, .setupVersions { margin-top:12px }
+.setupTask > div { padding:4px 4px 8px }
+.setupTask > summary span { color:var(--warning); font-weight:650 }
+.setupTask > div > strong, .setupCompact > strong { font-size:14px }
+.setupVersions button { margin:4px 0 8px }
+.setupPath { padding:12px; margin-block:12px; background:var(--subtle); border-radius:8px }
+#stepSetup:not([hidden]) {
+  padding:12px; border-radius:8px;
+  background:var(--warning-bg); color:var(--text);
+}
+#stepSetup > strong, #validate.hasSetup, .setupMarker { color:var(--warning) }
+.setupMarker { font-weight:650; flex-shrink:0 }
+#nodes .setupMarker { max-width:100% }
+#nodes .setupMarker ~ .cut:not(.cardUpdate) { display:none }
+#validate.hasSetup { box-shadow:inset 0 -2px var(--warning) }
+@media (forced-colors: active) {
+  #validate.hasSetup { border-bottom:3px solid ButtonText }
+  #stepSetup:not([hidden]) { border:1px solid CanvasText }
+}
+
+#proposalRoute:not(:empty) { margin-bottom:8px }
+#proposalRoute button { color:var(--warning); max-width:100%; white-space:normal; line-height:1.3; height:auto; padding-block:6px }
+.setupCompact[data-route-stop] { padding-inline:8px; scroll-margin-top:4px }
+.setupCompact[data-route-stop]:focus { outline:2px solid var(--warning); outline-offset:-2px }
+
+/* Same collapsed comparison in Validate, Run and the Builder proposal. */
+.agentRoles {
+  min-width:0; max-width:100%; margin:12px 0; padding:0 12px;
+  border:1px solid var(--line); border-radius:10px; color:var(--text);
+  font-size:13px; line-height:1.5; white-space:normal; overflow-wrap:anywhere;
+}
+.agentRoles > summary, .agentRoles .agentRole > summary {
+  cursor:pointer; font-weight:650; letter-spacing:normal; font-size:13px;
+  text-transform:none; line-height:1.5; white-space:normal; padding:10px 0;
+}
+.agentRoles > summary span { margin-inline-start:4px }
+.agentRoles summary span, .agentRoles .agentRole small, .agentRoles dt {
+  font-size:12px; font-weight:500; color:var(--muted)
+}
+.agentRoles .agentRole { border-top:1px solid var(--line); padding:0; margin:0 }
+.agentRoles .agentRole summary span, .agentRoles .agentRole small {
+  display:block; padding-inline-start:16px; margin-top:2px; white-space:normal
+}
+.agentRoles .agentRole small { color:var(--text) }
+.agentRoles p { font-size:13px; margin:0 0 12px; white-space:normal }
+.agentRoles dl {
+  display:grid; gap:6px 10px; margin:0 0 12px; padding:10px;
+  grid-template-columns:minmax(0,max-content) minmax(0,1fr);
+  border-radius:6px; background:var(--subtle); font-size:12px;
+}
+.agentRoles dd { min-width:0; margin:0; white-space:pre-wrap }
+.agentRoles .agentRole button { max-width:100%; white-space:normal; height:auto; min-height:34px; margin:0 0 12px }
+
+.setupReview.proofList > summary { color:var(--text) }
+.proofList .setupCompact { display:block }
+.proofList small,.proofDetail,.proofFields,.proofHint { white-space:normal; overflow-wrap:anywhere; line-height:1.5 }
+.proofDetail { border-inline-start:2px solid var(--line); padding:2px 12px; margin-block:10px; font-size:13px }
+.proofDetail :is(strong,small) { display:block }
+.proofDetail p,.proofFields p { margin:4px 0 }
+.proofFields { margin:8px 0 12px; font-size:13px }
+.proofFields summary { cursor:pointer; font-size:13px; text-transform:none; letter-spacing:normal }
+.proofHint { color:var(--muted); font-size:13px }
+.agentRoles .roleNow{color:var(--text);font-weight:600}
+.agentRoles > summary .roleNow{display:block;margin:3px 0 0 16px}
+.agentRoles .roleState{color:var(--muted)}
+.agentRoles .roleChoices{margin:0 0 10px}
+.agentRoles .roleDetail{margin:0 0 4px}
+.agentRoles .roleActions{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.agentRoles .roleActions button{margin:0}
+#runSheet .roleReturn{font-size:13px;margin:4px 0 6px;color:var(--orange)}

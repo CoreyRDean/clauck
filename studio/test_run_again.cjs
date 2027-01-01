@@ -75,9 +75,11 @@ for(const status of ['waiting','ready','running','paused','uncertain','limited']
 for(const patch of [
   {events:[{event:'interrupted',status:'uncertain'},{event:'completed'}]},
   {states:{step:{status:'uncertain'}}}, {needsBaseline:'check'}, {needsRecovery:'recover'},
-  {workerWarning:'stopped'}, {providerHold:'prior_attempt'}, {providerHold:'busy'},
+  {workerWarning:'stopped'}, {providerHold:'prior_attempt'},
   {status:'cancelled',events:[{event:'started',node:'a',attempt:1}],trace:{a:{usesModel:true}}}
 ]) assert.ok(problem({...prior,...patch}));
+assert.equal(problem({...prior,providerHold:'busy'}),'');
+assert.ok(problem({...prior,providerHold:'busy',states:{step:{status:'uncertain'}}}));
 const operations=()=>calls.map(([op])=>op);
 async function grant(){
   for(const id of ['grant0','grantCredits']){
@@ -172,5 +174,15 @@ async function grant(){
     assert.equal(calls[1][1].rawInputs.note,'before');
   }
   assert.doesNotMatch(evaluate("field('note','Notes','',3)"),/autocorrect|autocapitalize|spellcheck|autocomplete/);
+  // An edited recovery copy has a new graph digest, preserved matching inputs and no inherited grants.
+  calls.length=0;
+  validation.digest='edited';
+  onRead=null;
+  evaluate("graph.name='Edited';graph.nodes[1].out='text'");
+  context.priorInputs=replay;
+  await evaluate('showRunSheet(graph,priorInputs,null,true)');
+  assert.equal(get('value0').value,'\nFirst\nSecond\n</textarea> & text');
+  assert.equal(get('value1').value,'');
+  assert.deepEqual(operations(),['validate']);
   console.log('Run again and exact text input checks passed');
 })().catch(error=>{console.error(error);process.exitCode=1;});

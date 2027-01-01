@@ -43,12 +43,12 @@ const StudioWelcome=(()=>{
     modal(draft?'Continue in Studio':'Welcome to Clauck Studio',`
       <div class="welcome">
         ${draft?back:preview}
-        ${action('welcomeBlank',blank,'plus','Start a blank Cycle','Choose Add node to create your first step.',true)}
-        ${action('welcomeDescribe',describe,'keys','Describe a change','Write a request in the builder. Review it before you send it.')}
-        ${action('welcomeLibrary',library,'search','Search graphs','Find a saved graph or example by name or step.',true)}
-        ${action('welcomeImport',importFile,'input','Import a graph','Review a JSON file before you apply it.',true)}
+        ${action('welcomeBlank',blank,'plus','New Cycle','Choose Add Cog to start on a blank canvas.',true)}
+        ${action('welcomeDescribe',describe,'keys','Describe a change','Write a request to Smith. Review it before you send it.')}
+        ${action('welcomeLibrary',library,'search','Search Cycles','Find a saved Cycle or example by name or Cog.',true)}
+        ${action('welcomeImport',importFile,'input','Import a Cycle','Review a JSON file before you apply it.',true)}
         ${state===null?'<p>Studio could not check for a draft. Return to the editor to review your work.</p>':
-          draft?'<p>Finish your draft before you switch graphs or import a file.</p>':back}
+          draft?'<p>Finish your draft before you switch Cycles or import a file.</p>':back}
       </div>`);
     for(const {id,fn,switches} of actions){
       const control=$(id);

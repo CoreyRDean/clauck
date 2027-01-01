@@ -19,7 +19,7 @@ def _counts(run):
     events = run['events']
     if type(events) is not list or not events or events[0]['event'] != 'created':
         raise ValueError
-    plan = engine._Plan(run['graph'])
+    plan = engine._Plan.for_run(run)
     engine.check_failure_events(run, plan)
     models = {key for key, node in plan.nodes.items() if engine.uses_model(node)}
     locked = engine.replay_locks(run) & models

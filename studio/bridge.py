@@ -37,6 +37,9 @@ _register('capabilities', 'read', 'Discover MCP tools and limits without opening
           'List MCP tools by mode and see which steps need a person. Supply a full tool name '
           'such as studio_start for its input schema. Discovery grants no permissions.')
 _register('graph-list', 'read', 'List saved Cycles and built-in examples by immutable pin')
+_register('transfer-list', 'read', 'List imported Cycle pins, inactive schedule suggestions and settings notes')
+_register('transfer-verify', 'read', 'Check every original file against one immutable import index', 'batch')
+_register('transfer-history', 'read', 'List original file receipts for one imported Cycle, without file contents', 'batch key')
 _register('graph-read', 'read', 'Read the exact saved graph or example', 'pin')
 _register('graph-edit', 'read', 'Preview ordered edits against an exact digest', 'graph:o expected changes:a',
           'Return a new graph without saving. Operations include add, remove, connect, disconnect, '
@@ -63,11 +66,11 @@ _register('provider', 'read', 'Read the local provider policy without connecting
 _register('status', 'account', 'Check Codex availability without sending a prompt')
 _register('select-provider', 'operator', 'Choose a local provider and usage policy',
           'choice revision:sz credits?:b reserve?:n')
-_BUILD = 'mode graph:o intent keep?:b share?:b update?:o repair?:o'
+_BUILD = 'mode graph:o intent keep?:b share?:b update?:o repair?:o taskOnly?'
 _register('build-check', 'read', 'Check the request and attachments locally', _BUILD)
 _register('build-preview', 'preview', 'Preview the exact request and issue one local ticket', _BUILD)
 _register('build', 'effect', 'Propose an edit using local mode or an exact confirmed Codex ticket',
-          _BUILD + ' ticket? material? confirmed?:b')
+          _BUILD + ' ticket? material? confirmed?:b longRequest?:b')
 _register('proposals', 'read', 'List saved local proposals')
 _register('proposal', 'read', 'Open a saved proposal', 'receipt')
 _register('draft-list', 'read', 'List retained drafts without request text')
@@ -230,6 +233,12 @@ class Session:
         item = _OPERATIONS[name]
         graph.require(self._visible(item), 'Open Studio to review this operation.')
         command = data.get('command')
+        if name == 'start':
+            graph.require(not graph.has_program(graph.validate(data['graph'])),
+                          'Start Script workflows in Studio for local approval.')
+            graph.require(not graph.has_api(data['graph'], live=True), 'Review live API calls in Studio.')
+            graph.require(not graph.has_dynamic(data['graph']), 'Review generated Cycles in Studio.')
+            graph.require(not graph.has_access(data['graph']), 'Review Agent access in Studio.')
         if name == 'action':
             graph.require(command in _HUMAN | _CHECKPOINT | {'pause', 'cancel', 'retry'},
                           'Unknown run action.')
@@ -243,7 +252,7 @@ class Session:
             if name == 'build':
                 graph.require(data['mode'] == 'local', 'Send a Codex proposal from Studio or the CLI.')
             if name == 'start':
-                graph.require(data['grants'] == [] and not graph.effects(graph.validate(data['graph'])),
+                graph.require(data['grants'] == [] and not graph.effects(data['graph']),
                               'Review inference permissions in Studio.')
             if name == 'action' and command in _HUMAN:
                 # A rejected request must never open a workspace.
@@ -265,6 +274,10 @@ class Session:
             return
         # peek does not recover interrupted work or change a stale checkpoint.
         run = self.studio.engine.peek(data['id'])
+        graph.require(not graph.has_access(run['graph']), 'Review Agent access in Studio.')
+        graph.require(not graph.has_dynamic(run['graph']), 'Continue generated Cycles in Studio.')
+        graph.require(not graph.has_program(run['graph']), 'Continue Script workflows in Studio.')
+        graph.require(not graph.has_api(run['graph'], live=True), 'Continue live API calls in Studio.')
         if self.actor == 'mcp':
             graph.require(not run['grants'], 'Resume inference from Studio.')
         if data['command'] in _CHECKPOINT:
@@ -358,4 +371,5 @@ def _confirm(name, data):
         sys.stderr.write('\nReview ' + name + '\n' + json.dumps(data, ensure_ascii=True, indent=2))
         sys.stderr.write('\nType ' + key + ' to confirm this exact request, or press Return to cancel. ')
         sys.stderr.flush()
-        graph.require(terminal.readline(80).strip() == key, 'No confirmation. Nothing was submitted.')
+        from plan_session import terminal_answer
+        graph.require(terminal_answer(terminal).strip() == key, 'No confirmation. Nothing was submitted.')

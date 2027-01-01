@@ -48,7 +48,7 @@ window.ProviderHold=(()=>{
       add('summary','What if I can’t verify it?',help);
       add('p','Keep the hold. Do not retry or claim you verified the result.',help);
       const steps=add('ol','',help);
-      add('li','In Runs, open the step and check Log and Output around the time above. For a builder request, look for the reply in the conversation.',steps);
+      add('li','In Runs, open the step and check Log and Output around the time above. For a request to Smith, look for the reply in the conversation.',steps);
       add('li','If a retry was blocked, select the failed step in Runs and choose Review permanent hold. It preserves the unknown result and keeps Codex blocked. You can also leave this decision for later.',steps);
       add('li','Check usage and credits in your personal Codex account. A matching time or balance alone cannot prove what happened.',steps);
       add('p','Studio blocks Codex requests. A due schedule that needs Codex pauses when Studio checks it. You can still use Try safely or run local-only Cycles.',help);
@@ -155,11 +155,119 @@ window.ProviderHold=(()=>{
         }
       };
     }
+    function interrupted(){
+      add('h3','A Codex request was interrupted');
+      add('p','Studio stopped waiting before it could confirm the result or usage. This can block other requests, even in a different graph.');
+      const report=add('div','',section,'holdReport');
+      const retry=add('button','Check again');
+      retry.type='button';
+      let busy=false;
+      async function check(){
+        if(!active()||busy) return;
+        busy=true;
+        retry.hidden=true;
+        report.replaceChildren();
+        const pending=add('p','Checking for other Clauck windows and workers…',report);
+        pending.setAttribute('role','status');
+        const wait=globalThis.StudioWait?.start(pending,'Checking on this Mac…');
+        let item;
+        try{
+          item=await api('manual-preview',{});
+          if(!active()) return;
+          const clients=item?.clients;
+          if(item?.phase!=='sending'||!Number.isSafeInteger(item.attempts)||item.attempts<2||
+              !/^[0-9a-f]{64}$/.test(item.ticket)||!/^[0-9a-f]{64}$/.test(item.reference)||
+              !validTime(item.expiresAt)||typeof clients?.complete!=='boolean'||
+              !['apps','workers','schedulers'].every(k=>Number.isSafeInteger(clients[k])&&clients[k]>=0))
+            throw Error();
+        }catch(error){
+          if(active()){
+            report.replaceChildren();
+            add('p','Studio could not check this interruption. Let active work finish, then check again. If the hold has changed, reopen Settings.',report).setAttribute('role','alert');
+            retry.hidden=false;
+          }
+          return;
+        }finally{wait?.stop();busy=false;}
+        report.replaceChildren();
+        const c=item.clients;
+        if(!c.complete||c.apps||c.workers||c.schedulers||item.canConfirm!==true){
+          add('strong',c.complete?'Other Clauck clients need attention':'The local check was incomplete',report);
+          if(c.apps) add('p','Close other copies of Clauck Studio ('+c.apps+'). Keep this one open.',report);
+          if(c.workers) add('p','Let other Clauck workers finish or close their clients ('+c.workers+').',report);
+          if(c.schedulers) add('p','Pause any loaded Clauck schedulers ('+c.schedulers+') before continuing.',report);
+          if(!c.complete) add('p','Keep this copy open in Applications. Wait for other Clauck activity to finish, then check again.',report);
+          retry.hidden=false;
+          return;
+        }
+        add('strong','Continue with new requests only',report);
+        add('p','Leave this result and its usage permanently unknown. Studio saves the evidence. A new attempt at this step requires a separate decision. Earlier holds and model schedules stay blocked.',report);
+        const label=add('label','',report);
+        const box=add('input','',label);
+        box.type='checkbox';
+        box.checked=false;
+        add('span','I closed other Clauck clients. My personal account is unchanged, with zero credits and auto-reload off.',label);
+        const submit=add('button','Allow future requests…',report);
+        submit.type='button';
+        submit.disabled=true;
+        box.onchange=()=>{submit.disabled=busy||!box.checked;};
+        add('small','Confirm on this Mac. Nothing is sent now. Close this window to leave the hold in place.',report);
+        const details=add('details','',report,'holdHelp');
+        add('summary','How Studio protects this request',details);
+        add('p','Local reservation '+item.attempts+' · '+item.reference.slice(0,12)+'. This record alone does not identify a graph or prove what Codex received. The local check found no other recognized clients.',details);
+        add('p','Keep credits at zero and auto-reload off. Studio checks the account and included allowance before new requests. Codex has no per-request credit lock.',details);
+        submit.onclick=async()=>{
+          if(busy||!active()||!section.contains(submit)||!box.checked||submit.disabled) return;
+          busy=box.disabled=submit.disabled=true;
+          const stateLine=add('p','Waiting for confirmation on this Mac…',report);
+          stateLine.setAttribute('role','status');
+          const pending=globalThis.StudioWait?.start(stateLine,'Waiting for confirmation…');
+          let saved=false;
+          try{
+            if(Date.now()>=item.expiresAt*1000) throw Error();
+            const decision=await api('manual-record',{ticket:item.ticket,clientsClosed:true,outcomeUnknown:true,
+              noReplay:true,futureOnly:true,zeroCredits:true});
+            if(!active()) return;
+            saved=decision?.reference===item.reference&&decision.attempts===item.attempts&&decision.phase==='enabled'&&
+              decision.outcome==='unknown'&&decision.usage==='unknown';
+            if(!saved) throw Error();
+            const fresh=await api('provider-hold',{});
+            if(!active()) return;
+            if(fresh?.retiredUnknown!==true||fresh.manualPhase!=='enabled') throw Error();
+            render(fresh);
+            add('p','Ready for new requests. Nothing was sent or retried.').setAttribute('role','status');
+            afterChange?.(fresh);
+          }catch{
+            if(!active()) return;
+            report.replaceChildren();
+            add('p',saved?'The decision was recorded. Reopen Settings to check current access.':
+              'Confirmation did not finish or the local record changed. Check again before continuing. No request was sent.',report).setAttribute('role','alert');
+            retry.hidden=false;
+            retry.focus?.();
+          }finally{pending?.stop();busy=false;}
+        };
+      }
+      retry.onclick=check;
+      check();
+    }
     function render(state,submitted=false){
       section.replaceChildren();
       if(state?.status==='clear'){
         if(!submitted){el.hidden=true;return;}
         add('p','Review recorded. No turn was sent or retried.').setAttribute('role','status');
+        return;
+      }
+      if(state?.status==='pending'&&state.retiredUnknown===true&&state.manualPhase==='sending'){
+        interrupted();
+        return;
+      }
+      if(state?.retiredUnknown===true&&state.manualPhase==='enabled'){
+        add('h3','Codex for new work');
+        add('p','You can use Smith and start new runs. Studio checks your personal account, included usage and zero credit balance before each request.');
+        add('strong','Keep auto-reload off');
+        add('p','Do not add credits or switch accounts while a turn runs. Codex does not offer a per-request spending lock.');
+        const prior=add('details','');
+        add('summary','What stays on hold',prior);
+        add('p','The earlier result is permanently unknown. The original evidence stays intact. Earlier requests and scheduled model work cannot resume through this route.',prior);
         return;
       }
       add('h3','Codex is on hold');
@@ -173,6 +281,12 @@ window.ProviderHold=(()=>{
       }
       if(state.retiredUnknown===true){
         add('strong','Earlier result permanently unknown');
+        if(state.manualPhase){
+          add('p',state.manualPhase==='test-ready'?'The separate test has not completed. Manual requests are still blocked.':
+            state.manualPhase==='tested'?'The one-use test completed. Permission for new requests was not granted.':
+            'Studio cannot confirm a settled result for the new route. Check the latest run before doing anything else.');
+          return;
+        }
         add('p','That attempt cannot run again. This decision did not grant any new use of Codex. Model schedules remain on hold.');
         return;
       }

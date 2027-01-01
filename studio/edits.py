@@ -129,7 +129,7 @@ def edit(data):
         graph.require(_pin(nodes[key]) == pins[key], 'Use a new node ID for a different child')
     used = {_pin(n) for n in draft['nodes']}
     draft['packages'] = {p: child for p, child in draft['packages'].items() if p in used}
-    graph.validate(draft)
+    graph.validate(draft, check_fields=True)
     return dict(graph=draft, previous=previous, digest=graph.digest(draft),
                 summary=dict(operations=dict(Counter(c['op'] for c in changes)),
                              nodes=len(nodes), wires=len(draft['edges']),

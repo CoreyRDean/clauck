@@ -1,0 +1,47 @@
+/* An approved result stays inside its destination input. */
+#runSheet .approvedChoose{color:var(--blue);font-weight:600}
+#runSheet .approvedPanel,#runSheet .approvedReceipt{
+  min-width:0;margin-top:10px;border:1px solid var(--line);border-radius:11px;
+  padding:13px 15px;overflow-wrap:anywhere;font-size:13px;line-height:1.45;
+}
+#runSheet .approvedPanel{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+#runSheet .approvedReceipt{
+  display:flex;flex-wrap:wrap;align-items:center;gap:10px;
+  border-inline-start:3px solid var(--ok);background:color-mix(in srgb,var(--ok) 5%,transparent);
+}
+#runSheet .approvedReceipt>div{flex:1 1 210px;min-width:0}
+#runSheet :is(.approvedPanel,.approvedReceipt) :is(h4,p,pre,small,dl,dd,dt,input,summary){
+  margin:0;min-width:0;white-space:normal;overflow-wrap:anywhere;
+}
+#runSheet :is(.approvedPanel,.approvedReceipt) :is(small,.approvedCount){font-size:12px;color:var(--muted);display:block}
+#runSheet :is(.approvedReceipt,.approvedRows) small{margin-top:3px}
+#runSheet .approvedTop,#runSheet .approvedPages{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap}
+#runSheet .approvedPages:empty{display:none}
+#runSheet .approvedTop h4{font-size:15px;font-weight:650;letter-spacing:-.02em}
+#runSheet .approvedRows button{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  text-align:start;white-space:normal;width:100%;border-radius:0;
+  border-top:1px solid var(--line);padding:11px 5px;min-height:44px;
+}
+#runSheet .approvedRows span{flex:1;min-width:0;overflow-wrap:anywhere}
+#runSheet .approvedRows b{font-size:12px;color:var(--blue)}
+#runSheet .approvedRows button:hover{background:var(--wash)}
+#runSheet .approvedPanel pre{
+  font:13px/1.55 ui-monospace,monospace;white-space:pre-wrap;unicode-bidi:plaintext;
+  padding:11px 12px;border-radius:7px;border:1px solid var(--line);
+  max-height:clamp(112px,19dvh,268px);overflow:auto;word-break:normal;user-select:text;
+}
+#runSheet :is(.approvedPanel,.approvedReceipt) .approvedWarning{color:var(--warning)}
+#runSheet .approvedPanel summary{cursor:pointer;color:var(--blue);font-weight:600}
+#runSheet .approvedPanel dl{margin:9px 0}
+#runSheet .approvedPanel dt{font-size:12px;color:var(--muted)}
+#runSheet .approvedPanel dd{font:12px/1.5 ui-monospace,monospace;user-select:text;margin-bottom:6px}
+#runSheet :is(.approvedPanel,.approvedReceipt) :is(button,summary,h4,pre):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media(max-width:440px){
+  #runSheet .approvedPanel,#runSheet .approvedReceipt{padding:11px}
+  #runSheet .approvedRows button{display:grid;gap:5px;grid-template-columns:minmax(0,1fr)}
+  #runSheet .approvedTop [data-use]{width:100%}
+}
+@media(forced-colors:active){
+  #runSheet :is(.approvedPanel,.approvedReceipt) :is(button,summary,h4,pre):focus-visible{outline-color:Highlight}
+}

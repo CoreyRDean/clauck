@@ -14,7 +14,7 @@ def _view(studio, pending):
         revision = studio.provider_info()['revision']
         ticket = graph.digest([studio.review_nonce, pending, revision])
         item = dict(status='pending', at=pending['at'], ticket=ticket, reason='prior_attempt')
-        if pending.get('version') == 2:
+        if pending.get('version') == 2 or trial_state.separated():
             return dict(item, retiredUnknown=True, canCompare=False,
                         canAcknowledge=False, canSetReserve=False)
         if isinstance(route, provider.Selected) and route.choice:

@@ -145,7 +145,7 @@ async function library(){
   assert.match(notice(),/source changed/);
   assert.equal(node('catInstall'),undefined);
   await press('Review');
-  assert.match(page(),/Graphs on this Mac/);
+  assert.match(page(),/Library on this Mac/);
   assert.equal(node('catInstall').disabled,true);
   await press('Install');
   assert.equal(calls.at(-1)[0],'catalog-review');
@@ -157,7 +157,7 @@ async function library(){
   await press('Install');
   await pending;
   assert.equal(node('catAccept').checked,false);
-  assert.match(notice(),/Graphs/);
+  assert.match(notice(),/Library/);
   assert.doesNotMatch(notice(),/Private detail|Retry/);
   const {pin,graph:child}=inspection;
   const old='1'.repeat(64);

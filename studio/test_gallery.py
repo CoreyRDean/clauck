@@ -37,8 +37,22 @@ class Gallery(unittest.TestCase):
         self.assertNotIn('workerWarning', run)
         return run
 
+    def test_library_examples_report_only_checked_expected_values(self):
+        for name in ('Clean text', 'Title workshop'):
+            sample = self.items[name]['sample']
+            self.assertEqual(self.start(name)['states'][sample['result']]['output'], sample['expected'])
+        herb = self.start('Title workshop', title=' Herb garden ')
+        self.assertEqual(herb['states']['card']['output'], 'HERB GARDEN · Source length 11')
+        for missing in ('', '  '):
+            failed = self.start('Title workshop', title=missing)
+            self.assertEqual(failed['status'], 'failed')
+            self.assertEqual(failed['states']['clean/valid']['status'], 'failed')
+            self.assertNotIn('output', failed['states']['card'])
+        self.assertEqual(self.start('Title workshop', title=' Herb garden ')['status'], 'completed')
+
     def test_samples(self):
         outputs = {
+            'Chain API calls': ('result', 'Sample 142'),
             'Title workshop': ('card', 'EVENING WALK · Source length 12'),
             'Clean text': ('valid', 'A new beginning'),
             'Meeting notes': ('notes', 'Seed swap\n\nDecisions\nUse the library courtyard.\n\nNext steps\n'
@@ -88,6 +102,18 @@ class Gallery(unittest.TestCase):
         done = self.start('Meeting notes', actions='  Bring {topic}.  ')
         self.assertTrue(done['states']['notes']['output'].endswith('\nBring {topic}.'))
         self.assertEqual(self.read(failed['id'])['states'], failed['states'])
+
+    def test_a_saved_builtin_remains_an_example_only_at_its_exact_pin(self):
+        original = next(g for g in examples.library() if g['name'] == 'Title workshop')
+        pin = self.host.save_graph(original)
+        other = self.host.save_graph(dict(original, name='My title'))
+        sources = self.host.bootstrap()['graphSources']
+        saved = {row['pin']: row for row in sources if row['origin'] == 'saved'}
+        self.assertTrue(saved[pin]['builtin'])
+        self.assertEqual(saved[pin]['sample']['inputs']['title'], '  Evening walk  ')
+        self.assertNotIn('builtin', saved[other])
+        self.assertNotIn('sample', saved[other])
+        self.assertFalse(list(self.host.runs.iterdir()))
 
     def test_names_do_not_select_samples(self):
         changed = examples.library()[0]
